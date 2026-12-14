@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import type { AgentRole, ModelTier, TaskStatus } from './domain.ts'
+import { AGENT_ROLES, AGENT_MESSAGE_KINDS, type AgentRole, type ModelTier, type TaskStatus } from './domain.ts'
 import type { TaskView } from './api.ts'
+import type { AgentPresetRecord, ArtifactRecord, AgentMessageRecord, KbAclRecord } from './types.ts'
 
 
 /** Thông tin một phòng ban trên khuôn viên văn phòng isometric 3D. */
@@ -204,6 +205,51 @@ export interface OfficeWorkstation {
 
 export type AgentOfficeStatus = 'idle' | 'working' | 'reviewing' | 'blocked' | 'done' | 'offline'
 
+/** Stable personal identities, independent of localized department labels. */
+export const OFFICE_PERSONA_NAMES: Readonly<Record<AgentRole, string>> = {
+  'marketing-leader': 'Minh',
+  'market-research': 'Linh',
+  'content-writer': 'An',
+  'seo-technical': 'Khoa',
+  'web-technical': 'Nam',
+  'social-media': 'Vy',
+  'paid-media': 'Quân',
+  'email-crm': 'Mai',
+  'design-video': 'Duy',
+  analytics: 'Huy',
+  'community-care': 'Nhi',
+}
+
+/** Metadata only: never expose message bodies in office overview or live events. */
+export const officeInteractionSchema = z.object({
+  messageId: z.string().min(1),
+  createdAt: z.string().datetime({ offset: true }),
+  from: z.enum(AGENT_ROLES),
+  to: z.enum(AGENT_ROLES),
+  kind: z.enum(AGENT_MESSAGE_KINDS),
+  taskId: z.string().min(1).nullable(),
+  replyToMessageId: z.string().min(1).optional(),
+})
+
+export interface OfficeInteraction {
+  readonly messageId: string
+  readonly createdAt: string
+  /** Canonical role keys (never agent definition IDs or display names). */
+  readonly from: string
+  readonly to: string
+  readonly kind: 'request' | 'reply' | 'handoff' | 'blocker'
+  readonly taskId: string | null
+  readonly replyToMessageId?: string
+}
+
+/** Shared runtime validation for the metadata-only agent.message event payload. */
+export const agentMessageEventPayloadSchema = officeInteractionSchema.extend({
+  conversationId: z.string().min(1).optional(),
+})
+export interface AgentMessageEventPayload extends OfficeInteraction {
+  readonly conversationId?: string
+}
+
 /** Trạng thái trực quan theo thời gian thực của từng Agent trong khuôn viên văn phòng. */
 export interface AgentOfficeState {
   readonly agentDefId: string
@@ -211,6 +257,7 @@ export interface AgentOfficeState {
   readonly department: string
   readonly name: string
   readonly displayName: string
+  readonly personaName: string
   readonly isLeader: boolean
   readonly enabled: boolean
   readonly tier: ModelTier
@@ -259,11 +306,18 @@ export interface OfficeOverviewResponse {
   readonly agents: readonly AgentOfficeState[]
   readonly stats: OfficeCampusStats
   readonly recentTasks?: readonly unknown[]
+  readonly recentInteractions: readonly OfficeInteraction[]
 }
 
 /** Phản hồi chi tiết bàn làm việc của một Agent. */
 export interface OfficeAgentDeskResponse {
-  readonly agent: AgentOfficeState
+  readonly agent: AgentOfficeState & { readonly id: string }
+  readonly workstation: OfficeWorkstation
+  readonly preset: AgentPresetRecord | null
+  /** Compatibility fields retained for existing API consumers. */
+  readonly knowledgeAccess: readonly KbAclRecord[]
+  readonly artifacts: readonly ArtifactRecord[]
+  readonly messages: readonly AgentMessageRecord[]
   readonly skills: readonly { readonly name: string; readonly description: string; readonly category: string }[]
   readonly tools: readonly string[]
   readonly knowledge: readonly { readonly category: string; readonly canRead: boolean; readonly canWrite: boolean }[]

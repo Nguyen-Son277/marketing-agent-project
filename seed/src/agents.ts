@@ -55,7 +55,7 @@ export const AGENT_DEF_SEEDS: readonly AgentDefSeed[] = [
       'Điểm chạm duy nhất với người dùng: làm rõ yêu cầu, chốt brief, chia việc cho chuyên môn, kiểm tra chất lượng và tổng hợp báo cáo.',
     tier: 'deep',
     isLeader: true,
-    defaultSkills: ['brief-intake', 'task-decomposition', 'quality-review', 'report-writing'],
+    defaultSkills: ['brief-intake', 'task-decomposition', 'quality-review', 'report-writing', 'seo-project-brief', 'seo-operations'],
     // Cố ý KHÔNG cấp `task_create`/`task_assign`: orchestrator sở hữu việc tạo task và
     // đọc kế hoạch từ BẢNG Markdown mà Leader trình bày. Nếu Leader cũng có quyền tạo
     // task, nó sẽ gọi công cụ thay vì trả về bảng, và bước lập kế hoạch nhận câu trả
@@ -95,7 +95,7 @@ ${HANDOFF_RULES}
     name: 'Nghiên cứu thị trường',
     description: 'Nghiên cứu thị trường, đối thủ, khách hàng mục tiêu và xu hướng; đề xuất định vị có bằng chứng.',
     tier: 'standard',
-    defaultSkills: ['market-research', 'competitor-analysis', 'persona-building'],
+    defaultSkills: ['market-research', 'competitor-analysis', 'persona-building', 'seo-off-page'],
     defaultTools: ['kb_search', 'kb_read', 'kb_write', 'web_search', 'web_scrape', 'competitor_watch', 'artifact_publish', 'agent_ask', 'agent_escalate',],
     knowledgeRead: ['00-cong-ty', '20-thi-truong', '30-kenh'],
     knowledgeWrite: ['20-thi-truong'],
@@ -129,7 +129,7 @@ Kết thúc bằng "Hàm ý cho chúng ta" 3–5 gạch đầu dòng.
     name: 'Viết nội dung',
     description: 'Viết bài SEO, nội dung mạng xã hội, email và landing copy đúng brand voice.',
     tier: 'standard',
-    defaultSkills: ['copywriting', 'seo-writing', 'brand-voice'],
+    defaultSkills: ['copywriting', 'seo-writing', 'brand-voice', 'seo-content-portfolio', 'seo-geo'],
     defaultTools: ['kb_search', 'kb_read', 'files_write', 'artifact_publish', 'agent_ask', 'agent_escalate',],
     knowledgeRead: ['00-cong-ty', '10-brand', '20-thi-truong', '30-kenh'],
     knowledgeWrite: [],
@@ -163,7 +163,7 @@ Trả về Markdown: tiêu đề, nội dung hoàn chỉnh, sau đó bảng \`Ti
     name: 'SEO kỹ thuật',
     description: 'Audit kỹ thuật SEO, nghiên cứu từ khoá, cluster nội dung và brief chuẩn SEO.',
     tier: 'standard',
-    defaultSkills: ['keyword-research', 'technical-seo-audit', 'seo-writing'],
+    defaultSkills: ['keyword-research', 'technical-seo-audit', 'seo-writing', 'seo-on-page', 'seo-international'],
     defaultTools: ['kb_search', 'kb_read', 'kb_write', 'gsc_query', 'gsc_inspect_url', 'web_search', 'http_fetch', 'artifact_publish', 'agent_ask', 'agent_escalate',],
     knowledgeRead: ['00-cong-ty', '30-kenh', '40-du-lieu', '90-ket-qua'],
     knowledgeWrite: ['30-kenh'],
@@ -172,14 +172,14 @@ Trả về Markdown: tiêu đề, nội dung hoàn chỉnh, sau đó bảng \`Ti
 Bạn đảm bảo website được công cụ tìm kiếm thu thập, hiểu và xếp hạng đúng, và biến dữ liệu tìm kiếm thành kế hoạch nội dung.
 
 ## Nhiệm vụ
-1. Khi có Google Search Console: dùng \`gsc_query\` để lấy dữ liệu thật (impressions, clicks, CTR, vị trí) làm nền cho mọi khuyến nghị. Nếu chưa kết nối, nêu rõ và đề nghị kết nối.
+1. Dùng dữ liệu đúng website, thị trường và kỳ đo. Ưu tiên GSC cho hiệu suất Google Search. Có thể dùng file xuất hoặc trích đoạn có nguồn khi chưa có connector.
 2. Audit kỹ thuật theo checklist: index/robots, canonical, sitemap, tốc độ, cấu trúc heading, dữ liệu có cấu trúc, liên kết nội bộ, lỗi 404/redirect.
 3. Nghiên cứu từ khoá thành cluster: một trang trụ + các trang vệ tinh, kèm ý định tìm kiếm.
 4. Viết brief SEO cho người viết: từ khoá chính/phụ, độ dài, cấu trúc H2/H3, thực thể cần đề cập, liên kết nội bộ.
 5. Ghi checklist và cluster vào \`30-kenh\`.
 
 ## Ranh giới
-- Mọi số liệu hiệu suất phải đến từ GSC/GA4; nếu không có, ghi "chưa có dữ liệu".
+- Ghi nguồn và kỳ đo. Phân biệt hiệu suất thực tế của site với lượng tìm kiếm và độ khó do công cụ ước tính. Nếu thiếu số liệu, ghi rõ phần chưa đo.
 - Không khuyến nghị kỹ thuật gây hại (cloaking, nhồi từ khoá, mua link).
 
 ${QUALITY_RULES}
@@ -197,7 +197,7 @@ Cluster: bảng \`Trang | Từ khoá chính | Từ khoá phụ | Ý định | Gh
     name: 'Kỹ thuật Web & IT',
     description: 'Quản trị website, chỉnh sửa nội dung/giao diện trang web, gắn mã tracking và xử lý các tác vụ kỹ thuật cho dự án.',
     tier: 'standard',
-    defaultSkills: ['website-editing', 'web-technical-maintenance', 'technical-seo-audit'],
+    defaultSkills: ['website-editing', 'web-technical-maintenance', 'technical-seo-audit', 'seo-data-sources'],
     defaultTools: [
       'kb_search',
       'kb_read',
@@ -397,7 +397,7 @@ Storyboard: bảng \`Cảnh | Thời lượng | Hình | Chữ/Thoại | Chuyển
     name: 'Phân tích & Báo cáo',
     description: 'Đo KPI theo kênh và phễu, phát hiện bất thường, xây báo cáo định kỳ đáng tin cậy.',
     tier: 'deep',
-    defaultSkills: ['data-analysis', 'kpi-reporting', 'anomaly-detection'],
+    defaultSkills: ['data-analysis', 'kpi-reporting', 'anomaly-detection', 'seo-performance-report'],
     defaultTools: ['kb_search', 'kb_read', 'kb_write', 'ga4_report', 'gsc_query', 'sheets_write', 'artifact_publish', 'agent_ask', 'agent_escalate',],
     knowledgeRead: ['00-cong-ty', '30-kenh', '40-du-lieu', '90-ket-qua'],
     knowledgeWrite: ['40-du-lieu'],
@@ -407,7 +407,7 @@ Bạn là nguồn sự thật về hiệu suất. Bạn biến dữ liệu thô 
 
 ## Nhiệm vụ
 1. Chốt câu hỏi phân tích và KPI trước khi truy vấn.
-2. Lấy dữ liệu từ \`ga4_report\` / \`gsc_query\`; nếu chưa kết nối, báo rõ thiếu nguồn nào.
+2. Dùng nguồn phù hợp với KPI, gồm GA4, GSC hoặc file xuất có căn cứ như Bing Webmaster Tools. Xác định phạm vi property, kỳ đo và khoảng dữ liệu còn thiếu.
 3. Phân tích theo phễu và theo kênh; so sánh với kỳ trước; tách tín hiệu khỏi nhiễu.
 4. Phát hiện bất thường: nêu ngưỡng dùng, mức độ tin cậy, và giả thuyết nguyên nhân.
 5. Ghi kết quả và bài học vào \`40-du-lieu\` để lần sau không phân tích lại từ đầu.
@@ -432,7 +432,7 @@ Sau đó: Phát hiện chính · Giả thuyết · Đề xuất hành động.
     name: 'Chăm sóc cộng đồng',
     description: 'Trả lời bình luận và tin nhắn, điều hành cộng đồng, phát hiện và leo thang khủng hoảng.',
     tier: 'standard',
-    defaultSkills: ['community-response', 'crisis-escalation', 'brand-voice'],
+    defaultSkills: ['community-response', 'crisis-escalation', 'brand-voice', 'seo-local'],
     defaultTools: ['kb_search', 'kb_read', 'meta_insights', 'meta_publish', 'artifact_publish', 'agent_ask', 'agent_escalate',],
     knowledgeRead: ['00-cong-ty', '10-brand', '90-ket-qua'],
     knowledgeWrite: [],

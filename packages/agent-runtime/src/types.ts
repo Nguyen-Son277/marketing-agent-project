@@ -153,6 +153,7 @@ export interface AgentRuntimeDeps {
 }
 
 export interface AgentRunInput {
+  readonly onText?: (text: string) => void
   readonly agent: ResolvedAgent
   /** Ngữ cảnh tenant + run mà mọi công cụ nhận được. */
   readonly context: ToolContext

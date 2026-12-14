@@ -1,3 +1,5 @@
+import { SEO_SKILL_SEEDS } from './seo-skills.ts'
+
 /**
  * Built-in skills. A skill is a short, reusable method an agent loads when the
  * task calls for it — the "how" that is too specific for a role prompt but
@@ -223,43 +225,7 @@ Tài liệu \`10-brand\`: brand guidelines, tone of voice, quy định pháp lý
 Báo cho Leader là thiếu tài liệu và đề xuất bổ sung — không tự chọn giọng.
 `.trim(),
   },
-  {
-    name: 'keyword-research',
-    description: 'Nghiên cứu từ khoá và gom thành cluster theo ý định tìm kiếm.',
-    category: 'seo',
-    bodyMd: `
-# Kỹ năng: Nghiên cứu từ khoá
-
-## Quy trình
-1. Lấy dữ liệu thật từ Google Search Console trước (truy vấn đang có impression, vị trí 5–30 là cơ hội nhanh).
-2. Mở rộng bằng từ khoá hạt giống: biến thể, câu hỏi, từ khoá địa phương, từ khoá so sánh.
-3. Phân loại theo ý định: thông tin, so sánh, thương mại, giao dịch.
-4. Gom cluster: mỗi cluster một trang trụ + trang vệ tinh; một ý định không tách thành hai trang gây loãng.
-
-## Ưu tiên
-Chấm điểm theo: liên quan thương mại × khối lượng × độ khó × khả năng ta thắng. Nêu rõ cách chấm.
-`.trim(),
-  },
-  {
-    name: 'technical-seo-audit',
-    description: 'Audit kỹ thuật SEO theo checklist, xếp ưu tiên theo tác động.',
-    category: 'seo',
-    bodyMd: `
-# Kỹ năng: Audit kỹ thuật SEO
-
-## Checklist
-- **Thu thập**: robots.txt, sitemap.xml, thẻ noindex, lỗi 404/5xx, redirect chuỗi.
-- **Cấu trúc**: URL thân thiện, phân cấp, breadcrumb, liên kết nội bộ, trang mồ côi.
-- **Trên trang**: title/description duy nhất, một H1, thứ bậc heading, alt ảnh.
-- **Hiệu năng**: LCP, CLS, INP; ảnh nặng, script chặn render.
-- **Dữ liệu có cấu trúc**: schema phù hợp loại trang, kiểm tra bằng công cụ.
-- **Quốc tế/đa thiết bị**: hreflang, mobile-friendly.
-
-## Đầu ra
-Bảng \`Vấn đề | Mức độ (Chặn/Cao/Trung bình/Thấp) | Bằng chứng | Cách sửa | Công sức\`.
-Sắp xếp theo tác động/công sức giảm dần; nêu 3 việc nên làm ngay.
-`.trim(),
-  },
+  ...SEO_SKILL_SEEDS,
   {
     name: 'website-editing',
     description: 'Chỉnh sửa và cập nhật bài viết, trang, giao diện và nội dung website an toàn qua CMS/API.',

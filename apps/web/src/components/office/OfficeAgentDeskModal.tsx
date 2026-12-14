@@ -1,25 +1,61 @@
-import { useState, useEffect, useCallback, type ReactNode } from 'react'
-import type { OfficeAgentDeskResponse } from '@marketing-agent/shared'
+import { Component, useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
+import { normalizeOfficeTools } from './office-desk-data.ts'
+import type { OfficeAgentDeskResponse, OfficeRoom } from '@marketing-agent/shared'
 import { api } from '../../lib/api.ts'
 import { useI18n } from '../../lib/i18n.tsx'
-import { ROLE_ICONS } from './OfficeAgentAvatar.tsx'
+import { DEFAULT_ROLE_ICON, ROLE_ICONS } from './office-roles.ts'
 
 interface OfficeAgentDeskModalProps {
   readonly isOpen: boolean
   readonly onClose: () => void
   readonly companyId: string
+  readonly vacantRoom?: OfficeRoom
   readonly role: string | null
   readonly onOpenDispatchWithRole?: (role: string) => void
+  readonly onOpenChat?: (role: string) => void
 }
 
-export function OfficeAgentDeskModal({
+class DeskBoundary extends Component<{ children: ReactNode; fallback: (retry: () => void) => ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() { return this.state.failed ? this.props.fallback(() => this.setState({ failed: false })) : this.props.children }
+}
+
+/** Contain detail-panel failures without unmounting the office or its actors. */
+export function OfficeAgentDeskModal(props: OfficeAgentDeskModalProps): ReactNode {
+  const { t, locale } = useI18n()
+  if (!props.isOpen || !props.role) return null
+  const room = props.vacantRoom
+  if (room) {
+    const name = locale === 'en' ? room.nameEn : room.nameVi
+    return <div className="office-modal-backdrop" onClick={props.onClose}>
+      <div className="office-modal" role="dialog" aria-modal="true" aria-label={name} onClick={event => event.stopPropagation()}>
+        <div className="office-modal__header"><h3>{name}</h3><button type="button" className="office-btn-icon" aria-label={t('office.actions.close')} onClick={props.onClose}>✕</button></div>
+        <div className="office-modal__body"><p>{locale === 'en' ? room.descriptionEn : room.descriptionVi}</p><p>{t('office.desk.vacantRoom')}</p></div>
+      </div>
+    </div>
+  }
+  return <DeskBoundary key={`${props.companyId}:${props.role}`} fallback={retry => <div className="office-modal-backdrop" onClick={props.onClose}>
+    <div className="office-modal" role="dialog" aria-modal="true" onClick={event => event.stopPropagation()}>
+      <div className="office-modal__header"><strong>{t('office.desk.employeeDetails')}</strong><button type="button" className="office-btn-icon" onClick={props.onClose} aria-label={t('office.actions.close')}>✕</button></div>
+      <div className="office-modal__body" role="alert"><p>{t('office.desk.boundaryError')}</p><button type="button" onClick={retry}>{t('common.retry')}</button></div>
+    </div>
+  </div>}><OfficeAgentDeskContent {...props} /></DeskBoundary>
+}
+
+function OfficeAgentDeskContent({
   isOpen,
   onClose,
   companyId,
   role,
   onOpenDispatchWithRole,
+  onOpenChat,
 }: OfficeAgentDeskModalProps): ReactNode {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
+  const [error, setError] = useState<string | null>(null)
+  const mounted = useRef(true)
+  const requestId = useRef(0)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; requestId.current++ } }, [])
   const [data, setData] = useState<OfficeAgentDeskResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [pingMessage, setPingMessage] = useState<string | null>(null)
@@ -27,18 +63,21 @@ export function OfficeAgentDeskModal({
 
   const loadDesk = useCallback(async () => {
     if (!role) return
+    const id = ++requestId.current
+    const current = () => mounted.current && requestId.current === id
     setLoading(true)
+    setError(null)
     setData(null)
     setPingMessage(null)
     try {
       const res = await api.officeDesk(companyId, role)
-      setData(res)
-    } catch (err) {
-      console.error('Failed to load agent desk:', err)
+      if (current()) setData({ ...res, tools: normalizeOfficeTools(res.tools) })
+    } catch {
+      if (current()) setError(t('office.desk.loadError'))
     } finally {
-      setLoading(false)
+      if (current()) setLoading(false)
     }
-  }, [companyId, role])
+  }, [companyId, role, t])
 
   useEffect(() => {
     if (isOpen && role) {
@@ -48,24 +87,26 @@ export function OfficeAgentDeskModal({
 
   const handlePing = async () => {
     if (!role) return
+    const id = requestId.current
+    const current = () => mounted.current && requestId.current === id
     setPinging(true)
     try {
       const res = await api.officePing(companyId, role)
-      setPingMessage(res.message || t('office.desk.pokeResponse'))
+      if (current()) setPingMessage(res.message || t('office.desk.pokeResponse'))
     } catch {
-      setPingMessage('Đã gõ cửa bàn làm việc!')
+      if (current()) setPingMessage(t('office.desk.pingError'))
     } finally {
-      setPinging(false)
+      if (current()) setPinging(false)
     }
   }
 
   if (!isOpen || !role) return null
 
-  const icon = ROLE_ICONS[role] ?? '🤖'
+  const icon = ROLE_ICONS[role] ?? DEFAULT_ROLE_ICON
 
   return (
     <div className="office-modal-backdrop" onClick={onClose}>
-      <div className="office-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="office-modal" role="dialog" aria-modal="true" aria-label={t('office.desk.employeeDetails')} onClick={(e) => e.stopPropagation()}>
         {/* Modal Header */}
         <div className="office-modal__header">
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -85,10 +126,10 @@ export function OfficeAgentDeskModal({
             </div>
             <div>
               <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>
-                {data?.agent.name || role}
+                {data?.agent.personaName || data?.agent.displayName || role}
               </h3>
               <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748B' }}>
-                {role} • {t('office.desk.title')}
+                {data?.agent.name || role} • {t('office.desk.title')}
               </p>
             </div>
           </div>
@@ -106,9 +147,11 @@ export function OfficeAgentDeskModal({
         <div className="office-modal__body">
           {loading && (
             <div style={{ textAlign: 'center', padding: '40px 0', color: '#6B7280' }}>
-              Đang tải dữ liệu bàn làm việc…
+              {t('office.desk.loading')}
             </div>
           )}
+
+          {error && <div role="alert"><p>{error}</p><button type="button" onClick={loadDesk}>{t('common.retry')}</button></div>}
 
           {pingMessage && (
             <div
@@ -151,7 +194,13 @@ export function OfficeAgentDeskModal({
                 <div>
                   <div style={{ fontSize: '11px', color: '#64748B' }}>{t('office.desk.activeModel')}</div>
                   <div style={{ fontSize: '13px', fontWeight: 600 }}>
-                    {data.agent.modelLabel || 'Mặc định hệ thống'}
+                    {data.agent.modelLabel || t('office.desk.defaultModel')}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>{t('office.desk.tokensUsed')}</div>
+                  <div style={{ fontSize: '14px', fontWeight: 700, color: '#2563EB' }}>
+                    {(data.agent.stats?.tokensUsedToday ?? 0).toLocaleString()}
                   </div>
                 </div>
                 <div>
@@ -190,7 +239,7 @@ export function OfficeAgentDeskModal({
                     </span>
                   ))}
                   {data.skills.map((skill) => (
-                    <span
+                    <a href={`#/ky-nang?skill=${encodeURIComponent(skill.name)}`}
                       key={skill.name}
                       style={{
                         padding: '4px 8px',
@@ -202,7 +251,7 @@ export function OfficeAgentDeskModal({
                       }}
                     >
                       ★ {skill.name}
-                    </span>
+                    </a>
                   ))}
                 </div>
               </div>
@@ -239,6 +288,69 @@ export function OfficeAgentDeskModal({
                 )}
               </div>
 
+              {/* Phạm vi kho kiến thức được cấp */}
+              {data.knowledge.length > 0 && (
+                <div>
+                  <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 700 }}>
+                    📚 {t('office.desk.knowledge')}
+                  </h4>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                    {data.knowledge.map((entry) => (
+                      <span
+                        key={entry.category}
+                        title={`${entry.category}${entry.canWrite ? ' · write' : ''}`}
+                        style={{
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 500,
+                          background: entry.canWrite ? '#DCFCE7' : '#EFF6FF',
+                          color: entry.canWrite ? '#15803D' : '#1D4ED8',
+                        }}
+                      >
+                        {entry.canWrite ? '✎ ' : '👁 '}
+                        {entry.category}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Nhật ký trao đổi gần nhất */}
+              <div>
+                <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 700 }}>
+                  💬 {t('office.desk.recentMessages')}
+                </h4>
+                {data.recentMessages.length === 0 ? (
+                  <p style={{ margin: 0, fontSize: '12px', color: '#94A3B8' }}>
+                    {t('office.desk.noMessages')}
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    {data.recentMessages.map((message) => (
+                      <div
+                        key={message.id}
+                        style={{
+                          padding: '8px 12px',
+                          borderRadius: '8px',
+                          border: '1px solid #E2E8F0',
+                          fontSize: '12px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '3px',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', color: '#64748B', fontSize: '11px' }}>
+                          <span style={{ fontWeight: 600 }}>{message.fromAgent} → {message.toAgent}</span>
+                          <time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })}</time>
+                        </div>
+                        <span style={{ lineHeight: 1.45 }}>{message.contentMd.slice(0, 180)}{message.contentMd.length > 180 ? '…' : ''}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {/* Action buttons */}
               <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
                 <button
@@ -262,6 +374,31 @@ export function OfficeAgentDeskModal({
                 >
                   <span>👋</span>
                   <span>{t('office.actions.ping')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose()
+                    onOpenChat?.(role)
+                  }}
+                  style={{
+                    flex: 1,
+                    padding: '10px 16px',
+                    borderRadius: '12px',
+                    border: '1px solid #D1D5DB',
+                    background: '#F8FAFC',
+                    fontWeight: 600,
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <span>💬</span>
+                  <span>{t('office.actions.chatWithAgent')}</span>
                 </button>
 
                 <button

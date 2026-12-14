@@ -38,6 +38,10 @@ describe('AI Office routes', () => {
     const valid = await ctx.client.request('GET', `${officePath()}/desks/content-writer`, { headers: ownerCookie })
     expect(valid.status).toBe(200)
     expect(valid.json<{ agent: { role: string } }>().agent.role).toBe('content-writer')
+    const desk = valid.json<{ tools: unknown[]; skills: { name: string }[] }>()
+    expect(desk.tools.length).toBeGreaterThan(0)
+    expect(desk.tools.every(tool => typeof tool === 'string')).toBe(true)
+    expect(desk.skills.every(skill => typeof skill.name === 'string')).toBe(true)
 
     const leader = await ctx.client.request('GET', `${officePath()}/desks/marketing-leader`, { headers: ownerCookie })
     expect(leader.status).toBe(200)

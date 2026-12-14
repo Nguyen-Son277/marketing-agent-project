@@ -92,6 +92,7 @@ export const vi = {
   'nav.collapse': 'Thu gọn thanh điều hướng',
   'nav.expand': 'Mở rộng thanh điều hướng',
   'nav.team': 'Đội agent',
+  'nav.skills': 'Quản lý kỹ năng',
   'nav.knowledge': 'Kho kiến thức',
   'nav.settings': 'Cài đặt',
   'nav.costs': 'Chi phí',

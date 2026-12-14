@@ -8,6 +8,7 @@ import {
   notFound,
   nowIso,
   type AgentDefRecord,
+  type SkillDraft,
   type AgentPresetRecord,
   type AgentPresetSkillRecord,
   type AgentPresetToolRecord,
@@ -389,16 +390,32 @@ export class TeamRepo {
     return this.db.all<SkillRow>('SELECT * FROM agent_skills ORDER BY category ASC, name ASC').map(toSkill)
   }
 
+  companySkills(companyId: string, presetId?: string): AgentSkillRecord[] {
+    const names = presetId ? new Set(this.listPresetSkills(presetId).filter(p => p.companyId === companyId).map(p => p.skillName)) : null
+    const all = new Map(this.listSkills().filter(s => !names || names.has(s.name)).map(s => [s.name, s]))
+    const rows = this.db.all<{ name: string; snapshot: string }>(
+      `SELECT c.name,v.snapshot FROM company_skills c JOIN skill_versions v
+       ON v.company_id=c.company_id AND v.name=c.name AND v.version=c.published
+       WHERE c.company_id=? AND c.archived=0`, [companyId])
+    for (const row of rows) {
+      if (names && !names.has(row.name)) continue
+      const draft: SkillDraft = JSON.parse(row.snapshot)
+      all.set(row.name, this.skillRecord(companyId, row.name, draft, !!names))
+    }
+    return [...all.values()]
+  }
+
+  skillRecord(companyId: string, name: string, draft: SkillDraft, includeFiles = true): AgentSkillRecord {
+    const references = includeFiles ? draft.files.map(file => ({
+      path: file.path,
+      content: this.db.get<{ content: string }>('SELECT content FROM skill_files WHERE company_id=? AND hash=?', [companyId, file.hash])?.content ?? '',
+    })).filter(file => file.content) : []
+    return { id: name, name, description: draft.description, category: draft.category, bodyMd: draft.bodyMd, origin: 'company', references }
+  }
+
   listSkillsForPreset(presetId: string): AgentSkillRecord[] {
-    return this.db
-      .all<SkillRow>(
-        `SELECT s.* FROM agent_skills s
-           JOIN agent_preset_skills ps ON ps.skill_name = s.name
-          WHERE ps.preset_id = ?
-          ORDER BY s.name ASC`,
-        [presetId],
-      )
-      .map(toSkill)
+    const preset = this.db.get<{company_id: string}>('SELECT company_id FROM agent_presets WHERE id=?', [presetId])
+    return preset ? this.companySkills(preset.company_id, presetId).sort((a, b) => a.name.localeCompare(b.name)) : []
   }
 
   /* ------------------------------------------------------- knowledge ACL */

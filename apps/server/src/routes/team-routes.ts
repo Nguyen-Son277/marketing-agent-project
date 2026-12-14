@@ -1,3 +1,4 @@
+import { registerSkills } from './skill-routes.ts'
 /**
  * Đội agent của một công ty: ai đang bật, dùng model nào, có kỹ năng/tool/quyền
  * đọc kho kiến thức nào.
@@ -6,7 +7,7 @@
  * — bản ghi duy nhất định nghĩa "agent này chạy thế nào cho công ty này". Tách ra
  * sẽ khiến hai route phải giữ cùng một logic ghép định nghĩa + preset + ACL.
  */
-import { notFound, parseOrThrow, updateTeamMemberSchema } from '@marketing-agent/shared'
+import { validation, notFound, parseOrThrow, updateTeamMemberSchema } from '@marketing-agent/shared'
 import type { AppContext } from '../context.ts'
 import { readAuth, requireManage, requireMembership } from '../http/middleware.ts'
 import type { RequestContext, Router } from '../http/router.ts'
@@ -18,6 +19,7 @@ export function teamRoutes() {
     name: 'team',
     register(router: Router, ctx: AppContext): void {
       const repos = ctx.repos
+      registerSkills(router, ctx)
 
       router.get(
         '/api/companies/:companyId/team',
@@ -47,7 +49,7 @@ export function teamRoutes() {
 
           request.json(200, {
             members,
-            availableSkills: repos.team.listSkills().map((skill) => ({
+            availableSkills: repos.team.companySkills(request.params.companyId!).map((skill) => ({
               name: skill.name,
               description: skill.description,
               category: skill.category,
@@ -74,6 +76,10 @@ export function teamRoutes() {
           if (!preset) throw notFound('Công ty chưa cấu hình agent này')
 
           const input = parseOrThrow(updateTeamMemberSchema, await request.body(), 'cấu hình agent')
+          if (input.skills) {
+            const names = new Set(repos.team.companySkills(companyId).map(skill => skill.name))
+            if (input.skills.some(name => !names.has(name))) throw validation('Kỹ năng chưa phát hành hoặc không tồn tại')
+          }
           repos.team.updatePreset(companyId, def.id, {
             ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
             ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
@@ -131,7 +137,7 @@ export function teamRoutes() {
         '/api/companies/:companyId/team/skills',
         async (request) => {
           request.json(200, {
-            skills: repos.team.listSkills().map((skill) => ({
+            skills: repos.team.companySkills(request.params.companyId!).map((skill) => ({
               name: skill.name,
               description: skill.description,
               category: skill.category,

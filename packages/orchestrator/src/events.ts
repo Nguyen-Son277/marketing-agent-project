@@ -6,6 +6,8 @@
  * ngược). Server chuyển tiếp những sự kiện này ra SSE, nên cấu trúc phải khớp —
  * và việc khớp đó được kiểm bằng test thay vì bằng niềm tin.
  */
+import { agentMessageEventPayloadSchema, type AgentMessageEventPayload } from '@marketing-agent/shared'
+
 export interface AppEvent {
   readonly type: OrchestratorEventType
   readonly companyId: string
@@ -51,11 +53,18 @@ export const ORCHESTRATOR_EVENT_TYPES = [
 
 export type OrchestratorEventType = (typeof ORCHESTRATOR_EVENT_TYPES)[number]
 
+/** agent.message is a typed, runtime-validated metadata contract. */
+export function event(type: 'agent.message', companyId: string, payload: AgentMessageEventPayload): AppEvent
+export function event(type: Exclude<OrchestratorEventType, 'agent.message'>, companyId: string, payload: unknown): AppEvent
 /** Helpers dựng sự kiện, để nơi phát không tự ghép chuỗi và timestamp. */
 export function event(
   type: OrchestratorEventType,
   companyId: string,
   payload: unknown,
 ): AppEvent {
-  return { type, companyId, payload, at: new Date().toISOString() }
+  return {
+    type, companyId,
+    payload: type === 'agent.message' ? agentMessageEventPayloadSchema.parse(payload) : payload,
+    at: new Date().toISOString(),
+  }
 }

@@ -21,6 +21,7 @@ import { CongViec } from './screens/CongViec.tsx'
 import { BaoCaoHangNgay } from './screens/BaoCaoHangNgay.tsx'
 import { GiaoViecNhanVien } from './screens/GiaoViecNhanVien.tsx'
 import { DoiAgent } from './screens/DoiAgent.tsx'
+import { Skills } from './screens/Skills.tsx'
 import { KhoKienThuc } from './screens/KhoKienThuc.tsx'
 import { CaiDat } from './screens/CaiDat.tsx'
 import { CongTyCuaToi } from './screens/CongTyCuaToi.tsx'
@@ -50,6 +51,7 @@ export const ROUTES = [
   { id: 'wordpress', nhan: 'nav.wordpress', nhom: 'nav.group.work', bieuTuong: '🌍' },
   { id: 'trinh-duyet-xa-hoi', nhan: 'nav.socialBrowser', nhom: 'nav.group.work', bieuTuong: '🌐' },
   { id: 'doi-agent', nhan: 'nav.team', nhom: 'nav.group.config', bieuTuong: '🎯' },
+  { id: 'ky-nang', nhan: 'nav.skills', nhom: 'nav.group.config', bieuTuong: '🧩' },
   { id: 'kho-kien-thuc', nhan: 'nav.knowledge', nhom: 'nav.group.config', bieuTuong: '📚' },
   { id: 'cong-ty', nhan: 'nav.companies', nhom: 'nav.group.config', bieuTuong: '🏢' },
   { id: 'cai-dat', nhan: 'nav.settings', nhom: 'nav.group.config', bieuTuong: '⚙️' },
@@ -88,14 +90,19 @@ export function useRoute(): [RouteId, (route: RouteId) => void] {
   const [route, setRoute] = useState<RouteId>(docRoute)
 
   useEffect(() => {
-    const onChange = (): void => setRoute(docRoute())
+    const onChange = (event: HashChangeEvent) => {
+      if (!window.dispatchEvent(new Event('skill-leave', { cancelable: true }))) {
+        history.replaceState(null, '', event.oldURL)
+        return
+      }
+      setRoute(docRoute())
+    }
     window.addEventListener('hashchange', onChange)
     return () => window.removeEventListener('hashchange', onChange)
   }, [])
 
   const navigate = useCallback((next: RouteId) => {
     window.location.hash = `#/${next}`
-    setRoute(next)
   }, [])
 
   return [route, navigate]
@@ -150,6 +157,8 @@ export function Shell(): ReactNode {
         return <BaoCaoHangNgay companyId={companyId} />
       case 'trinh-duyet-xa-hoi':
         return <TrinhDuyetXaHoi key={`${user?.id}:${companyId}`} companyId={companyId} />
+      case 'ky-nang':
+        return <Skills key={companyId} companyId={companyId} />
       case 'doi-agent':
         return <DoiAgent companyId={companyId} />
       case 'kho-kien-thuc':
@@ -175,7 +184,7 @@ export function Shell(): ReactNode {
             className="o-chon app__company-picker"
             aria-label={t('nav.switchCompany')}
             value={companyId ?? ''}
-            onChange={(event) => selectCompany(event.target.value)}
+            onChange={(event) => { if (window.dispatchEvent(new Event('skill-leave', { cancelable: true }))) selectCompany(event.target.value) }}
           >
             {companies.map((item) => (
               <option key={item.id} value={item.id}>

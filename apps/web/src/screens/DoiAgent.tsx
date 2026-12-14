@@ -586,6 +586,7 @@ export function DoiAgent({ companyId }: { companyId: string }): ReactNode {
 
                 <div>
                   <h3 className="card__tieu-de">{t('team.skillsHeading', { n: formatNumber(soKyNang) })}</h3>
+                  <a href="#/ky-nang">{t('nav.skills')} ↗</a>
                   <div className="hang">
                     {duLieu.availableSkills.map((kyNang) => {
                       const chon = nhap.skills.includes(kyNang.name)

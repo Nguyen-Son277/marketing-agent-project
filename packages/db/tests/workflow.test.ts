@@ -232,6 +232,26 @@ describe('WorkRepo.workflowData', () => {
   })
 })
 
+describe('WorkRepo latest agent messages', () => {
+  it('preserves oldest-first default and scopes latest ordering, ties, and agent filters before limit', () => {
+    const ids: string[] = []
+    for (let i = 0; i < 4; i++) {
+      const message = repos.work.addAgentMessage({ companyId: 'company-a', fromAgent: 'agent-a', toAgent: 'leader', kind: 'request', contentMd: String(i) })
+      ids.push(message.id)
+      repos.db.run('UPDATE agent_messages SET created_at = ? WHERE id = ?', [at, message.id])
+    }
+    repos.work.addAgentMessage({ companyId: 'company-a', fromAgent: 'agent-b', toAgent: 'leader', kind: 'reply', contentMd: 'unrelated' })
+    repos.work.addAgentMessage({ companyId: 'company-b', fromAgent: 'agent-a', toAgent: 'leader', kind: 'reply', contentMd: 'foreign' })
+    expect(repos.work.listAgentMessages('company-a', { limit: 2 }).map((message) => message.id)).toEqual(ids.slice(0, 2))
+    expect(repos.work.listAgentMessages('company-a', { agentRefs: ['agent-a'], order: 'desc', limit: 2 }).map((message) => message.id)).toEqual(ids.slice(-2).reverse())
+    const all = vi.spyOn(repos.db, 'all')
+    expect(repos.work.listAgentMessages('company-a', { order: 'desc', conversationTaskIds: [] })).toEqual([])
+    expect(repos.work.listAgentMessages('company-a', { order: 'desc', agentRefs: [] })).toEqual([])
+    expect(repos.work.listAgentMessages('', { order: 'desc' })).toEqual([])
+    expect(all).not.toHaveBeenCalled()
+  })
+})
+
 describe('0012_workflow_indexes', () => {
   it('adds only stable company/conversation indexes without tables or data changes', () => {
     const migration = MIGRATIONS.find((item) => item.id === '0012_workflow_indexes')

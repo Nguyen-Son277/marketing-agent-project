@@ -3,10 +3,13 @@
  * Tự động đồng bộ trạng thái khi có sự kiện và dự phòng bằng polling nếu kết nối rớt.
  */
 import { useEffect, useRef, useState, useCallback } from 'react'
+import type { OfficeInteraction } from '@marketing-agent/shared'
+import { parseOfficeInteractionEvent } from './office-events.ts'
 
 export interface UseOfficeRealtimeOptions {
   readonly companyId: string | null
   readonly onRefresh: () => void
+  readonly onInteraction?: (interaction: OfficeInteraction) => void
   readonly pollIntervalMs?: number
 }
 
@@ -15,6 +18,7 @@ export type ConnectionStatus = 'connected' | 'connecting' | 'reconnecting' | 'po
 export function useOfficeRealtime({
   companyId,
   onRefresh,
+  onInteraction,
   pollIntervalMs = 8000,
 }: UseOfficeRealtimeOptions): {
   connectionStatus: ConnectionStatus
@@ -25,6 +29,8 @@ export function useOfficeRealtime({
   const [lastEventAt, setLastEventAt] = useState<Date | null>(null)
   const refreshRef = useRef(onRefresh)
   refreshRef.current = onRefresh
+  const interactionRef = useRef(onInteraction)
+  interactionRef.current = onInteraction
 
   const manualRefresh = useCallback(() => {
     refreshRef.current()
@@ -69,6 +75,7 @@ export function useOfficeRealtime({
           stopPolling()
           setConnectionStatus('connected')
           setLastEventAt(new Date())
+          refreshRef.current()
         }
 
         source.onmessage = (event) => {
@@ -76,6 +83,9 @@ export function useOfficeRealtime({
           setLastEventAt(new Date())
           try {
             const data = JSON.parse(event.data)
+            if (data?.companyId && data.companyId !== companyId) return
+            const interaction = parseOfficeInteractionEvent(event.data, companyId)
+            if (interaction) interactionRef.current?.(interaction)
             // Bỏ qua heartbeat ping
             if (data?.type === 'office.connected') {
               setConnectionStatus('connected')

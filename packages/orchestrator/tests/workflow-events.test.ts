@@ -3,7 +3,8 @@ import { createRepos, type Repos } from '@marketing-agent/db'
 import { seedCatalog, seedCompany } from '@marketing-agent/seed'
 import { ToolRegistry } from '@marketing-agent/tools'
 import { createCoordinationTools } from '../../tools/src/coordination.ts'
-import type { LlmChunk, RuntimeObservation, ToolDefinition } from '@marketing-agent/shared'
+import { agentMessageEventPayloadSchema, type LlmChunk, type RuntimeObservation, type ToolDefinition } from '@marketing-agent/shared'
+import { event } from '../src/events.ts'
 import type { ChatAdapter } from '@marketing-agent/agent-runtime'
 import { ConversationOrchestrator, DEFAULT_LIMITS, dispatchPlan, reviewOutcomes, runAgentForTask, type AppEvent, type PlanResult } from '../src/index.ts'
 
@@ -139,7 +140,13 @@ describe('live workflow publication', () => {
     const task = makeTask('peer')
     await orchestrator.askPeer({ companyId, conversationId, taskId: task.id, fromRole: 'content-writer', toRole: 'analytics', question: 'What data exists?' })
     expectTrace(conversationId, task.id, 'analytics')
-    expect(events.filter((appEvent) => appEvent.type === 'agent.message')).toHaveLength(2)
+    const messages = events.filter((appEvent) => appEvent.type === 'agent.message').map((appEvent) => agentMessageEventPayloadSchema.parse(appEvent.payload))
+    expect(messages).toHaveLength(2)
+    expect(messages[1]?.replyToMessageId).toBe(messages[0]?.messageId)
+    for (const message of messages) {
+      expect(repos.work.requireAgentMessage(message.messageId, companyId)).toMatchObject({ createdAt: message.createdAt, kind: message.kind })
+      expect(message).not.toHaveProperty('contentMd')
+    }
     expect(events.every((appEvent) => payload(appEvent).conversationId === conversationId)).toBe(true)
   })
 
@@ -154,7 +161,37 @@ describe('live workflow publication', () => {
     await dispatch(planFor(['unscoped']), toolAdapter(), null)
     const orchestrator = new ConversationOrchestrator({ repos, tools: new ToolRegistry([probe]), runtimeOverrides: { adapter: toolAdapter() }, publish: (appEvent) => events.push(appEvent) })
     await orchestrator.askPeer({ companyId, conversationId: null, taskId: null, fromRole: 'content-writer', toRole: 'analytics', question: 'Question' })
+    await orchestrator.escalate({ companyId, conversationId: null, taskId: null, fromRole: 'content-writer', reason: 'No scope', attempts: 'Tried' })
+    expect(repos.work.listAgentMessages(companyId).map((message) => message.kind)).toEqual(['handoff', 'request', 'reply', 'blocker'])
     expect(events).toEqual([])
+  })
+
+  it('validates message payloads at runtime and strips non-metadata fields', () => {
+    const message = { messageId: 'message-1', createdAt: new Date().toISOString(), from: 'content-writer', to: 'analytics', kind: 'request', taskId: null } as const
+    expect(event('agent.message', companyId, { ...message, contentMd: 'SECRET' } as typeof message).payload).toEqual(message)
+    expect(() => event('agent.message', companyId, { ...message, from: 'definition-id' })).toThrow()
+    expect(agentMessageEventPayloadSchema.safeParse({ ...message, messageId: undefined }).success).toBe(false)
+    expect(agentMessageEventPayloadSchema.safeParse({ ...message, createdAt: 'yesterday' }).success).toBe(false)
+  })
+
+  it('publishes stored handoff and dependency blocker metadata once per persisted message', async () => {
+    const first = makeTask('failed')
+    const second = makeTask('waiting')
+    const plan = planFor(['failed', 'waiting'])
+    const adapter: ChatAdapter = { async *chat() { throw new Error('Provider failed') } }
+    await dispatch({ ...plan, tasks: plan.tasks.map((task) => task.title === 'waiting' ? { ...task, dependsOn: ['failed'] } : task) }, adapter)
+    const messages = events.filter((appEvent) => appEvent.type === 'agent.message').map((appEvent) => agentMessageEventPayloadSchema.parse(appEvent.payload))
+    expect(messages).toHaveLength(2)
+    expect(messages.map((message) => message.taskId)).toEqual([first.id, second.id])
+    expect(messages.every((message) => message.kind === 'blocker')).toBe(true)
+    expect(new Set(messages.map((message) => message.messageId)).size).toBe(2)
+    for (const message of messages) expect(repos.work.requireAgentMessage(message.messageId, companyId).createdAt).toBe(message.createdAt)
+    events = []
+    const done = makeTask('done')
+    await dispatch(planFor(['done']), toolAdapter())
+    expect(events.filter((appEvent) => appEvent.type === 'agent.message').map((appEvent) => agentMessageEventPayloadSchema.parse(appEvent.payload))).toEqual([
+      expect.objectContaining({ taskId: done.id, kind: 'handoff', from: 'content-writer', to: 'marketing-leader' }),
+    ])
   })
 
   it('never lets a throwing event sink fail the agent', async () => {

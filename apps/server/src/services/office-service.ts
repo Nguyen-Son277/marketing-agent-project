@@ -2,6 +2,9 @@ import {
   notFound,
   vietnamDate,
   OFFICE_ROOMS,
+  OFFICE_PERSONA_NAMES,
+  officeInteractionSchema,
+  type OfficeInteraction,
   type AgentOfficeStatus,
   type AgentOfficeState,
   type OfficeCampusStats,
@@ -9,12 +12,7 @@ import {
   type OfficeAgentDeskResponse,
   type OfficeRoom,
   type AgentDefRecord,
-  type AgentMessageRecord,
   type AgentPresetRecord,
-  type AgentPresetToolRecord,
-  type AgentSkillRecord,
-  type ArtifactRecord,
-  type KbAclRecord,
   type TaskRecord,
 } from '@marketing-agent/shared'
 import type { Repos } from '@marketing-agent/db'
@@ -33,6 +31,23 @@ export type {
 
 const DEFAULT_ROOM: OfficeRoom = OFFICE_ROOMS[0]!
 const ACTIVE_TASK_STATUSES = new Set(['assigned', 'in_progress', 'review', 'blocked'])
+
+function personaName(def: AgentDefRecord, preset: AgentPresetRecord | null): string {
+  const custom = preset?.displayName?.trim()
+  return custom && custom !== def.name.trim() ? custom : OFFICE_PERSONA_NAMES[def.role]
+}
+
+function recentInteractions(companyId: string, defs: readonly AgentDefRecord[], repos: Repos): OfficeInteraction[] {
+  const roles = new Map(defs.flatMap((def) => [[def.id, def.role], [def.role, def.role]] as const))
+  return repos.work.listAgentMessages(companyId, { order: 'desc', limit: 100 }).flatMap((message) => {
+    const interaction = officeInteractionSchema.safeParse({
+      messageId: message.id, createdAt: message.createdAt,
+      from: roles.get(message.fromAgent), to: roles.get(message.toAgent),
+      kind: message.kind, taskId: message.taskId,
+    })
+    return interaction.success ? [interaction.data] : []
+  })
+}
 
 
 function taskForAgent(tasks: readonly TaskRecord[], agentDefId: string): TaskRecord | undefined {
@@ -66,6 +81,7 @@ export function getOfficeOverview(companyId: string, repos: Repos): OfficeOvervi
       department: room.role,
       name: def.name,
       displayName: preset?.displayName || def.name,
+      personaName: personaName(def, preset),
       isLeader: def.isLeader,
       enabled: preset?.enabled === true,
       tier: preset?.tier ?? 'standard',
@@ -111,6 +127,7 @@ export function getOfficeOverview(companyId: string, repos: Repos): OfficeOvervi
       totalCostTodayUsd: costToday,
     },
     recentTasks: tasks.slice(0, 10) as unknown as OfficeOverviewResponse['recentTasks'],
+    recentInteractions: recentInteractions(companyId, defs, repos),
   }
 }
 
@@ -123,13 +140,10 @@ export function getAgentDeskDetail(companyId: string, role: string, repos: Repos
   const artifacts = repos.work.listArtifacts(companyId, { limit: 1000 })
     .filter((artifact) => artifact.taskId !== null && relatedTaskIds.has(artifact.taskId))
     .slice(0, 5)
-  // The repository's default ordering is oldest-first; fetch a bounded recent window,
-  // then order it newest-first here before selecting the agent's messages.
-  const messages = repos.work.listAgentMessages(companyId, { limit: 1000 })
-  const relatedMessages = messages
-    .filter((message) => message.fromAgent === def.id || message.toAgent === def.id || message.fromAgent === def.role || message.toAgent === def.role)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 10)
+  // Filter before limiting, so a busy company's oldest history cannot hide this desk.
+  const relatedMessages = repos.work.listAgentMessages(companyId, {
+    agentRefs: [def.id, def.role], order: 'desc', limit: 10,
+  })
 
   const room = OFFICE_ROOMS.find((r) => r.role === def.role) ?? DEFAULT_ROOM
   const tasks = repos.work.listTasks(companyId, { limit: 100 })
@@ -156,6 +170,7 @@ export function getAgentDeskDetail(companyId: string, role: string, repos: Repos
     department: room.role,
     name: def.name,
     displayName: preset?.displayName || def.name,
+    personaName: personaName(def, preset),
     isLeader: def.isLeader,
     enabled: preset?.enabled === true,
     tier: preset?.tier ?? 'standard',
@@ -175,19 +190,17 @@ export function getAgentDeskDetail(companyId: string, role: string, repos: Repos
   }
 
   return {
-    agent: agentState as any,
+    agent: agentState,
     workstation: { ...getRoomWorkstation(def.role), decor: getRoomWorkstation(def.role).decorations },
     preset,
-    tools: presetTools,
-    skills: presetSkills,
+    tools: [...new Set(tools)],
+    skills,
     knowledgeAccess,
     artifacts,
     messages: relatedMessages,
-    ...( {
-      recentArtifacts: artifacts.map((a) => ({ id: a.id, taskId: a.taskId, name: a.name, kind: a.kind, createdAt: a.createdAt })),
-      recentMessages: relatedMessages.map((m) => ({ id: m.id, fromAgent: m.fromAgent, toAgent: m.toAgent, contentMd: m.contentMd, createdAt: m.createdAt })),
-      knowledge,
-    } as any),
+    recentArtifacts: artifacts.map((a) => ({ id: a.id, taskId: a.taskId, name: a.name, kind: a.kind, createdAt: a.createdAt })),
+    recentMessages: relatedMessages.map((m) => ({ id: m.id, fromAgent: m.fromAgent, toAgent: m.toAgent, contentMd: m.contentMd, createdAt: m.createdAt })),
+    knowledge,
   }
 }
 

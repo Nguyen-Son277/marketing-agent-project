@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from 'react'
 import { useI18n } from '../../lib/i18n.tsx'
+import { OFFICE_FILTER_STATUSES, type OfficeFilterStatus } from './office-roles.ts'
 
 interface OfficeViewportControlsProps {
   readonly zoom: number
@@ -8,8 +9,8 @@ interface OfficeViewportControlsProps {
   readonly onResetView: () => void
   readonly viewMode: 'campus' | 'floorplan'
   readonly onViewModeChange: (mode: 'campus' | 'floorplan') => void
-  readonly filterStatus: string
-  readonly onFilterChange: (status: string) => void
+  readonly filterStatus: OfficeFilterStatus
+  readonly onFilterChange: (status: OfficeFilterStatus) => void
 }
 
 export const OfficeViewportControls = memo(function OfficeViewportControls({
@@ -48,21 +49,16 @@ export const OfficeViewportControls = memo(function OfficeViewportControls({
         {/* Lọc trạng thái */}
         <select
           value={filterStatus}
-          onChange={(e) => onFilterChange(e.target.value)}
-          style={{
-            marginLeft: '6px',
-            padding: '4px 8px',
-            fontSize: '11px',
-            fontWeight: 600,
-            borderRadius: '8px',
-            border: 'none',
-            background: 'transparent',
-            color: 'inherit',
-            cursor: 'pointer',
-          }}
+          onChange={(e) => onFilterChange(e.target.value as OfficeFilterStatus)}
+          aria-label={t('office.actions.filterAll')}
+          className="office-mode-switch__filter"
         >
           <option value="all">{t('office.actions.filterAll')}</option>
-          <option value="working">{t('office.actions.filterWorking')}</option>
+          {OFFICE_FILTER_STATUSES.map((status) => (
+            <option key={status} value={status}>
+              {t(`office.status.${status}` as never)}
+            </option>
+          ))}
         </select>
       </div>
 

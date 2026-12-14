@@ -786,7 +786,7 @@ Conversation:\n${history}`})
       }
     }
 
-    this.repos.work.addAgentMessage({
+    const request = this.repos.work.addAgentMessage({
       companyId: input.companyId,
       fromAgent: input.fromRole,
       toAgent: input.toRole,
@@ -796,7 +796,9 @@ Conversation:\n${history}`})
     })
     this.publish?.(
       event('agent.message', input.companyId, {
-        conversationId: input.conversationId,
+        ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+        messageId: request.id,
+        createdAt: request.createdAt,
         from: input.fromRole,
         to: input.toRole,
         kind: 'request',
@@ -844,7 +846,7 @@ Conversation:\n${history}`})
 
     const answer =
       peer.run.output.trim() || (locale === 'en' ? 'No information available to answer.' : 'Không có thông tin để trả lời.')
-    this.repos.work.addAgentMessage({
+    const reply = this.repos.work.addAgentMessage({
       companyId: input.companyId,
       fromAgent: input.toRole,
       toAgent: input.fromRole,
@@ -854,7 +856,10 @@ Conversation:\n${history}`})
     })
     this.publish?.(
       event('agent.message', input.companyId, {
-        conversationId: input.conversationId,
+        ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+        messageId: reply.id,
+        createdAt: reply.createdAt,
+        replyToMessageId: request.id,
         from: input.toRole,
         to: input.fromRole,
         kind: 'reply',
@@ -882,7 +887,7 @@ Conversation:\n${history}`})
       content.push('', 'Phương án đề xuất:', ...input.options.map((option, index) => `${index + 1}. ${option}`))
     }
 
-    this.repos.work.addAgentMessage({
+    const blocker = this.repos.work.addAgentMessage({
       companyId: input.companyId,
       fromAgent: input.fromRole,
       toAgent: 'marketing-leader',
@@ -902,7 +907,9 @@ Conversation:\n${history}`})
     }
     this.publish?.(
       event('agent.message', input.companyId, {
-        conversationId: input.conversationId,
+        ...(input.conversationId ? { conversationId: input.conversationId } : {}),
+        messageId: blocker.id,
+        createdAt: blocker.createdAt,
         from: input.fromRole,
         to: 'marketing-leader',
         kind: 'blocker',

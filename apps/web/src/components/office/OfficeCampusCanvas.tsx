@@ -1,14 +1,13 @@
-import { useState, useRef, useCallback, memo, type ReactNode } from 'react'
+import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { OfficeRoom, AgentOfficeState } from '@marketing-agent/shared'
 import { useI18n } from '../../lib/i18n.tsx'
-import { ROLE_ICONS } from './OfficeAgentAvatar.tsx'
-import { OfficeWorkstation } from './OfficeWorkstation.tsx'
-import { OfficeRoomDecor, OfficePlazaDecor } from './OfficeRoomDecor.tsx'
+import type { OfficeActorPose } from './office-motion.ts'
 
-
+const OfficeScene3D = lazy(() => import('./OfficeScene3D.tsx'))
 interface OfficeCampusCanvasProps {
   readonly rooms: readonly OfficeRoom[]
   readonly agents: readonly AgentOfficeState[]
+  readonly poses: Readonly<Record<string, OfficeActorPose>>
   readonly selectedRole: string | null
   readonly onSelectRoom: (role: string) => void
   readonly zoom: number
@@ -16,155 +15,46 @@ interface OfficeCampusCanvasProps {
   readonly viewMode: 'campus' | 'floorplan'
   readonly onPanChange: (pan: { x: number; y: number }) => void
   readonly onZoomChange: (zoom: number) => void
+  readonly reducedMotion?: boolean
+  readonly dimmedRoles?: readonly string[]
 }
-
-export const OfficeCampusCanvas = memo(function OfficeCampusCanvas({
-  rooms,
-  agents,
-  selectedRole,
-  onSelectRoom,
-  zoom,
-  pan,
-  viewMode,
-  onPanChange,
-  onZoomChange,
-}: OfficeCampusCanvasProps): ReactNode {
-  const { locale } = useI18n()
-  const viewportRef = useRef<HTMLDivElement>(null)
-
-  const isDraggingRef = useRef(false)
-  const dragStartRef = useRef({ x: 0, y: 0 })
-
-  // Map agent by role for O(1) lookup
-  const agentByRole = new Map(agents.map((a) => [a.role, a]))
-
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    // Only drag with left click and not on interactive buttons
-    if (e.button !== 0) return
-    isDraggingRef.current = true
-    dragStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y }
-  }, [pan])
-
-  const handleMouseMove = useCallback((e: React.MouseEvent) => {
-    if (!isDraggingRef.current) return
-    onPanChange({
-      x: e.clientX - dragStartRef.current.x,
-      y: e.clientY - dragStartRef.current.y,
-    })
-  }, [onPanChange])
-
-  const handleMouseUp = useCallback(() => {
-    isDraggingRef.current = false
+class SceneBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() { return this.state.failed ? this.props.fallback : this.props.children }
+}
+function supportsWebGL(): boolean {
+  try { const canvas = document.createElement('canvas'); const gl = canvas.getContext('webgl2'); if (!gl) return false; gl.getExtension('WEBGL_lose_context')?.loseContext(); return true } catch { return false }
+}
+export function OfficeCampusCanvas(props: OfficeCampusCanvasProps): ReactNode {
+  const { t } = useI18n()
+  const surface = useRef<HTMLDivElement>(null)
+  const [available, setAvailable] = useState(supportsWebGL)
+  const [attempt, setAttempt] = useState(0)
+  const [contextLost, setContextLost] = useState(false)
+  useEffect(() => {
+    const lost = (event: Event) => { event.preventDefault(); setContextLost(true) }
+    const container = surface.current
+    container?.addEventListener('webglcontextlost', lost, true)
+    return () => container?.removeEventListener('webglcontextlost', lost, true)
   }, [])
-
-  const handleWheel = useCallback((e: React.WheelEvent) => {
-    e.preventDefault()
-    const delta = e.deltaY > 0 ? -0.08 : 0.08
-    const nextZoom = Math.min(Math.max(zoom + delta, 0.4), 2.2)
-    onZoomChange(Number(nextZoom.toFixed(2)))
-  }, [zoom, onZoomChange])
-
-  const isIsometric = viewMode === 'campus'
-
-  return (
-    <div
-      ref={viewportRef}
-      className="office-viewport"
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
-      onWheel={handleWheel}
-    >
-      <div
-        className="office-stage"
-        style={{
-          transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-        }}
-      >
-        <div
-          className="office-isometric-plane"
-          style={{
-            transform: isIsometric
-              ? 'rotateX(55deg) rotateZ(-40deg)'
-              : 'rotateX(0deg) rotateZ(0deg)',
-            transition: 'transform 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
-          }}
-        >
-          {/* Sàn khuôn viên văn phòng (Floor Tiles Base) */}
-          <div className="office-floor" />
-
-          {/* Hành lang đi lại kết nối các phòng (Walkways) */}
-          <div className="office-walkway" style={{ top: '300px', left: '100px', width: '1100px', height: '40px' }} />
-          <div className="office-walkway" style={{ top: '540px', left: '100px', width: '1100px', height: '40px' }} />
-          <div className="office-walkway" style={{ top: '780px', left: '100px', width: '1100px', height: '40px' }} />
-          <div className="office-walkway" style={{ top: '100px', left: '620px', width: '40px', height: '900px' }} />
-
-          {/* Quảng trường trung tâm (Central Plaza & Coffee Break Lounge) */}
-          <div className="office-central-plaza">
-            <span className="office-central-plaza__label">
-              ☕ {locale === 'en' ? 'Central Plaza & Barista Coffee Lounge' : 'Quảng trường & Cafe Văn phòng'}
-            </span>
-            <OfficePlazaDecor />
-          </div>
-
-          {/* Render 10 Phòng ban & Vị trí làm việc của Agent */}
-          {rooms.map((room) => {
-            const agent = agentByRole.get(room.role)
-            const isSelected = selectedRole === room.role
-            const isWorking = agent?.status === 'working'
-            const roomName = locale === 'en' ? room.nameEn : room.nameVi
-            const roomDesc = locale === 'en' ? room.descriptionEn : room.descriptionVi
-
-            const icon = ROLE_ICONS[room.role] ?? '🏢'
-
-            return (
-              <div
-                key={room.id}
-                className={`office-room ${isSelected ? 'office-room--active' : ''} ${isWorking ? 'office-room--working' : ''}`}
-                style={{
-                  top: `${room.gridY}px`,
-                  left: `${room.gridX}px`,
-                  width: `${room.width}px`,
-                  height: `${room.height}px`,
-                  '--room-color': room.themeColor,
-                } as Record<string, string>}
-                onClick={() => onSelectRoom(room.role)}
-                title={`${roomName} - ${roomDesc}`}
-              >
-                {/* Tiêu đề phòng ban & Trạng thái */}
-                <div className="office-room__header">
-                  <div className="office-room__title-wrap">
-                    <div className="office-room__icon">{icon}</div>
-                    <span className="office-room__title">{roomName}</span>
-                  </div>
-
-                  {agent && (
-                    <span className={`office-status-badge office-status-badge--${agent.status}`}>
-                      {agent.status}
-                    </span>
-                  )}
-                </div>
-
-                {/* Nội thất 3D & Bàn ghế làm việc của Agent */}
-                <div className="office-room__interior">
-                  {/* Đồ trang trí đặc thù của phòng ban */}
-                  <OfficeRoomDecor role={room.role} themeColor={room.themeColor} />
-
-                  {/* Bàn làm việc 3D, ghế công thái học & Nhân viên AI */}
-                  {agent && (
-                    <OfficeWorkstation
-                      agent={agent}
-                      roomColor={room.themeColor}
-                      onSelect={() => onSelectRoom(room.role)}
-                    />
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </div>
+  const retry = () => {
+    setAvailable(supportsWebGL())
+    setContextLost(false)
+    setAttempt(value => value + 1)
+  }
+  const fallback = <div className="office-flat-fallback">
+    <div className="office-flat-notice">
+      <span key={attempt} role="status">{t('office.scene.unavailable')}</span>
+      <button type="button" onClick={retry}>{t('office.scene.retry')}</button>
     </div>
-  )
-})
+    <div className="office-flat-grid">{props.agents.map(agent => <button type="button" key={agent.agentDefId} onClick={() => props.onSelectRoom(agent.role)}>
+      <img src={`/office/desks/${encodeURIComponent(agent.role)}.webp`} alt="" width="300" height="240" />
+      <strong>{agent.personaName || agent.displayName}</strong><span>{agent.name}</span><small>{t(`office.status.${agent.status}` as never)}</small>
+    </button>)}</div>
+  </div>
+  const software = !available || contextLost
+  return <div ref={surface} className="office-render-surface">
+    <SceneBoundary key={attempt} fallback={fallback}><Suspense fallback={<div className="office-scene-loading" role="status">{t('office.scene.preparing')}</div>}><OfficeScene3D key={String(software)} {...props} software={software} onRetry={retry} /></Suspense></SceneBoundary>
+  </div>
+}

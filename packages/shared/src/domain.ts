@@ -117,6 +117,21 @@ export function isKbCategory(value: string): value is KbCategoryCode {
   return KB_CATEGORY_CODES.includes(value)
 }
 
+export const SEO_SKILL_NAMES = [
+  'seo-project-brief',
+  'keyword-research',
+  'seo-on-page',
+  'technical-seo-audit',
+  'seo-content-portfolio',
+  'seo-off-page',
+  'seo-local',
+  'seo-international',
+  'seo-geo',
+  'seo-performance-report',
+  'seo-data-sources',
+  'seo-operations',
+] as const
+
 /**
  * Built-in skill names. A company's agents are granted skill subsets so the
  * model only sees methods relevant to its role.
@@ -132,8 +147,7 @@ export const SKILL_NAMES = [
   'copywriting',
   'seo-writing',
   'brand-voice',
-  'keyword-research',
-  'technical-seo-audit',
+  ...SEO_SKILL_NAMES,
   'website-editing',
   'web-technical-maintenance',
   'content-calendar',

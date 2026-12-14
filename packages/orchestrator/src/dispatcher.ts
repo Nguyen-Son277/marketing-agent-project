@@ -11,7 +11,7 @@
  * 3. **Thất bại không làm chết cả kế hoạch.** Một việc hỏng thì các việc không
  *    phụ thuộc nó vẫn chạy tiếp; chỉ những việc thật sự phụ thuộc mới bị chặn.
  */
-import { AppError, type AgentRole } from '@marketing-agent/shared'
+import { AppError, type AgentRole, type AgentMessageRecord } from '@marketing-agent/shared'
 import type { Repos } from '@marketing-agent/db'
 import type { AgentRuntimeDeps } from '@marketing-agent/agent-runtime'
 import type { EmbeddingProvider } from '@marketing-agent/kb'
@@ -95,6 +95,13 @@ export async function dispatchPlan(input: DispatchPlanInput): Promise<DispatchSu
             ? `Việc phụ thuộc "${dependency}" không hoàn thành nên việc này không thể chạy.`
             : 'Không thể chạy vì thiếu việc phụ thuộc.',
         })
+        if (outcome.taskId) {
+          const message = repos.work.addAgentMessage({
+            companyId, fromAgent: outcome.assigneeRole, toAgent: 'marketing-leader',
+            taskId: outcome.taskId, kind: 'blocker', contentMd: buildHandoffMessage(outcome),
+          })
+          publishAgentMessage(input, message)
+        }
         outcomes.set(title, outcome)
         remaining.delete(title)
         input.onOutcome?.(outcome)
@@ -223,7 +230,7 @@ async function executeTask(input: ExecuteTaskInput): Promise<TaskOutcome> {
         latencyMs: Date.now() - startedAt,
       })
       // Bàn giao cho Leader: đây là kênh để Leader biết việc đã xong và có gì.
-      repos.work.addAgentMessage({
+      const message = repos.work.addAgentMessage({
         companyId,
         fromAgent: input.assigneeRole,
         toAgent: 'marketing-leader',
@@ -231,6 +238,7 @@ async function executeTask(input: ExecuteTaskInput): Promise<TaskOutcome> {
         kind: status === 'done' ? 'handoff' : 'blocker',
         contentMd: buildHandoffMessage(outcome),
       })
+      publishAgentMessage(input, message)
     }
 
     if (artifactIds.length > 0) {
@@ -249,7 +257,7 @@ async function executeTask(input: ExecuteTaskInput): Promise<TaskOutcome> {
     if (taskId && storedTask) {
       repos.work.updateTask(taskId, companyId, { status, resultMd })
       repos.work.addTaskEvent(taskId, companyId, 'error', { message })
-      repos.work.addAgentMessage({
+      const blocker = repos.work.addAgentMessage({
         companyId,
         fromAgent: input.assigneeRole,
         toAgent: 'marketing-leader',
@@ -257,6 +265,7 @@ async function executeTask(input: ExecuteTaskInput): Promise<TaskOutcome> {
         kind: 'blocker',
         contentMd: `Việc "${input.title}" không chạy được.\n\nLỗi: ${message}`,
       })
+      publishAgentMessage(input, blocker)
     }
     return {
       taskId: taskId ?? '',
@@ -357,6 +366,17 @@ function publishOutcome(input: DispatchPlanInput, outcome: TaskOutcome): void {
       reason: outcome.reason ?? null,
     }),
   )
+}
+
+function publishAgentMessage(input: DispatchPlanInput, message: AgentMessageRecord): void {
+  // Persist standalone office work, but never broadcast it to a conversation stream.
+  if (!input.conversationId) return
+  publishScoped(input, event('agent.message', input.companyId, {
+    conversationId: input.conversationId,
+    messageId: message.id, createdAt: message.createdAt,
+    from: message.fromAgent, to: message.toAgent,
+    kind: message.kind, taskId: message.taskId,
+  }))
 }
 
 /** No null-scoped workflow events on a company-wide stream. */

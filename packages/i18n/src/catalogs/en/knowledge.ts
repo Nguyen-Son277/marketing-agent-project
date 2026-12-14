@@ -123,6 +123,7 @@ export const en_knowledge = {
   'knowledge.downloadOriginal': 'Download original file',
   'knowledge.detailError': 'Could not load document content.',
   'knowledge.tabDocuments': 'Documents & Articles',
+  'knowledge.editProductImage': 'Edit product image',
   'knowledge.tabProductImages': 'Product Images ({{n}})',
   'knowledge.activeCompany': 'Current company:',
   'knowledge.switchCompany': 'Switch company',

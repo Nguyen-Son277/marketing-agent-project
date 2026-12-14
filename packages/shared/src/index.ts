@@ -20,3 +20,4 @@ export * from './social-browser.ts'
 export * from './wordpress.ts'
 export * from './office.ts'
 
+export * from './skills.ts'

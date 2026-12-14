@@ -91,6 +91,7 @@ export const en = {
   'nav.collapse': 'Collapse navigation bar',
   'nav.expand': 'Expand navigation bar',
   'nav.team': 'Agent team',
+  'nav.skills': 'Skill manager',
   'nav.knowledge': 'Knowledge base',
   'nav.settings': 'Settings',
   'nav.costs': 'Costs',

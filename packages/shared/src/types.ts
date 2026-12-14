@@ -184,6 +184,7 @@ export interface AgentPresetToolRecord {
 }
 
 export interface AgentSkillRecord {
+  readonly references?: readonly { path: string; content: string }[]
   readonly id: string
   readonly name: string
   readonly description: string

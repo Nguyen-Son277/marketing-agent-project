@@ -77,8 +77,19 @@ export async function runAgent(input: AgentRunInput, deps: AgentRuntimeDeps): Pr
   const agent = input.agent
   const maxSteps = Math.max(1, input.maxSteps ?? DEFAULT_MAX_STEPS)
   const toolTimeoutMs = input.toolTimeoutMs ?? DEFAULT_TOOL_TIMEOUT_MS
-  const granted = new Map(input.tools.map((tool) => [tool.name, tool]))
-  const needsTools = input.tools.length > 0
+  const tools = [...input.tools]
+  const resources = new Map<string, string>(agent.skills.flatMap(skill => (skill.references ?? []).map(file => [`${skill.name}/${file.path}`, file.content] as const)))
+  if (resources.size) tools.push({
+    name: 'skill_read', description: 'Đọc tài liệu của kỹ năng theo đường dẫn trong hướng dẫn, mỗi lượt 6000 ký tự.',
+    parameters: { type: 'object', properties: { path: { type: 'string' }, offset: { type: 'integer', minimum: 0 } }, required: ['path'] },
+    async handler(args) {
+      const text = resources.get(String(args.path))
+      const offset = typeof args.offset === 'number' && args.offset >= 0 ? args.offset : 0
+      return text ? { content: text.slice(offset, offset + 6000) } : { content: 'Không tìm thấy tài liệu', isError: true }
+    },
+  })
+  const granted = new Map(tools.map((tool) => [tool.name, tool]))
+  const needsTools = tools.length > 0
   const needsVision = input.messages?.some((message) => (message.images?.length ?? 0) > 0) ?? false
   const startedAt = Date.now()
 
@@ -144,7 +155,7 @@ export async function runAgent(input: AgentRunInput, deps: AgentRuntimeDeps): Pr
     const requestStartedAt = performance.now()
     emit({ type: 'model.started', ...metadata })
     try {
-      const turn = await collectTurn(adapter, request, input.signal)
+      const turn = await collectTurn(adapter, request, input.signal, input.onText)
       emit({ type: 'model.finished', ...metadata, outcome: 'succeeded', durationMs: performance.now() - requestStartedAt })
       return turn
     } catch (thrown) {
@@ -156,7 +167,7 @@ export async function runAgent(input: AgentRunInput, deps: AgentRuntimeDeps): Pr
 
   const compactions: CompactionRecord[] = []
   const toolCallLogs: AgentToolCallLog[] = []
-  const systemPrompt = input.systemPrompt?.trim() || buildSystemPrompt(agent, input.tools)
+  const systemPrompt = input.systemPrompt?.trim() || buildSystemPrompt(agent, tools)
   let conversation: LlmMessage[] = [{ role: 'system', content: systemPrompt }, ...(input.messages ?? [])]
 
   let steps = 0
@@ -193,7 +204,7 @@ export async function runAgent(input: AgentRunInput, deps: AgentRuntimeDeps): Pr
         model: choice.model.modelId,
         messages: conversation,
         maxTokens: agent.preset.maxTokens ?? choice.model.maxOutput,
-        ...(needsTools ? { tools: input.tools.map(toLlmToolDefinition) } : {}),
+        ...(needsTools ? { tools: tools.map(toLlmToolDefinition) } : {}),
         ...(agent.preset.reasoningEffort ? { reasoningEffort: agent.preset.reasoningEffort } : {}),
         ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
         ...(input.signal ? { signal: input.signal } : {}),
@@ -444,6 +455,7 @@ async function collectTurn(
   adapter: ChatAdapter,
   request: LlmChatRequest,
   signal: AbortSignal | undefined,
+  onText?: (text: string) => void,
 ): Promise<ModelTurn> {
   let text = ''
   let reasoning = ''
@@ -453,7 +465,7 @@ async function collectTurn(
 
   for await (const chunk of adapter.chat(request)) {
     if (signal?.aborted) throw abortError()
-    if (chunk.type === 'text') text += chunk.text
+    if (chunk.type === 'text') { text += chunk.text; onText?.(chunk.text) }
     else if (chunk.type === 'reasoning') reasoning += chunk.text
     else if (chunk.type === 'tool_call') toolCalls.push(chunk.call)
     else if (chunk.type === 'done') {

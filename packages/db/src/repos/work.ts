@@ -763,9 +763,9 @@ export class WorkRepo {
 
   listAgentMessages(
     companyId: string,
-    options: { taskId?: string; conversationTaskIds?: readonly string[]; limit?: number } = {},
+    options: { taskId?: string; conversationTaskIds?: readonly string[]; agentRefs?: readonly string[]; order?: 'asc' | 'desc'; limit?: number } = {},
   ): AgentMessageRecord[] {
-    if (!options.taskId && options.conversationTaskIds?.length === 0) return []
+    if (!companyId || (!options.taskId && options.conversationTaskIds?.length === 0) || options.agentRefs?.length === 0) return []
     const params: unknown[] = [companyId]
     let sql = 'SELECT * FROM agent_messages WHERE company_id = ?'
     if (options.taskId) {
@@ -775,7 +775,13 @@ export class WorkRepo {
       sql += ` AND task_id IN (${options.conversationTaskIds.map(() => '?').join(', ')})`
       params.push(...options.conversationTaskIds)
     }
-    sql += ' ORDER BY created_at ASC LIMIT ?'
+    if (options.agentRefs) {
+      const placeholders = options.agentRefs.map(() => '?').join(', ')
+      sql += ` AND (from_agent IN (${placeholders}) OR to_agent IN (${placeholders}))`
+      params.push(...options.agentRefs, ...options.agentRefs)
+    }
+    const direction = options.order === 'desc' ? 'DESC' : 'ASC'
+    sql += ` ORDER BY created_at ${direction}, rowid ${direction} LIMIT ?`
     params.push(options.limit ?? 200)
     return this.db.all<AgentMessageRow>(sql, params).map(toAgentMessage)
   }

@@ -6,9 +6,7 @@
  * văn xuôi tĩnh, prompt sẽ lệch khỏi cấu hình thật và agent sẽ tưởng mình có quyền mà
  * hệ thống không cho. Prompt ở đây luôn phản ánh đúng những gì được cấp.
  */
-import { KB_CATEGORIES, truncate, type ResolvedAgent, type ToolDefinition } from '@marketing-agent/shared'
-
-const MAX_SKILL_BODY_CHARS = 4_000
+import { KB_CATEGORIES, skillBodyLimit, truncate, type ResolvedAgent, type ToolDefinition } from '@marketing-agent/shared'
 
 const categoryLabel = (code: string): string => {
   const found = KB_CATEGORIES.find((category) => category.code === code)
@@ -36,8 +34,8 @@ function skillsBlock(resolved: ResolvedAgent): string {
     return '## Kỹ năng\nBạn chưa được cấp kỹ năng chuyên môn nào; hãy làm việc theo hướng dẫn chung và nêu rõ khi cần chuyên môn khác.'
   }
   const sections = resolved.skills.map((skill) => {
-    const body = truncate(skill.bodyMd.trim(), MAX_SKILL_BODY_CHARS)
-    return [`### ${skill.name} — ${skill.description}`, body].join('\n')
+    const body = truncate(skill.bodyMd.trim(), skillBodyLimit(Math.min(resolved.preset.contextBudgetTokens, resolved.model?.contextWindow ?? Infinity), resolved.skills.length))
+    return [`### ${skill.name} — ${skill.description}`, body, ...(skill.references ?? []).map(f => `skill_read: ${skill.name}/${f.path}`)].join('\n')
   })
   return ['## Kỹ năng được cấp', ...sections].join('\n\n')
 }

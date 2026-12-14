@@ -1082,4 +1082,28 @@ CREATE TABLE wordpress_events (
 
   { id: '0029_mcp_actor', sql: `ALTER TABLE mcp_servers ADD COLUMN actor_user_id TEXT REFERENCES users(id) ON DELETE SET NULL;` },
 
+  {
+    id: '0030_company_skills',
+    sql: `
+CREATE TABLE company_skills (
+ company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+ name TEXT NOT NULL, revision INTEGER NOT NULL, draft TEXT, published TEXT,
+ archived INTEGER NOT NULL DEFAULT 0, updated TEXT NOT NULL, PRIMARY KEY(company_id,name)
+);
+CREATE TABLE skill_versions (
+ company_id TEXT NOT NULL, name TEXT NOT NULL, version TEXT NOT NULL, snapshot TEXT NOT NULL,
+ PRIMARY KEY(company_id,name,version), FOREIGN KEY(company_id,name) REFERENCES company_skills(company_id,name) ON DELETE CASCADE
+);
+CREATE TABLE skill_files (
+ company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+ hash TEXT NOT NULL, data TEXT NOT NULL, content TEXT NOT NULL, mime TEXT NOT NULL,
+ PRIMARY KEY(company_id,hash)
+);
+CREATE TABLE skill_test_runs (
+ company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE, name TEXT NOT NULL,
+ id TEXT PRIMARY KEY, trial TEXT NOT NULL
+);
+CREATE INDEX skill_trial_history ON skill_test_runs(company_id,name);
+`,
+  },
 ]

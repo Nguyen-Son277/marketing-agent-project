@@ -1,7 +1,7 @@
 export const en_office = {
   'nav.office': 'AI Office',
   'office.title': '3D AI Office Campus',
-  'office.subtitle': 'Visual simulation of workspace and real-time operations of 10 AI Agents',
+  'office.subtitle': '11 AI teammates, distinct skills — working and exchanging ideas in a shared 3D office',
 
   /* Rooms */
   'office.room.leader': 'Executive & Leadership Suite',
@@ -35,9 +35,44 @@ export const en_office = {
   'office.actions.ping': 'Poke Desk',
   'office.actions.viewDesk': 'View Desk',
   'office.actions.chatWithAgent': 'Chat with Agent',
+  'office.actions.openTaskBoard': 'Open task board',
   'office.actions.filterAll': 'All Departments',
   'office.actions.filterWorking': 'Working Only',
+  'office.actions.filterReviewing': 'Reviewing',
+  'office.actions.filterBlocked': 'Blocked',
+  'office.actions.filterIdle': 'Ready',
+  'office.actions.filterOffline': 'Offline',
   'office.actions.close': 'Close',
+
+  /* Scene labels & captions */
+  'office.scene.liveOffice': 'LIVE OFFICE',
+  'office.scene.floorPlan': 'FLOOR PLAN',
+  'office.scene.a11yLabel': '3D office campus',
+  'office.scene.preparing': 'Preparing your 3D office…',
+  'office.scene.noWebGL': 'CPU · Retry WebGL',
+  'office.scene.retry': 'Retry 3D',
+  'office.scene.unavailable': '3D is unavailable. Your team and task actions remain accessible.',
+  'office.scene.talking': 'Talking',
+  'office.exchanges.title': 'Team exchanges',
+  'office.exchanges.disclaimer': 'Animation illustrates real messages, not AI processing time.',
+  'office.exchanges.empty': 'No exchanges yet. Your team is at their desks.',
+  'office.exchanges.meeting': 'Meeting',
+  'office.exchanges.kind.request': 'Question',
+  'office.exchanges.kind.reply': 'Reply',
+  'office.exchanges.kind.handoff': 'Handoff',
+  'office.exchanges.kind.blocker': 'Needs help',
+  'office.dock.label': 'AI personnel dock',
+  'office.loadError': 'Unable to load office data',
+
+  /* Task statuses (distinct from agent status) */
+  'office.task.status.draft': 'Draft',
+  'office.task.status.assigned': 'Assigned',
+  'office.task.status.in_progress': 'In progress',
+  'office.task.status.blocked': 'Blocked',
+  'office.task.status.review': 'In review',
+  'office.task.status.done': 'Done',
+  'office.task.status.failed': 'Failed',
+  'office.task.status.cancelled': 'Cancelled',
 
   /* Dispatch drawer */
   'office.dispatch.title': 'Office Task Dispatch',
@@ -54,7 +89,12 @@ export const en_office = {
   'office.dispatch.submit': 'Dispatch Task',
   'office.dispatch.submitting': 'Dispatching…',
   'office.dispatch.success': 'Task successfully dispatched to Agent!',
+  'office.dispatch.error': 'Unable to dispatch the task',
   'office.dispatch.noTasks': 'No tasks currently active on the campus.',
+  'office.dispatch.loadingTasks': 'Loading tasks…',
+  'office.dispatch.unassigned': 'Unassigned',
+  'office.dispatch.deadline': 'Deadline',
+  'office.dispatch.priorityValue': 'Priority {value}',
 
   /* Desk Modal */
   'office.desk.title': 'Desk Details',
@@ -72,6 +112,13 @@ export const en_office = {
   'office.desk.noArtifacts': 'No artifacts produced today.',
   'office.desk.noMessages': 'No communication history found.',
   'office.desk.pokeResponse': 'Agent received the signal and is focused on work!',
+  'office.desk.employeeDetails': 'Employee details',
+  'office.desk.loading': 'Loading employee details…',
+  'office.desk.vacantRoom': 'No employee is assigned to this room yet.',
+  'office.desk.loadError': 'Unable to load employee details. Please retry.',
+  'office.desk.pingError': 'Unable to ping this employee. Please retry.',
+  'office.desk.boundaryError': 'Unable to display these details. The office is still available.',
+  'office.desk.defaultModel': 'System default',
 
   /* Campus stats */
   'office.stats.totalAgents': 'Total Agents',

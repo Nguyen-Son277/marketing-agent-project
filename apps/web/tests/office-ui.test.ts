@@ -1,14 +1,16 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { OFFICE_ROOMS, AGENT_ROLES } from '@marketing-agent/shared'
 import { vi } from '@marketing-agent/i18n'
 import { en } from '@marketing-agent/i18n'
+import { OFFICE_FILTER_STATUSES, ROLE_ICONS } from '../src/components/office/office-roles.ts'
 
 const read = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 const shell = read('../src/Shell.tsx')
 const officeScreen = read('../src/screens/VanPhongAI.tsx')
 const officeCss = read('../src/components/office/office.css')
+const sceneCss = read('../src/components/office/office-scene.css')
 const apiCode = read('../src/lib/api.ts')
 
 describe('Kiểm thử giao diện Văn phòng AI 3D (#/van-phong)', () => {
@@ -40,28 +42,56 @@ describe('Kiểm thử giao diện Văn phòng AI 3D (#/van-phong)', () => {
     }
   })
 
-  it('chứa các lớp CSS isometric 3D pastel và hỗ trợ Dark/Light mode', () => {
+  it('có ảnh bàn làm việc cho từng vai trò khi WebGL không khả dụng', () => {
+    for (const role of AGENT_ROLES) {
+      const path = new URL(`../public/office/desks/${role}.webp`, import.meta.url)
+      expect(readFileSync(path).toString('ascii', 8, 12)).toBe('WEBP')
+    }
+    expect(vi['office.scene.retry']).toBe('Thử lại 3D')
+    expect(en['office.scene.retry']).toBe('Retry 3D')
+  })
+
+  it('dùng CSS cảnh WebGL và các lớp HTML phủ, không còn plane CSS cũ', () => {
     expect(officeCss).toContain('.office-campus')
-    expect(officeCss).toContain('.office-stage')
-    expect(officeCss).toContain('.office-isometric-plane')
-    expect(officeCss).toContain('rotateX(55deg) rotateZ(-40deg)')
-    expect(officeCss).toContain('.office-floor')
-    expect(officeCss).toContain('.office-room')
-    expect(officeCss).toContain('.office-desk')
-    expect(officeCss).toContain('.office-avatar-figure')
-    expect(officeCss).toContain('.office-thinking-bubble')
+    expect(officeCss).toContain('.office-render-surface')
+    expect(officeCss).toContain('.office-flat-fallback')
+    expect(officeCss).toContain('.office-flat-grid')
     expect(officeCss).toContain('.office-dock-wrap')
     expect(officeCss).toContain('.office-drawer')
     expect(officeCss).toContain('.office-modal')
-    expect(officeCss).toContain('.office-workstation')
-    expect(officeCss).toContain('.office-desk-3d')
-    expect(officeCss).toContain('.office-chair')
-    expect(officeCss).toContain('.office-employee')
-    expect(officeCss).toContain('.office-employee__avatar')
-    expect(officeCss).toContain('.office-employee__arms--typing')
-    expect(officeCss).toContain('.office-plaza-scene')
+    expect(officeCss).toContain('.office-status-badge')
     expect(officeCss).toContain("[data-theme='dark'] .office-campus")
-    expect(officeCss).toContain("[data-theme='dark'] .office-floor")
+    // Nhãn nhân sự và nhãn phòng sống trong office-scene.css.
+    expect(sceneCss).toContain('.office-scene-viewport')
+    expect(sceneCss).toContain('.office-scene-label-layer')
+    expect(sceneCss).toContain('.office-scene-person-label')
+    expect(sceneCss).toContain('.office-scene-room-label')
+    expect(sceneCss).toContain('.office-scene-presence--working')
+    expect(sceneCss).toContain('.office-scene-viewport--dark')
+    // Không còn mặt phẳng isometric giả bằng CSS đè lên cảnh 3D thật.
+    expect(officeCss).not.toContain('rotateX(55deg)')
+    expect(officeCss).not.toContain('.office-isometric-plane')
+  })
+
+  it('đã xoá component DOM cũ thay vì giữ mã chết song song với cảnh 3D', () => {
+    for (const dead of ['OfficeRoomDecor', 'OfficeWorkstation', 'OfficeEmployee', 'OfficeAgentAvatar']) {
+      expect(existsSync(fileURLToPath(new URL(`../src/components/office/${dead}.tsx`, import.meta.url)))).toBe(false)
+    }
+  })
+
+  it('nhãn nhân sự hiển thị cả tên riêng và tên phòng ban theo ngôn ngữ', () => {
+    const label = read('../src/components/office/scene/OfficeActorLabel.tsx')
+    expect(label).toContain('room.nameEn')
+    expect(label).toContain('room.nameVi')
+    expect(label).toContain('office-scene-room-label')
+  })
+
+  it('bộ lọc trạng thái phủ đủ các trạng thái agent và được gõ kiểu', () => {
+    expect(OFFICE_FILTER_STATUSES).toEqual(['working', 'reviewing', 'blocked', 'idle', 'offline'])
+    expect(Object.keys(ROLE_ICONS)).toHaveLength(11)
+    const controls = read('../src/components/office/OfficeViewportControls.tsx')
+    expect(controls).toContain('OFFICE_FILTER_STATUSES.map')
+    expect(controls).toContain('OfficeFilterStatus')
   })
 
   it('cung cấp đầy đủ bản dịch song ngữ VI & EN cho toàn bộ khoá văn phòng', () => {
@@ -90,7 +120,15 @@ describe('Kiểm thử giao diện Văn phòng AI 3D (#/van-phong)', () => {
     expect(officeScreen).toContain('OfficeTaskDispatchDrawer')
     expect(officeScreen).toContain('OfficeAgentDeskModal')
     expect(officeScreen).toContain('OfficeViewportControls')
-    // Kiểm tra defensive fallback phòng tránh crash khi data.campus không có
-    expect(officeScreen).toContain('data.campus?.rooms ?? (data as { rooms?: readonly OfficeRoom[] }).rooms ?? []')
+    expect(officeScreen).toContain('useOfficeMotion')
+    expect(officeScreen).toContain('recentInteractions')
+    expect(officeScreen).toContain('arrangeOfficeRooms')
+    const campus = read('../src/components/office/OfficeCampusCanvas.tsx')
+    const scene = read('../src/components/office/OfficeScene3D.tsx')
+    expect(campus).toContain("lazy(() => import('./OfficeScene3D.tsx'))")
+    expect(campus).toContain('SceneBoundary')
+    expect(scene).toContain('<Canvas')
+    expect(scene).toContain('<OfficeHuman')
+    expect(scene).not.toContain('rotateX(55deg)')
   })
 })

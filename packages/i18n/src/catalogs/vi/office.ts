@@ -1,7 +1,7 @@
 export const vi_office = {
   'nav.office': 'Văn phòng AI',
   'office.title': 'Khuôn viên Văn phòng AI 3D',
-  'office.subtitle': 'Mô phỏng trực quan không gian làm việc và trạng thái điều hành của 10 AI Agent',
+  'office.subtitle': '11 đồng đội AI, mỗi người một chuyên môn — cùng làm việc và trao đổi trong không gian 3D',
   
   /* Phòng ban */
   'office.room.leader': 'Phòng Điều hành & Lãnh đạo',
@@ -35,9 +35,44 @@ export const vi_office = {
   'office.actions.ping': 'Gõ cửa bàn làm việc',
   'office.actions.viewDesk': 'Xem bàn làm việc',
   'office.actions.chatWithAgent': 'Trò chuyện cùng Agent',
+  'office.actions.openTaskBoard': 'Mở bảng công việc',
   'office.actions.filterAll': 'Tất cả phòng ban',
   'office.actions.filterWorking': 'Chỉ agent đang bận',
+  'office.actions.filterReviewing': 'Đang kiểm duyệt',
+  'office.actions.filterBlocked': 'Đang bị chặn',
+  'office.actions.filterIdle': 'Đang sẵn sàng',
+  'office.actions.filterOffline': 'Ngoại tuyến',
   'office.actions.close': 'Đóng',
+
+  /* Nhãn & chú thích trong cảnh 3D */
+  'office.scene.liveOffice': 'Văn phòng trực tiếp',
+  'office.scene.floorPlan': 'Sơ đồ sàn',
+  'office.scene.a11yLabel': 'Văn phòng 3D',
+  'office.scene.preparing': 'Đang dựng văn phòng 3D…',
+  'office.scene.noWebGL': 'CPU · Thử lại WebGL',
+  'office.scene.retry': 'Thử lại 3D',
+  'office.scene.unavailable': 'Không thể hiển thị 3D. Bạn vẫn có thể xem nhân sự và giao việc bên dưới.',
+  'office.scene.talking': 'Đang trao đổi',
+  'office.exchanges.title': 'Trao đổi trong nhóm',
+  'office.exchanges.disclaimer': 'Chuyển động minh họa tin nhắn thật, không phải thời gian xử lý AI.',
+  'office.exchanges.empty': 'Chưa có trao đổi. Các thành viên đang ở bàn làm việc.',
+  'office.exchanges.meeting': 'Đang trao đổi',
+  'office.exchanges.kind.request': 'Hỏi chuyên môn',
+  'office.exchanges.kind.reply': 'Phản hồi',
+  'office.exchanges.kind.handoff': 'Bàn giao',
+  'office.exchanges.kind.blocker': 'Cần hỗ trợ',
+  'office.dock.label': 'Thanh nhân sự AI',
+  'office.loadError': 'Không thể tải dữ liệu văn phòng',
+
+  /* Trạng thái công việc (khác với trạng thái agent) */
+  'office.task.status.draft': 'Nháp',
+  'office.task.status.assigned': 'Đã giao',
+  'office.task.status.in_progress': 'Đang thực hiện',
+  'office.task.status.blocked': 'Bị chặn',
+  'office.task.status.review': 'Chờ duyệt',
+  'office.task.status.done': 'Hoàn tất',
+  'office.task.status.failed': 'Thất bại',
+  'office.task.status.cancelled': 'Đã huỷ',
 
   /* Bảng điều phối tác vụ */
   'office.dispatch.title': 'Điều phối Tác vụ Văn phòng',
@@ -54,7 +89,12 @@ export const vi_office = {
   'office.dispatch.submit': 'Phát lệnh giao việc',
   'office.dispatch.submitting': 'Đang phát lệnh…',
   'office.dispatch.success': 'Đã giao việc thành công cho Agent!',
+  'office.dispatch.error': 'Lỗi khi giao việc',
   'office.dispatch.noTasks': 'Chưa có công việc nào đang xử lý trong khuôn viên.',
+  'office.dispatch.loadingTasks': 'Đang tải công việc…',
+  'office.dispatch.unassigned': 'Chưa phân công',
+  'office.dispatch.deadline': 'Hạn chót',
+  'office.dispatch.priorityValue': 'Ưu tiên {value}',
 
   /* Modal Bàn làm việc */
   'office.desk.title': 'Chi tiết Bàn làm việc',
@@ -72,6 +112,13 @@ export const vi_office = {
   'office.desk.noArtifacts': 'Chưa có sản phẩm nào được tạo hôm nay.',
   'office.desk.noMessages': 'Chưa có nhật ký trao đổi nào.',
   'office.desk.pokeResponse': 'Agent đã nhận tín hiệu và đang tập trung công việc!',
+  'office.desk.employeeDetails': 'Chi tiết nhân viên',
+  'office.desk.loading': 'Đang tải dữ liệu bàn làm việc…',
+  'office.desk.vacantRoom': 'Phòng này chưa có nhân viên phụ trách.',
+  'office.desk.loadError': 'Không thể tải chi tiết nhân viên. Vui lòng thử lại.',
+  'office.desk.pingError': 'Không thể gõ cửa. Vui lòng thử lại.',
+  'office.desk.boundaryError': 'Không thể hiển thị chi tiết này. Văn phòng vẫn hoạt động bình thường.',
+  'office.desk.defaultModel': 'Mặc định hệ thống',
 
   /* Thanh số liệu thống kê */
   'office.stats.totalAgents': 'Tổng số Agent',

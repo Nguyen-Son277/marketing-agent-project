@@ -10,6 +10,7 @@ interface OfficeTaskDispatchDrawerProps {
   readonly agents: readonly AgentOfficeState[]
   readonly initialAssigneeRole?: string | null
   readonly onTaskDispatched?: () => void
+  readonly onOpenTasks?: () => void
 }
 
 export function OfficeTaskDispatchDrawer({
@@ -19,8 +20,9 @@ export function OfficeTaskDispatchDrawer({
   agents,
   initialAssigneeRole,
   onTaskDispatched,
+  onOpenTasks,
 }: OfficeTaskDispatchDrawerProps): ReactNode {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const [activeTab, setActiveTab] = useState<'create' | 'list'>('create')
   const [assigneeRole, setAssigneeRole] = useState<string>(initialAssigneeRole || agents[0]?.role || 'marketing-leader')
   const [title, setTitle] = useState('')
@@ -80,7 +82,7 @@ export function OfficeTaskDispatchDrawer({
         setSuccessMessage(null)
       }, 3000)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Lỗi khi giao việc')
+      setError(err instanceof Error ? err.message : t('office.dispatch.error'))
     } finally {
       setSubmitting(false)
     }
@@ -179,7 +181,7 @@ export function OfficeTaskDispatchDrawer({
                 >
                   {agents.map((agent) => (
                     <option key={agent.role} value={agent.role}>
-                      {agent.displayName || agent.name} ({agent.role}) - {agent.tier.toUpperCase()}
+                      {agent.personaName || agent.displayName || agent.name} ({agent.name}) - {agent.tier.toUpperCase()}
                     </option>
                   ))}
                 </select>
@@ -274,14 +276,14 @@ export function OfficeTaskDispatchDrawer({
             </form>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {loadingTasks && <p style={{ fontSize: '13px', color: '#6B7280' }}>Đang tải công việc…</p>}
+              {loadingTasks && <p style={{ fontSize: '13px', color: '#6B7280' }}>{t('office.dispatch.loadingTasks')}</p>}
               {!loadingTasks && tasks.length === 0 && (
                 <p style={{ fontSize: '13px', color: '#6B7280', textAlign: 'center', margin: '40px 0' }}>
                   {t('office.dispatch.noTasks')}
                 </p>
               )}
               {tasks.map((task) => (
-                <div
+                <details
                   key={task.id}
                   style={{
                     padding: '14px',
@@ -293,20 +295,43 @@ export function OfficeTaskDispatchDrawer({
                     gap: '6px',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#3B82F6' }}>
-                      {task.assigneeRole || 'unassigned'}
-                    </span>
-                    <span className={`office-status-badge office-status-badge--${task.status}`}>
-                      {task.status}
-                    </span>
-                  </div>
-                  <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 600 }}>{task.title}</h4>
-                  <p style={{ margin: 0, fontSize: '12px', color: '#6B7280', maxHeight: '40px', overflow: 'hidden' }}>
+                  <summary style={{ cursor: 'pointer', listStyle: 'none' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#3B82F6' }}>
+                        {task.assigneeRole || t('office.dispatch.unassigned')}
+                      </span>
+                      <span className={`office-status-badge office-status-badge--${task.status}`}>
+                        {t(`office.task.status.${task.status}` as never)}
+                      </span>
+                    </div>
+                    <h4 style={{ margin: '6px 0 0', fontSize: '14px', fontWeight: 600 }}>{task.title}</h4>
+                    <div style={{ display: 'flex', gap: '10px', marginTop: '4px', fontSize: '11px', color: '#6B7280' }}>
+                      <span>{t('office.dispatch.priorityValue', { value: task.priority })}</span>
+                      {task.deadline && <span>{t('office.dispatch.deadline')}: {new Date(task.deadline).toLocaleDateString(locale === 'en' ? 'en-US' : 'vi-VN')}</span>}
+                    </div>
+                  </summary>
+                  <p style={{ margin: '8px 0 0', fontSize: '12px', color: '#4B5563', whiteSpace: 'pre-wrap' }}>
                     {task.briefMd}
                   </p>
-                </div>
+                </details>
               ))}
+              {onOpenTasks && (
+                <button
+                  type="button"
+                  onClick={() => { onClose(); onOpenTasks() }}
+                  style={{
+                    padding: '10px 16px',
+                    borderRadius: '12px',
+                    border: '1px solid #D1D5DB',
+                    background: '#F8FAFC',
+                    fontWeight: 600,
+                    fontSize: '13px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  📋 {t('office.actions.openTaskBoard')}
+                </button>
+              )}
             </div>
           )}
         </div>

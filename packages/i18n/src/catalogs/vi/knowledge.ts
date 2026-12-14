@@ -127,6 +127,7 @@ export const vi_knowledge = {
   'knowledge.downloadOriginal': 'Tải tệp gốc',
   'knowledge.detailError': 'Không tải được nội dung tài liệu.',
   'knowledge.tabDocuments': 'Tài liệu & Bài viết',
+  'knowledge.editProductImage': 'Chỉnh sửa hình ảnh sản phẩm',
   'knowledge.tabProductImages': 'Hình ảnh sản phẩm ({{n}})',
   'knowledge.activeCompany': 'Công ty đang xem:',
   'knowledge.switchCompany': 'Đổi công ty',

@@ -355,3 +355,7 @@ export async function probeProvider(input: {
     clearTimeout(timer)
   }
 }
+
+export function runtimeOptions(repos: Repos) {
+  return runtimeOverrides.get(repos)
+}
