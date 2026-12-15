@@ -46,7 +46,18 @@ pub struct SeedCompanyResult {
     pub documents: usize,
 }
 
-/// Installs or repairs the global catalog (11 built-in agents + 38 built-in/SEO skills).
+/// Summary returned by [`sync_company_defaults`] and [`sync_all_companies_defaults`].
+#[derive(Debug, Clone)]
+pub struct SyncCompanyResult {
+    pub company_id: String,
+    pub company_name: String,
+    pub presets_created: usize,
+    pub skills_added: usize,
+    pub tools_added: usize,
+    pub acl_entries_added: usize,
+}
+
+/// Installs or repairs the global catalog (11 built-in agents + 39 built-in/SEO skills).
 pub fn seed_catalog(repos: &Repos) -> AppResult<SeedCatalogResult> {
     let skills = all_skill_seeds();
     for skill in &skills {
@@ -118,6 +129,68 @@ pub fn provision_company_defaults(repos: &Repos, company_id: &str) -> AppResult<
     }
 
     Ok((presets.len(), acl_entries))
+}
+
+/// Additively syncs missing presets, newly introduced default skills/tools, and missing KB ACL rows
+/// for an existing company without overwriting custom models, prompts, ACLs, or extra grants.
+pub fn sync_company_defaults(
+    repos: &Repos,
+    company_id: &str,
+    company_name: &str,
+) -> AppResult<SyncCompanyResult> {
+    let (presets_created, skills_added, tools_added) =
+        repos.team.sync_default_grants_for_company(company_id)?;
+    let mut acl_entries_added = 0usize;
+
+    for def in AGENT_DEF_SEEDS {
+        let Some(agent_def) = repos.team.find_agent_def_by_role(def.role)? else {
+            continue;
+        };
+        if !repos
+            .team
+            .list_knowledge_acl(company_id, &agent_def.id)?
+            .is_empty()
+        {
+            continue;
+        }
+        let readable: HashSet<String> = expand_knowledge_read(def.knowledge_read, KB_CATEGORY_CODES)
+            .into_iter()
+            .collect();
+        let writable: HashSet<&str> = def.knowledge_write.iter().copied().collect();
+        let entries: Vec<(String, bool, bool)> = KB_CATEGORY_CODES
+            .iter()
+            .map(|cat| {
+                (
+                    (*cat).to_string(),
+                    readable.contains(*cat),
+                    writable.contains(*cat),
+                )
+            })
+            .collect();
+        repos
+            .team
+            .set_knowledge_acl(company_id, &agent_def.id, &entries)?;
+        acl_entries_added += entries.len();
+    }
+
+    Ok(SyncCompanyResult {
+        company_id: company_id.to_string(),
+        company_name: company_name.to_string(),
+        presets_created,
+        skills_added,
+        tools_added,
+        acl_entries_added,
+    })
+}
+
+/// Runs [`sync_company_defaults`] across every existing company workspace in the database.
+pub fn sync_all_companies_defaults(repos: &Repos) -> AppResult<Vec<SyncCompanyResult>> {
+    let companies = repos.auth.list_all_companies()?;
+    let mut results = Vec::with_capacity(companies.len());
+    for company in companies {
+        results.push(sync_company_defaults(repos, &company.id, &company.name)?);
+    }
+    Ok(results)
 }
 
 /// Creates or repairs a company, optional owner user, presets, ACL matrix, and optional demo KB.
@@ -255,7 +328,7 @@ mod tests {
         let repos = Repos::open(":memory:", "test-secret-key-at-least-16-chars").expect("open db");
         let cat = seed_catalog(&repos).expect("seed catalog");
         assert_eq!(cat.agent_defs, 11);
-        assert_eq!(cat.skills, 38);
+        assert_eq!(cat.skills, 39);
 
         let seeded = seed_company(
             &repos,
@@ -299,5 +372,47 @@ mod tests {
             .lexical_search(&seeded.company.id, &leader.knowledge_read, "Sapa Digital", 5)
             .expect("fts search");
         assert!(!hits.is_empty());
+
+        // Simulate an older preset missing newly added defaults while carrying a custom skill.
+        let leader_def = repos
+            .team
+            .find_agent_def_by_role("marketing-leader")
+            .unwrap()
+            .unwrap();
+        let leader_preset = repos
+            .team
+            .find_preset(&seeded.company.id, &leader_def.id)
+            .unwrap()
+            .unwrap();
+        repos
+            .team
+            .set_preset_skills(
+                &leader_preset.id,
+                &seeded.company.id,
+                &["brief-intake".to_string(), "custom-company-skill".to_string()],
+            )
+            .unwrap();
+        repos
+            .team
+            .set_preset_tools(&leader_preset.id, &seeded.company.id, &["kb_read".to_string()])
+            .unwrap();
+
+        let synced = sync_all_companies_defaults(&repos).expect("sync defaults");
+        assert_eq!(synced.len(), 1);
+        assert!(synced[0].skills_added > 0);
+        assert!(synced[0].tools_added > 0);
+
+        let skills_after = repos.team.list_preset_skill_names(&leader_preset.id).unwrap();
+        assert!(skills_after.contains(&"custom-company-skill".to_string()));
+        assert!(skills_after.contains(&"seo-editorial-tracker".to_string()));
+        let tools_after = repos.team.list_preset_tool_names(&leader_preset.id).unwrap();
+        assert!(tools_after.contains(&"content_tracker_read".to_string()));
+
+        // Re-running sync is idempotent (0 additions).
+        let second = sync_all_companies_defaults(&repos).expect("sync again");
+        assert_eq!(second[0].presets_created, 0);
+        assert_eq!(second[0].skills_added, 0);
+        assert_eq!(second[0].tools_added, 0);
+        assert_eq!(second[0].acl_entries_added, 0);
     }
 }

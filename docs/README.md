@@ -14,6 +14,8 @@ theo thứ tự ở §4 — nó được xếp để bạn hiểu hệ thống t
 | [so-do-doi-agent.md](./so-do-doi-agent.md) | Đội có ai, làm gì, đọc được tri thức nào, dùng model nào? | Người dùng, quản trị |
 | [luong-hoat-dong.md](./luong-hoat-dong.md) | Một yêu cầu chạy qua những bước nào, khi nào bị chặn? | Người dùng, kỹ sư |
 | [seo-da-du-an.md](./seo-da-du-an.md) | Tạo hồ sơ website, gán skill và giao việc SEO thế nào? | Người dùng, quản trị |
+| [quy-trinh-editorial-tracker-seo.md](./quy-trinh-editorial-tracker-seo.md) | Quy trình chuẩn 7 bước (DLN/OCPRA), Checklist 16 điểm, khóa cột công thức và chế độ YMYL cho Google Sheets Editorial Tracker | Người dùng, SEO Lead |
+| [mau-ho-so-kb-b2b-ocpra.md](./mau-ho-so-kb-b2b-ocpra.md) | Mẫu hồ sơ Kho kiến thức B2B ẩn danh minh họa SSOT, OCPRA, DLN Internal Link 8 trường và cổng AI Pilot | Người dùng, SEO Lead |
 | [api.md](./api.md) | Có endpoint nào, quyền gì, trả về hình dạng gì, SSE ra sao? | Lập trình viên tích hợp |
 | [thong-bao.md](./thong-bao.md) | Chuông thông báo, trạng thái đọc, cảnh báo chi phí và quyền trình duyệt hoạt động thế nào? | Người dùng, lập trình viên |
 | [phan-loai-model-chat.md](./phan-loai-model-chat.md) | Model chat, ChatCompletion và lỗi JSON phân loại được xử lý thế nào? | Người dùng, lập trình viên |
@@ -31,7 +33,7 @@ Repo là một **hybrid Rust Cargo workspace + pnpm workspace**. Backend viết 
 |---|---|---|
 | `crates/ma-core` | **Lõi dùng chung Rust**, không phụ thuộc crate nào khác | Cấu hình (`config.rs`), danh mục domain (`domain.rs`: 11 role, 6 danh mục KB), mã lỗi (`error.rs`), i18n backend (`i18n.rs`), tiện ích mã hoá & thời gian |
 | `crates/ma-db` | **Tầng dữ liệu duy nhất**. Chỉ phụ thuộc `ma-core` | SQLite WAL + FTS5 (`rusqlite` bundled), 32 migration append-only (`migrations.rs`, gồm `0031_drop_daily_reports`), 14 repository theo `company_id`, `SecretBox` AES-256-GCM + scrypt, `password.rs`, `vector.rs` |
-| `crates/ma-seed` | Cài catalog & công ty mẫu | 11 agent định nghĩa sẵn, 38 skill (nhúng `seed/seo-skills/*/SKILL.md` lúc biên dịch), hàm seed idempotent |
+| `crates/ma-seed` | Cài catalog & công ty mẫu | 11 agent định nghĩa sẵn, 39 skill (nhúng `seed/seo-skills/*/SKILL.md` lúc biên dịch), hàm seed idempotent |
 | `crates/ma-llm` | Nói chuyện với nhà cung cấp LLM | OpenAI-compatible & Anthropic SSE/JSON adapters, model chain router + capability guard, `CostMeter` ghi `runs`/`usage_daily` |
 | `crates/ma-kb` | Kho kiến thức công ty | Frontmatter + heading chunker, embedding (`local`/`remote`/`hash`), trích xuất PDF/DOCX/TXT/ảnh, RRF hybrid retriever (**lọc ACL trước khi xếp hạng**), indexer và worker phân loại nền |
 | `crates/ma-tools` | Tool & worker tích hợp ngoài | `ToolRegistry`, SSRF guard, SMTP TLS, `BrowserWorkerClient`, WordPress worker, CampaignLoop policy/CSV/worker, outbound MCP client |

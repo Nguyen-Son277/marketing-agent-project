@@ -51,8 +51,8 @@ fn print_usage() {
            marketing-agent [COMMAND]\n\n\
          COMMANDS:\n  \
            serve                                              Start HTTP/SSE API server and background workers (default)\n  \
-           seed [--company <name>] [--email <e>] [--password <p>] [--name <n>] [--demo]\n  \
-                                                              Seed built-in agents/skills (and optional company/demo workspace)\n  \
+           seed [--company <name>] [--email <e>] [--password <p>] [--name <n>] [--demo] [--sync-companies]\n  \
+                                                              Seed built-in agents/skills (and optional company/demo workspace or additive sync)\n  \
            grant-admin <email>                                Promote an existing user to approved system administrator\n  \
            kb-index [--company <slug>] [--root <dir>] [--all] [--force]\n  \
                                                               Index company knowledge base directories\n"
@@ -136,10 +136,26 @@ fn run_seed(args: &[String]) -> anyhow::Result<()> {
         "Seeded built-in agent definitions and skills catalog"
     );
     let with_demo = args.iter().any(|a| a == "--demo");
+    let sync_companies = args.iter().any(|a| a == "--sync-companies");
     let company_name = parse_flag_value(args, "--company");
     let owner_email = parse_flag_value(args, "--email");
     let owner_password = parse_flag_value(args, "--password");
     let owner_name = parse_flag_value(args, "--name");
+
+    if sync_companies {
+        let synced = ma_seed::sync_all_companies_defaults(&repos)?;
+        for item in &synced {
+            info!(
+                company_id = %item.company_id,
+                company = %item.company_name,
+                presets_created = item.presets_created,
+                skills_added = item.skills_added,
+                tools_added = item.tools_added,
+                acl_entries_added = item.acl_entries_added,
+                "Synced default agent skills and tools for existing company"
+            );
+        }
+    }
 
     if with_demo || company_name.is_some() {
         let company = ma_seed::seed_company(

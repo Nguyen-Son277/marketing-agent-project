@@ -35,6 +35,10 @@ const EMBEDDED_SEO_SKILLS: &[(&str, &str)] = &[
         include_str!("../../../seed/seo-skills/seo-content-portfolio/SKILL.md"),
     ),
     (
+        "seo-editorial-tracker",
+        include_str!("../../../seed/seo-skills/seo-editorial-tracker/SKILL.md"),
+    ),
+    (
         "seo-off-page",
         include_str!("../../../seed/seo-skills/seo-off-page/SKILL.md"),
     ),
@@ -101,18 +105,18 @@ pub fn parse_seo_skill(expected_name: &str, source: &str) -> Result<SkillSeed, S
     })
 }
 
-/// Builds the complete list of built-in skills (26 core marketing skills + 12 embedded SEO skills).
+/// Builds the complete list of built-in skills (26 core marketing skills + 13 embedded SEO skills).
 pub fn all_skill_seeds() -> Vec<SkillSeed> {
     let core: &[(&str, &str, &str, &str)] = &[
         ("brief-intake", "Chuyển yêu cầu mơ hồ của người dùng thành brief 6 trường đủ để lập kế hoạch.", "leadership", "# Kỹ năng: Nhận brief\nChốt đủ 6 trường: mục tiêu, KPI, phạm vi, thời hạn, ngân sách, ràng buộc. Hỏi tối đa 3 câu một lượt với các lựa chọn cụ thể."),
         ("task-decomposition", "Chia mục tiêu thành các công việc nhỏ, giao đúng chuyên môn, xác định thứ tự phụ thuộc.", "leadership", "# Kỹ năng: Chia việc\nMỗi việc có một đầu ra kiểm chứng được và một chuyên môn phụ trách; tối đa 8 việc, không chu trình phụ thuộc."),
-        ("quality-review", "Checklist kiểm tra kết quả chuyên môn trước khi duyệt và tổng hợp báo cáo.", "leadership", "# Kỹ năng: Kiểm tra chất lượng\nĐối chiếu 6 tiêu chí: đủ đầu ra, có nguồn số liệu, khớp thương hiệu, bám KPI, khả thi ngân sách, an toàn pháp lý."),
+        ("quality-review", "Checklist kiểm tra kết quả chuyên môn, đối chiếu SSOT và cổng duyệt 1-URL Pilot trước khi nhân rộng.", "leadership", "# Kỹ năng: Kiểm tra chất lượng\nĐối chiếu 6 tiêu chí: đủ đầu ra, có nguồn số liệu, khớp thương hiệu & SSOT sản phẩm hiện hành, bám KPI, khả thi ngân sách, an toàn pháp lý.\n\n## Kiểm chứng tuyên bố & Cổng AI Pilot\n- Với nội dung có số liệu/thông số hoặc nhân rộng bằng AI, phân loại mỗi claim theo 6 nhãn: `Đúng & có nguồn`, `Đúng nhưng thiếu nguồn`, `Chưa xác minh`, `Sai / lỗi thời`, `Không khớp persona`, `Không có giá trị riêng`.\n- Phát hiện và chặn nhầm định vị doanh nghiệp, dùng thông tin sản phẩm đã ngừng kinh doanh hoặc tự điền con số chưa xác minh.\n- Yêu cầu duyệt 1 URL mẫu (Pilot) đạt QA trước khi cho phép nhân rộng nhiều URL tương tự."),
         ("report-writing", "Cấu trúc báo cáo cuối cùng cho người dùng: điều hành, bằng chứng, chi phí, đề xuất.", "leadership", "# Kỹ năng: Viết báo cáo\n7 mục cố định: Tóm tắt điều hành, Kết quả theo mục tiêu, Bằng chứng & nguồn, Chi phí & thời gian, Rủi ro & giả định, Đề xuất bước tiếp theo, Phụ lục."),
         ("market-research", "Phương pháp nghiên cứu thị trường có nguồn, tránh kết luận vô căn cứ.", "research", "# Kỹ năng: Nghiên cứu thị trường\nĐặt 3-5 câu hỏi nghiên cứu cụ thể; ghi nguồn, ngày công bố, ngày truy cập và mức độ tin cậy cho từng số liệu."),
         ("competitor-analysis", "So sánh đối thủ theo tiêu chí có trọng số và rút ra khoảng trống cạnh tranh.", "research", "# Kỹ năng: Phân tích đối thủ\nLập bảng so sánh theo 5-7 tiêu chí có trọng số và chỉ ra khoảng trống thị trường chưa đối thủ nào chiếm."),
-        ("persona-building", "Dựng chân dung khách hàng mục tiêu từ dữ liệu, không phải từ suy đoán.", "research", "# Kỹ năng: Dựng chân dung khách hàng\nGồm bối cảnh, nỗi đau, yếu tố kích hoạt, tiêu chí chọn, phản đối và kênh tin cậy. Tối đa 3 persona trọng tâm."),
+        ("persona-building", "Dựng và cập nhật chân dung khách hàng dựa trên bằng chứng, tách biệt Persona, JTBD, Context, Intent, Behavior và Decision State.", "research", "# Kỹ năng: Dựng chân dung khách hàng có bằng chứng\nPhân biệt rõ 6 lớp: `Persona` (khách hàng là ai), `Jobs to Be Done` (muốn hoàn thành việc gì), `Context` (hoàn cảnh thực tế), `Intent` (muốn biết/làm gì khi tìm), `Behavior` (thực sự làm gì trên web), `Decision State` (`O` Orient / `C` Choose / `P` Prove / `R` Rate / `A` Act).\n- Tách biệt giả thuyết với bằng chứng: ưu tiên truy vấn/trang đích GSC, câu hỏi email/cuộc gọi/báo giá, trang sản phẩm xem trước khi liên hệ và phản hồi đội bán hàng.\n- Kết hợp dữ liệu hành vi (làm gì) với dữ liệu định tính (vì sao); xem persona là hồ sơ sống cần cập nhật định kỳ. Trọng tâm tối đa 3 persona chính."),
         ("copywriting", "Cấu trúc bài viết bán hàng: hook, vấn đề, giải pháp, bằng chứng, CTA.", "content", "# Kỹ năng: Viết nội dung\nHook trong 2 dòng đầu, nêu vấn đề, giải pháp, bằng chứng thật, xử lý phản đối và một CTA duy nhất."),
-        ("seo-writing", "Viết bài chuẩn SEO: ý định tìm kiếm, cấu trúc heading, từ khoá tự nhiên.", "content", "# Kỹ năng: Viết bài chuẩn SEO\nKhớp ý định tìm kiếm, cấu trúc H1/H2/H3 rõ ràng, mở đầu trả lời trực tiếp truy vấn và liên kết nội bộ 2-4 trang."),
+        ("seo-writing", "Viết bài chuẩn SEO phi máy móc theo khung Decision-First (Persona, Intent/OCPRA, Offer, CTA), heading theo câu hỏi và DLN internal link.", "content", "# Kỹ năng: Viết bài chuẩn SEO (Decision-First)\nTrước khi viết, chốt đủ 4 câu hỏi: `Persona` & hoàn cảnh, `Intent` & trạng thái `O/C/P/R/A`, `Offer` (giá trị thực sự của trang), và `CTA` khớp trạng thái quyết định (tránh ép bài định hướng `O` gắn CTA bán hàng cứng).\n- Đồng nhất 1 intent xuyên suốt Title, Meta description và H1; mở đầu đi thẳng vào nhu cầu người đọc.\n- Xây H2/H3 theo câu hỏi thật giúp quét nhanh và trả lời trọn vẹn, bỏ tỷ lệ nhồi exact-match máy móc.\n- Chèn internal link theo câu hỏi kế tiếp (DLN) kèm ngữ cảnh tự nhiên; ảnh tách biệt 4 trường (tên file, alt text mô tả đúng hình, caption, description) tránh lặp keyword.\n- Đối chiếu claim với SSOT trong kho kiến thức, đánh dấu dữ liệu chưa xác minh và cấm bịa thông số, giá bán hay chứng nhận."),
         ("brand-voice", "Kiểm tra nội dung khớp giọng thương hiệu và thuật ngữ chuẩn.", "content", "# Kỹ năng: Giữ giọng thương hiệu\nĐọc tài liệu `10-brand` trước khi viết; kiểm tra đại từ, mức trang trọng, thuật ngữ chuẩn và danh sách từ cấm."),
         ("website-editing", "Chỉnh sửa và cập nhật bài viết, trang, giao diện và nội dung website an toàn qua CMS/API.", "technical", "# Kỹ năng: Chỉnh sửa nội dung website\nĐọc nội dung hiện tại qua `wordpress_read` trước khi sửa; ưu tiên tạo bản nháp, kiểm tra lại sau lưu và dùng `wordpress_restore` khi cần rollback."),
         ("web-technical-maintenance", "Kiểm tra sức khỏe website, cấu hình tracking pixel, tối ưu tốc độ và xử lý sự cố kỹ thuật.", "technical", "# Kỹ năng: Bảo trì kỹ thuật website & Tối ưu\nAudit Core Web Vitals/Lighthouse (`wordpress_audit`), tối ưu ảnh/cache (`wordpress_optimize`), xác minh HTTPS và backup trước khi thay đổi."),

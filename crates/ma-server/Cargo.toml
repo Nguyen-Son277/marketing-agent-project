@@ -12,6 +12,7 @@ anyhow.workspace = true
 axum.workspace = true
 base64.workspace = true
 bytes.workspace = true
+calamine = { version = "0.31", features = ["dates"] }
 chrono.workspace = true
 futures-util.workspace = true
 http.workspace = true

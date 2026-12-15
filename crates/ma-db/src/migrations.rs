@@ -1051,4 +1051,20 @@ DELETE FROM agent_preset_tools WHERE tool_name IN ('employee_list', 'employee_ta
 DELETE FROM auth_sessions WHERE user_id IN (SELECT id FROM users WHERE account_type = 'employee');
 "#,
     },
+    Migration {
+        id: "0033_content_sources",
+        sql: r#"
+CREATE TABLE content_sources (
+  id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  website TEXT NOT NULL COLLATE NOCASE, sheet_id TEXT NOT NULL, tab TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('page','post')), mapping TEXT NOT NULL,
+  snapshot TEXT NOT NULL, updated TEXT NOT NULL,
+  UNIQUE(company_id, website, sheet_id, tab)
+);
+"#,
+    },
+    Migration {
+        id: "0034_content_source_ymyl",
+        sql: r#"ALTER TABLE content_sources ADD COLUMN ymyl INTEGER NOT NULL DEFAULT 0;"#,
+    },
 ];

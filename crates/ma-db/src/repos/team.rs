@@ -447,6 +447,65 @@ impl TeamRepo {
         })
     }
 
+    /// Additively ensures missing presets and inserts any newly added default skills/tools
+    /// from `agent_defs` into `company_id` without removing existing customizations or models.
+    pub fn sync_default_grants_for_company(
+        &self,
+        company_id: &str,
+    ) -> AppResult<(usize, usize, usize)> {
+        let before = self.list_presets(company_id)?.len();
+        let after_presets = self.ensure_presets_for_company(company_id)?;
+        let presets_created = after_presets.len().saturating_sub(before);
+        let defs = self.list_agent_defs()?;
+
+        let mut skills_added = 0usize;
+        let mut tools_added = 0usize;
+        self.db.transaction(|conn| {
+            for def in &defs {
+                let Some(preset_id) = conn
+                    .query_row(
+                        "SELECT id FROM agent_presets WHERE company_id = ?1 AND agent_def_id = ?2",
+                        params![company_id, def.id],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()
+                    .map_err(map_sqlite_err)?
+                else {
+                    continue;
+                };
+
+                let default_skills: Vec<String> =
+                    serde_json::from_str(&def.default_skills_json).unwrap_or_default();
+                for skill in default_skills {
+                    let n = conn
+                        .execute(
+                            "INSERT OR IGNORE INTO agent_preset_skills (preset_id, company_id, skill_name)
+                             VALUES (?1, ?2, ?3)",
+                            params![preset_id, company_id, skill],
+                        )
+                        .map_err(map_sqlite_err)?;
+                    skills_added += n;
+                }
+
+                let default_tools: Vec<String> =
+                    serde_json::from_str(&def.default_tools_json).unwrap_or_default();
+                for tool in default_tools {
+                    let n = conn
+                        .execute(
+                            "INSERT OR IGNORE INTO agent_preset_tools (preset_id, company_id, tool_name)
+                             VALUES (?1, ?2, ?3)",
+                            params![preset_id, company_id, tool],
+                        )
+                        .map_err(map_sqlite_err)?;
+                    tools_added += n;
+                }
+            }
+            Ok(())
+        })?;
+
+        Ok((presets_created, skills_added, tools_added))
+    }
+
     /// Lists granted skill names for a preset.
     pub fn list_preset_skill_names(&self, preset_id: &str) -> AppResult<Vec<String>> {
         self.db.with_conn(|conn| {

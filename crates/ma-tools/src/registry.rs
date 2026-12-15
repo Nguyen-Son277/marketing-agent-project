@@ -165,6 +165,9 @@ impl ToolRegistry {
             "kb_search" => self.tool_kb_search(args, ctx).await,
             "kb_read" => self.tool_kb_read(args, ctx),
             "kb_write" => self.tool_kb_write(args, ctx).await,
+            "content_tracker_read" => {
+                crate::content_tracker::execute_content_tracker_read(&self.repos, &ctx.company_id, args)
+            }
             "files_list" => self.tool_files_list(args, ctx),
             "files_read" => self.tool_files_read(args, ctx),
             "files_write" => self.tool_files_write(args, ctx),
@@ -734,6 +737,7 @@ fn build_builtin_catalog() -> Vec<ToolCatalogItem> {
         ("kb_search", "Search permitted company knowledge base categories using hybrid FTS5 + vector search.", false, 20_000, json!({"type":"object","properties":{"query":{"type":"string"},"topK":{"type":"integer"}},"required":["query"]})),
         ("kb_read", "Read the full Markdown content of a permitted knowledge document by path.", false, 15_000, json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})),
         ("kb_write", "Create or update a Markdown document in a writable knowledge category.", false, 30_000, json!({"type":"object","properties":{"path":{"type":"string"},"title":{"type":"string"},"category":{"type":"string"},"content":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}},"required":["path","title","category","content"]})),
+        ("content_tracker_read", "Inspect connected Google Sheets editorial trackers (list sources, browse tabs, inspect a Post ID across tabs, or run 7-step SEO SOP and backlink triage audits).", false, 15_000, json!({"type":"object","properties":{"action":{"type":"string","enum":["list","tabs","entry","audit"]},"sourceId":{"type":"string"},"website":{"type":"string"},"tab":{"type":"string"},"postId":{"type":"string"},"query":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"}}})),
         ("files_list", "List files inside the company workspace directory.", false, 10_000, json!({"type":"object","properties":{"dir":{"type":"string"}}})),
         ("files_read", "Read a file inside the company workspace directory.", false, 10_000, json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})),
         ("files_write", "Write a file inside the company workspace directory.", false, 15_000, json!({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]})),

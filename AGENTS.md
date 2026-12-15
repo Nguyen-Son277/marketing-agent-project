@@ -6,7 +6,7 @@ This hybrid Rust + TypeScript monorepo contains:
 - **Rust Backend (`Cargo.toml`, `crates/`):** 9-crate Cargo workspace powered by Axum 0.8, Tokio, and bundled SQLite (`rusqlite`):
   - `crates/ma-core` — shared config, domain constants, crypto utilities, i18n messages, and error taxonomy.
   - `crates/ma-db` — SQLite WAL connection management, append-only migrations (including `0031_drop_daily_reports`), `SecretBox` AES-256-GCM encryption, password hashing, vector utilities, and tenant-scoped repositories.
-  - `crates/ma-seed` — idempotent seeding for the 11 built-in agents, 38 skills (embedding `seed/seo-skills/*/SKILL.md`), and demo company workspaces.
+  - `crates/ma-seed` — idempotent seeding for the 11 built-in agents, 39 skills (embedding `seed/seo-skills/*/SKILL.md`), and demo company workspaces.
   - `crates/ma-llm` — OpenAI-compatible and Anthropic streaming/JSON adapters, model chain router, and cost metering.
   - `crates/ma-kb` — Markdown frontmatter/chunking, embedding providers, RRF hybrid retrieval with pre-ranking ACL filtering, document text extraction, and background classification worker.
   - `crates/ma-tools` — SSRF guard, tool registry, SMTP TLS client, WordPress worker, CampaignLoop policy/CSV/worker, outbound MCP client, and browser-worker HTTP client.

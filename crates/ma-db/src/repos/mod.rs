@@ -4,6 +4,7 @@ pub mod accounting;
 pub mod auth;
 pub mod campaign;
 pub mod chat_attachments;
+pub mod content;
 pub mod knowledge;
 pub mod llm;
 pub mod mcp;

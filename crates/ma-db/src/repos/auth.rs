@@ -634,6 +634,34 @@ impl AuthRepo {
         })
     }
 
+    /// Lists every company workspace in creation order (used by maintenance CLI commands).
+    pub fn list_all_companies(&self) -> AppResult<Vec<CompanyRecord>> {
+        self.db.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, name, slug, created_at
+                       FROM companies
+                      ORDER BY created_at ASC, name ASC",
+                )
+                .map_err(map_sqlite_err)?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(CompanyRecord {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        slug: r.get(2)?,
+                        created_at: r.get(3)?,
+                    })
+                })
+                .map_err(map_sqlite_err)?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r.map_err(map_sqlite_err)?);
+            }
+            Ok(out)
+        })
+    }
+
     /// Lists all companies a user belongs to alongside their role.
     pub fn list_companies_for_user(&self, user_id: &str) -> AppResult<Vec<CompanySummary>> {
         self.db.with_conn(|conn| {

@@ -89,7 +89,7 @@ async fn health_auth_approval_isolation_and_daily_reports_removed() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(status_body["ready"], json!(true));
     assert_eq!(status_body["catalog"]["agentDefs"], json!(11));
-    assert_eq!(status_body["catalog"]["skills"], json!(38));
+    assert_eq!(status_body["catalog"]["skills"], json!(39));
     let migrations = status_body["appliedMigrations"].as_array().unwrap();
     assert!(migrations
         .iter()
@@ -351,7 +351,7 @@ async fn core_domain_routes_team_settings_kb_chat_office_skills_campaign() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(team["members"].as_array().unwrap().len(), 11);
-    assert!(team["availableSkills"].as_array().unwrap().len() >= 38);
+    assert!(team["availableSkills"].as_array().unwrap().len() >= 39);
 
     // Settings: create provider + encrypted key + model + update limits.
     let (st, _, prov) = send(

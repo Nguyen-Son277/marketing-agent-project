@@ -26,6 +26,7 @@ import { CostsScreen } from './screens/CostsScreen.tsx'
 import { AgentDiagramScreen } from './screens/AgentDiagramScreen.tsx'
 import { SocialBrowserScreen } from './screens/SocialBrowserScreen.tsx'
 import { Wordpress } from './screens/Wordpress.tsx'
+import { ContentScreen } from './screens/content/ContentScreen.tsx'
 import { CampaignLoop } from './screens/CampaignLoop.tsx'
 import { AiOfficeScreen } from './screens/AiOfficeScreen.tsx'
 
@@ -42,6 +43,7 @@ export const ROUTES = [
   { id: 'trao-doi', label: 'nav.chat', group: 'nav.group.work', icon: '💬' },
   { id: 'cong-viec', label: 'nav.tasks', group: 'nav.group.work', icon: '🗂️' },
   { id: 'campaign-loop', label: 'campaign.nav', group: 'nav.group.work', icon: '🚀' },
+  { id: 'noi-dung', label: 'content.nav', group: 'nav.group.work', icon: '📝' },
   { id: 'wordpress', label: 'nav.wordpress', group: 'nav.group.work', icon: '🌍' },
   { id: 'trinh-duyet-xa-hoi', label: 'nav.socialBrowser', group: 'nav.group.work', icon: '🌐' },
   { id: 'doi-agent', label: 'nav.team', group: 'nav.group.config', icon: '🎯' },
@@ -143,6 +145,8 @@ export function Shell(): ReactNode {
         return <AiOfficeScreen key={companyId} companyId={companyId} onNavigate={navigate} />
       case 'trao-doi':
         return <ChatScreen companyId={companyId} />
+      case 'noi-dung':
+        return <ContentScreen key={companyId} companyId={companyId} />
       case 'wordpress':
         return <Wordpress key={companyId} companyId={companyId} />
       case 'campaign-loop':

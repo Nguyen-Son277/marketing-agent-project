@@ -3,6 +3,7 @@
 pub mod admin;
 pub mod auth;
 pub mod campaign;
+pub mod content;
 pub mod chat;
 pub mod costs_dashboard;
 pub mod health_static;
@@ -22,7 +23,7 @@ use axum::Router;
 
 use crate::state::AppState;
 
-/// Combines all 18 active route groups into a single Axum [`Router`].
+/// Combines all active route groups into a single Axum [`Router`].
 pub fn build_api_routes() -> Router<AppState> {
     Router::new()
         .merge(health_static::routes())
@@ -33,6 +34,7 @@ pub fn build_api_routes() -> Router<AppState> {
         .merge(wordpress::routes())
         .merge(notifications::routes())
         .merge(campaign::routes())
+.merge(content::routes())
         .merge(team_tools::routes())
         .merge(skills::routes())
         .merge(knowledge::routes())

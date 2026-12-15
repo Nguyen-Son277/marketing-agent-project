@@ -2,6 +2,7 @@
 //! WordPress worker, CampaignLoop policy & worker, and outbound MCP client.
 
 pub mod campaign;
+pub mod content_tracker;
 pub mod mcp;
 pub mod registry;
 pub mod smtp;

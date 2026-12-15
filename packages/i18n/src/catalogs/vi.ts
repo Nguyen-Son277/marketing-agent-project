@@ -1,3 +1,4 @@
+import { vi_content } from './vi/content.ts'
 import { vi_admin } from './vi/admin.ts'
 import { vi_clarify } from './vi/clarify.ts'
 import { vi_companies } from './vi/companies.ts'
@@ -35,6 +36,7 @@ import { vi_office } from './vi/office.ts'
 
 export const vi = {
   ...vi_office,
+  ...vi_content,
   'nav.wordpress': 'WordPress',
 
   ...vi_socialBrowser,

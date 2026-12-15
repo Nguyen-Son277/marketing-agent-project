@@ -99,13 +99,14 @@ pub fn is_kb_category(value: &str) -> bool {
     KB_CATEGORY_CODES.contains(&value)
 }
 
-/// Twelve specialized multi-project SEO skill identifiers.
+/// Thirteen specialized multi-project SEO skill identifiers.
 pub const SEO_SKILL_NAMES: &[&str] = &[
     "seo-project-brief",
     "keyword-research",
     "seo-on-page",
     "technical-seo-audit",
     "seo-content-portfolio",
+    "seo-editorial-tracker",
     "seo-off-page",
     "seo-local",
     "seo-international",
@@ -132,6 +133,7 @@ pub const SKILL_NAMES: &[&str] = &[
     "seo-on-page",
     "technical-seo-audit",
     "seo-content-portfolio",
+    "seo-editorial-tracker",
     "seo-off-page",
     "seo-local",
     "seo-international",

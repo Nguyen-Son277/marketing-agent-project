@@ -1,3 +1,4 @@
+import { en_content } from './en/content.ts'
 import { en_admin } from './en/admin.ts'
 import { en_clarify } from './en/clarify.ts'
 import { en_companies } from './en/companies.ts'
@@ -34,6 +35,7 @@ import { en_office } from './en/office.ts'
 
 export const en = {
   ...en_office,
+  ...en_content,
   'nav.wordpress': 'WordPress',
 
   ...en_socialBrowser,

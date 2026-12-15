@@ -92,6 +92,7 @@ export const SEO_SKILL_NAMES = [
   'seo-on-page',
   'technical-seo-audit',
   'seo-content-portfolio',
+  'seo-editorial-tracker',
   'seo-off-page',
   'seo-local',
   'seo-international',
