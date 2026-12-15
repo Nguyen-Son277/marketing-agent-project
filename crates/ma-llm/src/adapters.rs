@@ -43,12 +43,13 @@ pub type TextDeltaCallback<'a> = &'a mut (dyn FnMut(&str) + Send);
 
 /// Executes a chat completion against either an `openai_compatible` or `anthropic` provider.
 pub async fn complete_chat(
-    client: &Client,
+    client: &crate::outbound::LlmClient,
     provider: &LlmProviderRecord,
     api_key: &str,
     request: &LlmChatRequest,
     on_text_delta: Option<TextDeltaCallback<'_>>,
 ) -> AppResult<LlmChatResponse> {
+    let client = client.for_url(&provider.base_url)?;
     match provider.kind.as_str() {
         "anthropic" => complete_anthropic(client, provider, api_key, request, on_text_delta).await,
         _ => complete_openai_compatible(client, provider, api_key, request, on_text_delta).await,
@@ -57,13 +58,16 @@ pub async fn complete_chat(
 
 /// Probes `GET {base_url}/models` to verify connectivity and discover available model IDs.
 pub async fn probe_provider_models(
-    client: &Client,
+    client: &crate::outbound::LlmClient,
     provider: &LlmProviderRecord,
     api_key: &str,
 ) -> AppResult<(Vec<RemoteModelEntry>, i64)> {
     let url = format!("{}/models", provider.base_url.trim_end_matches('/'));
     let started = Instant::now();
-    let mut req = client.get(&url).timeout(Duration::from_secs(20));
+    let mut req = client
+        .for_url(&url)?
+        .get(&url)
+        .timeout(Duration::from_secs(20));
     if !api_key.trim().is_empty() {
         if provider.kind == "anthropic" {
             req = req

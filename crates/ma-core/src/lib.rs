@@ -20,4 +20,4 @@ pub use domain::{
 };
 pub use error::{AppError, AppErrorCode, AppResult};
 pub use i18n::{resolve_locale, translate_key, Locale};
-pub use time::{add_work_days, now_iso, vietnam_date, workforce_week};
+pub use time::{add_work_days, now_iso, vietnam_date};

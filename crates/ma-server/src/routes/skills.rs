@@ -675,7 +675,7 @@ async fn run_skill_trial(
         let res = run_agent(
             &state.repos,
             &state.tools,
-            &state.client,
+            &state.llm_client,
             AgentRunInput {
                 company_id: company_id.clone(),
                 actor_user_id: Some(user.id.clone()),

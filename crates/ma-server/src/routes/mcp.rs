@@ -101,6 +101,25 @@ async fn list_servers(
     Ok(Json(json!({ "servers": servers })))
 }
 
+fn validate_endpoints(
+    endpoint: Option<&str>,
+    config: Option<&Value>,
+    headers: &HeaderMap,
+) -> ApiResult<()> {
+    for url in [
+        endpoint,
+        config.and_then(|v| v["authorizationEndpoint"].as_str()),
+        config.and_then(|v| v["tokenEndpoint"].as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        ma_tools::ssrf::assert_url_syntax_safe(url, false, &[])
+            .map_err(|e| ApiError::from_headers(e, headers))?;
+    }
+    Ok(())
+}
+
 async fn create_server(
     State(state): State<AppState>,
     Path(company_id): Path<String>,
@@ -123,6 +142,15 @@ async fn create_server(
             &headers,
         ));
     }
+    validate_endpoints(
+        if body.transport == "stdio" {
+            None
+        } else {
+            body.endpoint.as_deref()
+        },
+        body.auth_config.as_ref(),
+        &headers,
+    )?;
     let (server, inbound_key) = state
         .repos
         .mcp
@@ -163,6 +191,11 @@ async fn update_server(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
+    validate_endpoints(
+        body.endpoint.as_deref(),
+        body.auth_config.as_ref(),
+        &headers,
+    )?;
     let server = state
         .repos
         .mcp
@@ -252,7 +285,8 @@ async fn mcp_oauth_start(
     headers: HeaderMap,
 ) -> ApiResult<Redirect> {
     let user = require_auth_user(&ext, &headers)?;
-    let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&role, &headers)?;
     let (auth_cfg, _) = state
         .repos
         .mcp
@@ -294,8 +328,9 @@ async fn mcp_oauth_start(
             &redirect_uri,
         )
         .map_err(|e| ApiError::from_headers(e, &headers))?;
-    let mut url = url::Url::parse(auth_endpoint)
-        .map_err(|e| ApiError::from_headers(AppError::validation(e.to_string()), &headers))?;
+    let mut url =
+        ma_tools::ssrf::assert_url_syntax_safe(auth_endpoint, state.config.is_production, &[])
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
     {
         let mut qp = url.query_pairs_mut();
         qp.append_pair("response_type", "code");
@@ -310,12 +345,18 @@ async fn mcp_oauth_start(
 
 async fn mcp_oauth_callback(
     State(state): State<AppState>,
-    Path((_company_id, server_id)): Path<(String, String)>,
+    Path((company_id, server_id)): Path<(String, String)>,
     headers: HeaderMap,
     Query(q): Query<OAuthCallbackQuery>,
 ) -> ApiResult<Redirect> {
     let raw_state = q.state.unwrap_or_default();
-    let (consumed_company_id, _consumed_server_id, _consumed_user_id, consumed_verifier, consumed_redirect_uri) = state
+    let (
+        consumed_company_id,
+        consumed_server_id,
+        _consumed_user_id,
+        consumed_verifier,
+        consumed_redirect_uri,
+    ) = state
         .repos
         .mcp
         .consume_oauth_state(&raw_state)
@@ -326,6 +367,12 @@ async fn mcp_oauth_callback(
                 &headers,
             )
         })?;
+    if consumed_company_id != company_id || consumed_server_id != server_id {
+        return Err(ApiError::from_headers(
+            AppError::unauthorized("MCP OAuth state mismatch."),
+            &headers,
+        ));
+    }
     let (auth_cfg, _) = state
         .repos
         .mcp
@@ -353,7 +400,16 @@ async fn mcp_oauth_callback(
             ("redirect_uri", consumed_redirect_uri.as_str()),
             ("code_verifier", consumed_verifier.as_str()),
         ];
-        if let Ok(resp) = state.client.post(&token_endpoint).form(&params).send().await {
+        ma_tools::assert_public_url(&token_endpoint, false)
+            .await
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
+        if let Ok(resp) = state
+            .client
+            .post(&token_endpoint)
+            .form(&params)
+            .send()
+            .await
+        {
             if let Ok(tokens) = resp.json::<Value>().await {
                 if let Some(at) = tokens.get("access_token").and_then(Value::as_str) {
                     cfg_map.insert("token".into(), json!(at));

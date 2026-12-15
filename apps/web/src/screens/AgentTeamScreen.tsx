@@ -11,10 +11,7 @@ import type { ModelTier, TeamMemberView, TeamResponse } from '@marketing-agent/s
 import { KB_CATEGORIES, MODEL_TIERS } from '@marketing-agent/shared'
 import { api, ApiError } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
-import {
-  QuickModelConfigDialog,
-  type QuickModelConfigResult,
-} from '../components/QuickModelConfigDialog.tsx'
+import { QuickModelConfigDialog } from '../components/QuickModelConfigDialog.tsx'
 import {
   Alert,
   Badge,
@@ -126,7 +123,7 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
   /** Controls visibility of the bulk quick model configuration dialog. */
   const [quickDialogOpen, setQuickDialogOpen] = useState(false)
   /** Summary from the most recent bulk quick-config save. */
-  const [quickResult, setQuickResult] = useState<QuickModelConfigResult | null>(null)
+  const [quickSavedCount, setQuickSavedCount] = useState(0)
 
   useEffect(() => {
     let cancelled = false
@@ -302,7 +299,7 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
       <div className="hang" style={{ marginBottom: 12 }}>
         <Button
           onClick={() => {
-            setQuickResult(null)
+            setQuickSavedCount(0)
             setQuickDialogOpen(true)
           }}
           disabled={data.models.length === 0}
@@ -312,21 +309,10 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
         </Button>
       </div>
 
-      {quickResult && quickResult.failedRoles.length > 0 ? (
-        <div style={{ marginBottom: 12 }}>
-          <Alert tone="error">
-            {t('team.quickSaveFailed', {
-              roles: quickResult.failedRoles
-                .map((role) => data.members.find((member) => member.role === role)?.displayName ?? role)
-                .join(', '),
-            })}
-          </Alert>
-        </div>
-      ) : null}
-      {quickResult && quickResult.failedRoles.length === 0 && quickResult.updatedCount > 0 ? (
+      {quickSavedCount > 0 ? (
         <div style={{ marginBottom: 12 }}>
           <Alert tone="success">
-            {t('team.quickSaved', { n: formatNumber(quickResult.updatedCount) })}
+            {t('team.quickSaved', { n: formatNumber(quickSavedCount) })}
           </Alert>
         </div>
       ) : null}
@@ -666,9 +652,9 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
         members={data.members}
         models={data.models}
         onClose={() => setQuickDialogOpen(false)}
-        onComplete={(result) => {
+        onComplete={(count) => {
           setQuickDialogOpen(false)
-          setQuickResult(result)
+          setQuickSavedCount(count)
           // Reload from server so every row reflects persisted state even on partial errors.
           reload()
         }}

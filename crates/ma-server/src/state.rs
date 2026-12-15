@@ -19,6 +19,8 @@ pub struct AppState {
     pub tools: ToolRegistry,
     pub events: EventBus,
     pub orchestrator: ConversationOrchestrator,
+    pub llm_client: ma_llm::outbound::LlmClient,
+    pub(crate) auth_rate_limiter: Arc<AuthRateLimiter>,
     pub client: Client,
 }
 
@@ -29,14 +31,16 @@ impl AppState {
         let repos = Repos::open(&config.database_path, &config.app_secret)?;
         ma_seed::seed_catalog(&repos)?;
 
-        let client = Client::builder()
-            .timeout(std::time::Duration::from_secs(90))
-            .build()
-            .unwrap_or_else(|_| Client::new());
+        let timeout = std::time::Duration::from_secs(90);
+        let client = ma_tools::ssrf::build_public_http_client(timeout)?;
+        let llm_client =
+            ma_tools::ssrf::build_llm_http_client(timeout, &config.llm_allowed_private_origins)?;
 
         let embeddings = EmbeddingProvider::from_config(&config, client.clone());
-        let browser_worker =
-            BrowserWorkerClient::new(client.clone(), config.browser_worker_allowed_origins.clone());
+        let browser_worker = BrowserWorkerClient::new(
+            ma_tools::ssrf::build_worker_http_client(timeout)?,
+            config.browser_worker_allowed_origins.clone(),
+        );
         let tools = ToolRegistry::new(
             repos.clone(),
             embeddings.clone(),
@@ -48,7 +52,7 @@ impl AppState {
         let orchestrator = ConversationOrchestrator::new(
             repos.clone(),
             tools.clone(),
-            client.clone(),
+            llm_client.clone(),
             events.clone(),
         );
 
@@ -59,7 +63,45 @@ impl AppState {
             tools,
             events,
             orchestrator,
+            auth_rate_limiter: Arc::default(),
+            llm_client,
             client,
         })
+    }
+}
+
+use std::{
+    collections::{HashMap, VecDeque},
+    time::{Duration, Instant},
+};
+
+#[derive(Default)]
+pub(crate) struct AuthRateLimiter(parking_lot::Mutex<HashMap<String, VecDeque<Instant>>>);
+impl AuthRateLimiter {
+    pub(crate) fn allow(&self, key: String, limit: usize) -> bool {
+        let mut buckets = self.0.lock();
+        let now = Instant::now();
+        let window = Duration::from_secs(900);
+        if buckets.len() >= 32768 && !buckets.contains_key(&key) {
+            buckets.retain(|_, q| {
+                q.back()
+                    .is_some_and(|last| now.duration_since(*last) < window)
+            });
+            if buckets.len() >= 32768 {
+                return false;
+            }
+        }
+        let bucket = buckets.entry(key).or_default();
+        while bucket
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= window)
+        {
+            bucket.pop_front();
+        }
+        if bucket.len() >= limit {
+            return false;
+        }
+        bucket.push_back(now);
+        true
     }
 }

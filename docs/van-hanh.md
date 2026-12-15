@@ -74,21 +74,9 @@ không phải quyền admin hệ thống và không được duyệt user toàn 
 Đợt này chưa có từ chối, khoá/xoá user hoặc thu hồi quyền đã duyệt. Sau khi admin duyệt,
 user bấm **Kiểm tra lại trạng thái** trên màn chờ hoặc đăng nhập lại để vào ứng dụng.
 
-## 0.2. Giao việc designer nhiều công ty
+## 0.2. Ngừng giao việc nhân viên
 
-1. Đăng nhập bằng user quản lý đã duyệt, có vai trò owner/admin tại các công ty cần giao việc.
-2. Mở **Giao việc nhân viên → Nhân viên → Tạo nhân viên**. Nhập tên/email/mật khẩu ban đầu và chọn cả 3 công ty. Không dùng chung tài khoản quản lý; email đã tồn tại sẽ bị từ chối, không tự chuyển quyền.
-3. Admin hệ thống duyệt tài khoản nhân viên. Designer đăng nhập bằng mật khẩu ban đầu và bắt buộc đổi mật khẩu trước khi nhận việc. Mật khẩu ban đầu không hiển thị lại, quản lý phải chuyển riêng cho nhân viên qua kênh tin cậy.
-4. Trên **Bảng công việc**, chọn Tất cả công ty để xem chung. Giao việc cần brief, người nhận, loại hình/video, tuần bắt đầu thứ Hai, ngày tuỳ chọn và deadline ngày/giờ Việt Nam. Lưu nháp sẽ chưa hiện cho nhân viên; xác nhận giao mới hiện.
-5. Designer dùng **Việc của tôi**, xem theo tuần/ngày, bắt đầu làm, báo cáo tiến độ/vướng mắc hoặc báo xong với link sản phẩm HTTP/HTTPS. Báo xong chỉ chuyển sang chờ duyệt; quản lý duyệt mới hoàn thành. Yêu cầu sửa/mở lại phải có lý do.
-6. Dùng mục **Việc quá hạn / tồn từ tuần trước** để tìm việc cũ còn mở. Chỉnh quyền công ty hoặc ngừng nhân viên cần xác nhận nếu còn việc chưa hoàn tất; việc cũ vẫn lưu lịch sử, nhân viên mất truy cập phạm vi thu hồi và phải đăng nhập lại.
-
-### Agent hỗ trợ giao việc
-Trong **Trao đổi**, chọn chế độ **Giao việc designer**. Leader chỉ hỏi thông tin công việc, không yêu cầu KPI/ngân sách của chiến dịch; cần model có tool-call và grant `employee_list`, `employee_task_draft`. Migration cấp grant một lần cho preset Leader/Design-Video đã có, seed cấp cho công ty mới; quản lý có thể tắt chúng.
-
-Công ty của nháp luôn là công ty cuộc chat hiện tại, không giao xuyên công ty từ một cuộc chat. Agent chỉ tạo nháp và không có tool xác nhận/duyệt. Mở thẻ nháp, kiểm tra người nhận, brief và deadline rồi **Xác nhận giao**. Giao thủ công không tốn token; chat tốn chi phí model theo cấu hình và trần hiện có.
-
-Bảng dùng timezone cố định Asia/Ho_Chi_Minh (UTC+7), không theo đồng hồ máy của nhân viên. Chưa hỗ trợ upload video trực tiếp, công việc tự lặp, reset mật khẩu từ quản lý hay email/push. Link đầu ra có thể là Drive/Figma/Canva; hệ thống không tự tải URL.
+Khi nâng cấp, migration `0032_retire_workforce` thu hồi phiên đăng nhập của tài khoản nhân viên và gỡ quyền dùng hai công cụ giao việc. Tài khoản nhân viên không thể đăng nhập lại. Dữ liệu công việc, báo cáo và lịch sử chat vẫn được lưu trong SQLite.
 
 ## 0.3. Chế độ sáng / tối
 

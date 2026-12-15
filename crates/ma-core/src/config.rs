@@ -107,6 +107,8 @@ pub struct ServerConfig {
     pub diagnostics_dir: Option<PathBuf>,
     /// Comma-separated list of allowed origins for `apps/browser-worker`.
     pub browser_worker_allowed_origins: Vec<String>,
+    /// Exact private origins permitted for LLM requests only.
+    pub llm_allowed_private_origins: Vec<String>,
     /// Optional Chrome/Chromium binary path for WordPress Lighthouse audits.
     pub wordpress_chrome_path: Option<String>,
 }
@@ -334,6 +336,13 @@ impl ServerConfig {
                 .map(|s| s.trim_end_matches('/').to_string()),
             diagnostics_dir: env_str("DIAGNOSTICS_DIR").map(resolve_dir),
             browser_worker_allowed_origins,
+            llm_allowed_private_origins: env_str("LLM_ALLOWED_PRIVATE_ORIGINS")
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(String::from)
+                .collect(),
             wordpress_chrome_path: env_str("WORDPRESS_CHROME_PATH"),
         })
     }

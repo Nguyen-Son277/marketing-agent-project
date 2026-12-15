@@ -455,6 +455,7 @@ pub fn unpack_uploaded_files(files_value: &Value) -> AppResult<BTreeMap<String, 
         .as_array()
         .ok_or_else(|| AppError::validation("Expected an array of uploaded files."))?;
     let mut out = BTreeMap::new();
+    const MAX_SKILL_IMPORT_BYTES: usize = 15 * 1024 * 1024;
     let mut total_bytes = 0usize;
 
     for item in items {
@@ -476,7 +477,7 @@ pub fn unpack_uploaded_files(files_value: &Value) -> AppResult<BTreeMap<String, 
             let mut archive = zip::ZipArchive::new(cursor)
                 .map_err(|e| AppError::validation(format!("Invalid ZIP archive: {e}")))?;
             for i in 0..archive.len() {
-                let mut entry = archive
+                let entry = archive
                     .by_index(i)
                     .map_err(|e| AppError::validation(format!("ZIP entry error: {e}")))?;
                 if entry.is_dir() {
@@ -488,10 +489,11 @@ pub fn unpack_uploaded_files(files_value: &Value) -> AppResult<BTreeMap<String, 
                 }
                 let mut buf = Vec::new();
                 entry
+                    .take((MAX_SKILL_IMPORT_BYTES.saturating_sub(total_bytes) + 1) as u64)
                     .read_to_end(&mut buf)
                     .map_err(|e| AppError::validation(format!("Failed reading ZIP entry: {e}")))?;
                 total_bytes = total_bytes.saturating_add(buf.len());
-                if total_bytes > 15 * 1024 * 1024 {
+                if total_bytes > MAX_SKILL_IMPORT_BYTES {
                     return Err(AppError::validation("Unpacked archive exceeds 15 MiB limit."));
                 }
                 if let Ok(clean) = sanitize_relative_path(&entry_name) {
@@ -500,7 +502,7 @@ pub fn unpack_uploaded_files(files_value: &Value) -> AppResult<BTreeMap<String, 
             }
         } else {
             total_bytes = total_bytes.saturating_add(raw.len());
-            if total_bytes > 15 * 1024 * 1024 {
+            if total_bytes > MAX_SKILL_IMPORT_BYTES {
                 return Err(AppError::validation("Uploaded files exceed 15 MiB limit."));
             }
             let clean = sanitize_relative_path(path)?;

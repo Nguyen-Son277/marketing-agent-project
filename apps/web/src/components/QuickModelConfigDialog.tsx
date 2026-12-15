@@ -34,14 +34,6 @@ const TIER_LABEL_KEY: Readonly<Record<ModelTier, MessageKey>> = {
 
 const EMPTY_TIER_MODELS: Readonly<Record<ModelTier, string>> = { light: '', standard: '', deep: '' }
 
-/** Summary returned to the parent screen once batch saving finishes. */
-export interface QuickModelConfigResult {
-  /** Number of agents updated successfully. */
-  readonly updatedCount: number
-  /** Agent roles that failed to save; parent displays a warning and reloads. */
-  readonly failedRoles: readonly string[]
-}
-
 /** Modal dialog for bulk-configuring primary and fallback models across the agent team. */
 export function QuickModelConfigDialog({
   open,
@@ -56,16 +48,18 @@ export function QuickModelConfigDialog({
   members: readonly TeamMemberView[]
   models: readonly ModelOptionView[]
   onClose: () => void
-  onComplete: (result: QuickModelConfigResult) => void
+  onComplete: (updatedCount: number) => void
 }): ReactNode {
-  const { t, formatNumber } = useI18n()
+  const { t, formatNumber, translateError } = useI18n()
 
   const [drafts, setDrafts] = useState<QuickModelDraftByRole>({})
   const [allModelId, setAllModelId] = useState('')
   const [tierModelIds, setTierModelIds] = useState<Readonly<Record<ModelTier, string>>>(EMPTY_TIER_MODELS)
   const [fallbackModelId, setFallbackModelId] = useState('')
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [errors, setErrors] = useState<string[]>([])
+  const [saved, setSaved] = useState<Record<string, TeamMemberView>>({})
+  const baseline = members.map((member) => saved[member.role] ?? member)
 
   // Reinitialize draft state whenever the dialog opens; intentionally omit
   // `members` from deps so background updates do not discard in-progress edits.
@@ -75,7 +69,8 @@ export function QuickModelConfigDialog({
     setAllModelId('')
     setTierModelIds(EMPTY_TIER_MODELS)
     setFallbackModelId('')
-    setError(null)
+    setErrors([])
+    setSaved({})
     setSaving(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
@@ -89,7 +84,7 @@ export function QuickModelConfigDialog({
     [models, t],
   )
 
-  const changedCount = getChangedAgentRoles(members, drafts).length
+  const changedCount = getChangedAgentRoles(baseline, drafts).length
   const hasNoModels = models.length === 0
 
   function applyToAll(): void {
@@ -105,35 +100,48 @@ export function QuickModelConfigDialog({
   }
 
   async function handleSave(): Promise<void> {
-    const updates = buildQuickModelUpdates(members, drafts)
-    if (updates.length === 0) return
+    const updates = buildQuickModelUpdates(baseline, drafts)
+    if (saving || updates.length === 0) return
     setSaving(true)
-    setError(null)
+    setErrors([])
     try {
       // Save agents concurrently using `allSettled` so one failure does not block others.
       const results = await Promise.allSettled(
-        updates.map((update) =>
-          api.updateTeamMember(companyId, update.role, {
-            modelFk: update.modelFk,
-            ...(update.fallbackModelFks ? { fallbackModelFks: update.fallbackModelFks } : {}),
-          }),
-        ),
+        updates.map(({ role, ...patch }) => api.updateTeamMember(companyId, role, patch)),
       )
-      const failedRoles = updates
-        .filter((_update, index) => results[index]?.status === 'rejected')
-        .map((update) => update.role)
-      onComplete({ updatedCount: updates.length - failedRoles.length, failedRoles })
-    } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : t('team.saveError'))
+      const nextSaved = { ...saved }
+      const failures = new Map<string, string[]>()
+      updates.forEach(({ role }, index) => {
+        const result = results[index]
+        if (result?.status === 'fulfilled') {
+          nextSaved[role] = result.value.member
+          return
+        }
+        const cause = result?.reason
+        const message = cause instanceof ApiError && cause.code !== 'invalid_response'
+          ? translateError(cause)
+          : t('common.cannotConnectServer')
+        const name = members.find((member) => member.role === role)?.displayName ?? role
+        failures.set(message, [...(failures.get(message) ?? []), name])
+      })
+      if (failures.size === 0) {
+        onComplete(Object.keys(nextSaved).length)
+        return
+      }
+      setSaved(nextSaved)
+      setErrors(Array.from(failures, ([reason, names]) =>
+        t('team.quickSaveFailed', { roles: names.join(', '), reason }),
+      ))
     } finally {
       setSaving(false)
     }
   }
 
   function handleClose(): void {
-    setDrafts({})
-    setError(null)
-    onClose()
+    if (saving) return
+    const count = Object.keys(saved).length
+    if (count > 0) onComplete(count)
+    else onClose()
   }
 
   return (
@@ -161,7 +169,7 @@ export function QuickModelConfigDialog({
       <p style={{ marginTop: 0, fontSize: 13, color: 'var(--mau-chu-mo)' }}>{t('team.quickHint')}</p>
 
       {hasNoModels ? <Alert tone="warning">{t('team.quickNoModels')}</Alert> : null}
-      {error ? <Alert tone="error">{error}</Alert> : null}
+      {errors.map((message) => <Alert key={message} tone="error">{message}</Alert>)}
 
       <div className="cot" style={{ gap: 8, marginTop: hasNoModels ? 12 : 0 }}>
         <div className="hang" style={{ gap: 8, flexWrap: 'wrap' }}>

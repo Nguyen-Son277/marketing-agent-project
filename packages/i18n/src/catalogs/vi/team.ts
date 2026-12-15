@@ -109,7 +109,7 @@ export const vi_team = {
   'team.quickUnchanged': 'Chưa có thay đổi',
   'team.quickSave': 'Lưu thay đổi',
   'team.quickSaved': 'Đã cập nhật model cho {{n}} agent.',
-  'team.quickSaveFailed': 'Không lưu được cho: {{roles}}. Hãy kiểm tra lại và thử lưu từng agent.',
+  'team.quickSaveFailed': 'Chưa lưu được cho {{roles}}. {{reason}} Bạn có thể kiểm tra và bấm lưu lại.',
   'team.toolNote':
     'Các tool ghi ra kênh ngoài (đăng bài, gửi email, chạy quảng cáo) đều đánh dấu “cần duyệt”: agent chỉ tạo bản nháp, con người duyệt ở màn “Công việc” rồi mới thực thi.',
 

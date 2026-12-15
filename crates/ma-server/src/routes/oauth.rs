@@ -270,6 +270,7 @@ async fn oauth_callback(
     let base = callback_base(&state, &headers).unwrap_or_default();
     let Some(code) = q.code.filter(|s| !s.is_empty()) else {
         let err = q.error.unwrap_or_else(|| "missing_code".to_string());
+        let err = percent_encoding::utf8_percent_encode(&err, percent_encoding::NON_ALPHANUMERIC);
         return Ok(Redirect::temporary(&format!(
             "{base}/#/cai-dat?oauth={prov}&status=error&error={err}"
         )));

@@ -22,5 +22,12 @@ pub fn build_router(state: AppState) -> Router {
             state.clone(),
             account_access_middleware,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(
+            state.config.max_body_bytes,
+        ))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            http::middleware::security_headers_middleware,
+        ))
         .with_state(state)
 }

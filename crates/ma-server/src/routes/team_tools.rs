@@ -36,12 +36,19 @@ struct KnowledgeAclInput {
     can_write: bool,
 }
 
+// An omitted field preserves the override, whereas JSON null restores tier routing.
+fn deserialize_model_override<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UpdateTeamMemberBody {
     enabled: Option<bool>,
-    #[serde(default)]
-    model_fk: Option<Value>,
+    #[serde(default, deserialize_with = "deserialize_model_override")]
+    model_fk: Option<Option<String>>,
     fallback_model_fks: Option<Vec<String>>,
     tier: Option<String>,
     #[serde(default)]
@@ -194,20 +201,32 @@ async fn update_team_member(
         .ok_or_else(|| {
             ApiError::from_headers(AppError::not_found("Agent role not found."), &headers)
         })?;
-    let preset = state
-        .repos
-        .team
-        .find_preset(&company_id, &def.id)
-        .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| {
-            ApiError::from_headers(AppError::not_found("Agent preset not found."), &headers)
-        })?;
+    let fallbacks = body.fallback_model_fks.as_deref().unwrap_or_default();
+    if fallbacks.len() > 5 {
+        return Err(ApiError::from_headers(
+            AppError::validation("Select at most five fallback models."),
+            &headers,
+        ));
+    }
+    let primary = body.model_fk.as_ref().and_then(Option::as_ref);
+    if primary.is_some() || !fallbacks.is_empty() {
+        let models = state
+            .repos
+            .llm
+            .list_models_for_company(&company_id, true)
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
+        if primary
+            .into_iter()
+            .chain(fallbacks)
+            .any(|id| !models.iter().any(|model| &model.id == id))
+        {
+            return Err(ApiError::from_headers(
+                AppError::not_found("Selected model not found."),
+                &headers,
+            ));
+        }
+    }
 
-    let model_fk = body.model_fk.map(|v| match v {
-        Value::Null => None,
-        Value::String(s) if !s.trim().is_empty() => Some(s),
-        _ => None,
-    });
     let reasoning_effort = body.reasoning_effort.map(|v| match v {
         Value::Null => None,
         Value::String(s) if !s.trim().is_empty() => Some(s),
@@ -223,12 +242,12 @@ async fn update_team_member(
         .repos
         .team
         .update_preset(
-            &preset.id,
             &company_id,
+            &def.id,
             UpdatePresetPatch {
                 display_name: None,
                 enabled: body.enabled,
-                model_fk,
+                model_fk: body.model_fk,
                 tier: body.tier,
                 reasoning_effort,
                 max_tokens,

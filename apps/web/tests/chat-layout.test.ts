@@ -241,14 +241,14 @@ describe('on-demand plan dialog', () => {
 })
 
 describe('chat screen structure', () => {
-  it('places the conversation list hamburger button before the mode selector with accessible labels', () => {
+  it('keeps an accessible conversation menu without a mode selector', () => {
     const toolbar = /<div className="chat__thanh">([\s\S]*?)<\/div>/.exec(chatScreen)?.[1] ?? ''
     expect(toolbar).toContain('className="chat__nut-menu"')
     expect(toolbar).toContain("ariaLabel={t('chat.listConversations')}")
     expect(toolbar).toContain('ariaExpanded={listOpen}')
     expect(toolbar).toContain('ariaControls="ds-phien"')
     expect(toolbar).toContain('<svg viewBox="0 0 24 24" aria-hidden="true"')
-    expect(toolbar.indexOf('className="chat__nut-menu"')).toBeLessThan(toolbar.indexOf('className="o-chon"'))
+    expect(toolbar).not.toContain('<select')
     expect(toolbar).not.toMatch(/^\s*\{t\('chat\.listConversations'\)\}\s*$/m)
   })
 

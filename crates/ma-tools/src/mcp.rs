@@ -76,6 +76,7 @@ pub async fn send_json_rpc(
     method: &str,
     params: Value,
 ) -> AppResult<Value> {
+    crate::ssrf::assert_public_url(endpoint, false).await?;
     let mut req = client
         .post(endpoint)
         .timeout(Duration::from_secs(20))
@@ -112,17 +113,29 @@ pub async fn send_json_rpc(
         }
     }
 
-    let resp = req
+    let mut resp = req
         .send()
         .await
-        .map_err(|e| AppError::tool_error(format!("MCP request failed: {e}")))?;
+        .map_err(|_| AppError::tool_error("MCP request failed."))?;
     let status = resp.status().as_u16();
-    let body = resp.text().await.unwrap_or_default();
+
     if !(200..300).contains(&status) {
         return Err(AppError::tool_error(format!(
-            "MCP server returned HTTP {status}: {body}"
+            "MCP server returned HTTP {status}"
         )));
     }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|_| AppError::tool_error("MCP read failed."))?
+    {
+        if bytes.len() + chunk.len() > 2 * 1024 * 1024 {
+            return Err(AppError::tool_error("MCP response exceeds 2 MiB."));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let body = String::from_utf8_lossy(&bytes);
     if let Ok(parsed) = serde_json::from_str::<Value>(&body) {
         return Ok(parsed);
     }

@@ -2413,26 +2413,7 @@ a {
   .admin-app__user > .btn { width: 100%; }
 }
 
-/* Lịch nhiều công ty: cột co theo vùng main, mobile chuyển sang danh sách ngày. */
-.wf { display: grid; gap: 16px; min-width: 0; }
-.wf__filters { display: flex; flex-wrap: wrap; gap: 10px; }
-.wf__filters > .o-chon, .wf__filters > .o-nhap { width: auto; max-width: 100%; }
-.wf__week { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; align-items: start; }
-.wf__day { min-width: 0; background: var(--mau-chinh-nhat); padding: 10px; border-radius: 10px; }
-.wf__day h3 { margin: 0 0 10px; font-size: 14px; }
-.wf__task { display: grid; gap: 6px; width: 100%; text-align: left; background: var(--mau-be-mat); border: 1px solid var(--mau-vien); border-radius: 8px; padding: 12px; font: inherit; cursor: pointer; min-width: 0; overflow-wrap: anywhere; margin-bottom: 8px; }
-.wf__task small { color: var(--mau-chu-mo); }
-.wf__task:hover { border-color: var(--mau-chinh); }
-.wf__late { color: var(--mau-loi); font-size: 12px; }
-.wf__list,.wf__employee-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(280px,100%),1fr)); gap: 12px; }
-.wf__employee { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--mau-vien); border-radius: 8px; overflow-wrap: anywhere; }
-.wf-employee { min-height: 100dvh; }
-.wf-employee > .the { padding: 24px; }
-@media (min-width: 1700px) { .wf__week { grid-template-columns: repeat(8,minmax(0,1fr)); } }
-@media (max-width: 1000px) { .wf__week { grid-template-columns: repeat(2,minmax(0,1fr)); } }
-@media (max-width: 600px) { .wf__week { grid-template-columns: minmax(0,1fr); } .wf-employee > .the { padding: 16px; } }
-
-/* Runtime workflow is separate from the workforce calendar's wf__ namespace. */
+/* Runtime workflow */
 .workflow__tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; border-bottom: 1px solid var(--mau-vien); padding-bottom: 8px; }
 .workflow__tabs > button, .workflow__button, .workflow__controls button {
   border: 1px solid var(--mau-vien); border-radius: var(--ban-kinh-nho); background: var(--mau-be-mat);

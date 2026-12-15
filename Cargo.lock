@@ -1219,6 +1219,7 @@ dependencies = [
  "ma-core",
  "ma-db",
  "ma-kb",
+ "ma-llm",
  "parking_lot",
  "percent-encoding",
  "regex",

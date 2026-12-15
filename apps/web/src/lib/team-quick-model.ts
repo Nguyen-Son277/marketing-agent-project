@@ -130,7 +130,7 @@ export function getChangedAgentRoles(
 export interface QuickModelUpdate {
   readonly role: string
   /** `null` clears the primary model override so the agent falls back to its tier route. */
-  readonly modelFk: string | null
+  readonly modelFk?: string | null
   /** Present only when the agent's fallback model list actually changed. */
   readonly fallbackModelFks?: readonly string[]
 }
@@ -152,7 +152,7 @@ export function buildQuickModelUpdates(
     if (!modelChanged && !fallbacksChanged) continue
     updates.push({
       role: member.role,
-      modelFk: entry.modelFk.length > 0 ? entry.modelFk : null,
+      ...(modelChanged ? { modelFk: entry.modelFk || null } : {}),
       ...(fallbacksChanged ? { fallbackModelFks: [...entry.fallbackModelFks] } : {}),
     })
   }

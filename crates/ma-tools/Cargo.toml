@@ -10,6 +10,7 @@ jiff.workspace = true
 ma-core.workspace = true
 ma-db.workspace = true
 ma-kb.workspace = true
+ma-llm.workspace = true
 parking_lot.workspace = true
 percent-encoding.workspace = true
 regex.workspace = true

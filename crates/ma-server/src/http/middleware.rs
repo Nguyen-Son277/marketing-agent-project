@@ -62,7 +62,7 @@ pub fn build_clear_session_cookie() -> HeaderValue {
 }
 
 /// Global middleware resolving session cookies and enforcing account approval, password rotation,
-/// employee-only workforce isolation, and system-admin-only approval isolation.
+/// and system-admin-only approval isolation.
 pub async fn account_access_middleware(
     State(state): State<AppState>,
     mut req: Request,
@@ -76,6 +76,17 @@ pub async fn account_access_middleware(
             .and_then(|v| v.to_str().ok()),
     );
 
+    if path.starts_with("/api/")
+        && !path.starts_with("/api/public/campaign-loop/unsubscribe/")
+        && matches!(
+            method,
+            Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+        )
+    {
+        if let Err(err) = assert_same_origin(req.headers()) {
+            return err.into_response_with_locale(locale);
+        }
+    }
     // Attach authenticated user whenever a valid `ma_session` cookie is present.
     let maybe_user = extract_session_token(req.headers())
         .and_then(|tok| state.repos.auth.resolve_session(&tok).ok().flatten());
@@ -123,20 +134,7 @@ pub async fn account_access_middleware(
         .into_response_with_locale(locale);
     }
 
-    // 3. Employee accounts are isolated strictly to `/api/workforce/*` and password change.
-    if user.account_type == "employee"
-        && !path.starts_with("/api/workforce/")
-        && path != "/api/workforce"
-        && path != "/api/auth/change-password"
-    {
-        return ApiError::with_locale(
-            AppError::forbidden("Employee accounts can only access Employee assignments."),
-            locale,
-        )
-        .into_response_with_locale(locale);
-    }
-
-    // 4. System admins are isolated strictly to `/api/admin/*`.
+    // 3. System admins are isolated strictly to `/api/admin/*`.
     if user.is_admin && !path.starts_with("/api/admin/") && path != "/api/admin" {
         return ApiError::with_locale(
             AppError::new(
@@ -153,6 +151,9 @@ pub async fn account_access_middleware(
 }
 
 fn is_public_or_bypass_path(method: &Method, path: &str) -> bool {
+    if path.starts_with("/oauth/") {
+        return path.ends_with("/callback");
+    }
     if !path.starts_with("/api/") {
         return true;
     }
@@ -290,7 +291,10 @@ pub fn require_member(role: &str, headers: &HeaderMap) -> Result<(), ApiError> {
 
 /// Verifies the HTTP `Origin` header (when present) matches the request `Host` header.
 pub fn assert_same_origin(headers: &HeaderMap) -> Result<(), ApiError> {
-    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+    if let Some(value) = headers.get(header::ORIGIN) {
+        let origin = value.to_str().map_err(|_| {
+            ApiError::from_headers(AppError::forbidden("Invalid Origin header."), headers)
+        })?;
         let host = headers
             .get(header::HOST)
             .and_then(|v| v.to_str().ok())
@@ -301,7 +305,11 @@ pub fn assert_same_origin(headers: &HeaderMap) -> Result<(), ApiError> {
             Some(p) => format!("{}:{p}", parsed.host_str().unwrap_or("")),
             None => parsed.host_str().unwrap_or("").to_string(),
         };
-        if origin_host != host {
+        if host.is_empty()
+            || !matches!(parsed.scheme(), "http" | "https")
+            || origin_host != host
+            || headers.get_all(header::ORIGIN).iter().count() != 1
+        {
             return Err(ApiError::from_headers(
                 AppError::forbidden("Cross-origin requests are not permitted for this action."),
                 headers,
@@ -361,4 +369,38 @@ pub fn require_artifact_access(
         })?;
     let role = require_membership(repos, &company_id, user, headers)?;
     Ok((company_id, role))
+}
+
+/// Add baseline response headers, preserving stricter per-download policies.
+pub async fn security_headers_middleware(
+    State(state): State<AppState>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let mut response = next.run(req).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("strict-origin-when-cross-origin"),
+    );
+    headers.entry(header::CONTENT_SECURITY_POLICY).or_insert(HeaderValue::from_static("default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; worker-src 'self' blob:; font-src 'self' data:"));
+    if state.config.is_production {
+        headers.insert(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        );
+    }
+    response
+}
+
+pub(crate) fn is_safe_inline_image_mime(mime: &str) -> bool {
+    matches!(
+        mime,
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif"
+    )
 }

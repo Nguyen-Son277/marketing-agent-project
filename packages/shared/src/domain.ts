@@ -60,41 +60,10 @@ export type ArtifactKind = (typeof ARTIFACT_KINDS)[number]
 export const CONVERSATION_PHASES = ['intake', 'clarify', 'brief', 'plan', 'assign', 'execute', 'review', 'report', 'closed'] as const
 export type ConversationPhase = (typeof CONVERSATION_PHASES)[number]
 
-/* ------------------------------------------------------- employee workforce tasks */
-
-/**
- * Lifecycle for human employee (designer) tasks.
- *
- * Intentionally distinct from agent `TASK_STATUSES`: employee tasks are assigned
- * and reviewed by humans, so `failed`/`blocked` do not apply. `review` means the
- * employee submitted work awaiting manager approval — only a manager can transition
- * it to `done`. `cancelled` is terminal and preserves audit history.
- */
-export const EMPLOYEE_TASK_STATUSES = ['draft', 'assigned', 'in_progress', 'review', 'done', 'cancelled'] as const
-export type EmployeeTaskStatus = (typeof EMPLOYEE_TASK_STATUSES)[number]
-
-/** Statuses that still require active follow-up. */
-export const OPEN_EMPLOYEE_TASK_STATUSES: readonly EmployeeTaskStatus[] = ['assigned', 'in_progress', 'review']
-
-/** Deliverable kind used for filtering and calendar badges. */
-export const EMPLOYEE_TASK_KINDS = ['image', 'video', 'other'] as const
-export type EmployeeTaskKind = (typeof EMPLOYEE_TASK_KINDS)[number]
-
-/** Origin of the task: created directly by a manager or proposed by an agent and confirmed by a manager. */
-export const EMPLOYEE_TASK_SOURCES = ['manager', 'agent'] as const
-export type EmployeeTaskSource = (typeof EMPLOYEE_TASK_SOURCES)[number]
-
-/** Employee role codes. Starts with `designer`, structured for future expansion. */
-export const EMPLOYEE_ROLES = ['designer'] as const
-export type EmployeeRole = (typeof EMPLOYEE_ROLES)[number]
-
 /** Account type distinguishing standard manager accounts from employee accounts. */
 export const ACCOUNT_TYPES = ['user', 'employee'] as const
 export type AccountType = (typeof ACCOUNT_TYPES)[number]
 
-/** Employee report types: routine progress update, blocker report, or submission for approval. */
-export const EMPLOYEE_REPORT_KINDS = ['progress', 'blocker', 'submit'] as const
-export type EmployeeReportKind = (typeof EMPLOYEE_REPORT_KINDS)[number]
 
 /**
  * Knowledge categories: the ACL unit. `code` is the stable directory prefix and

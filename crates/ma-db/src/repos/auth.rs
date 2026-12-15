@@ -131,7 +131,7 @@ impl AuthRepo {
         let Some(mut user) = self.find_user_by_email(email)? else {
             return Err(invalid_credentials());
         };
-        if !verify_password(password, &user.password_hash) {
+        if user.account_type == "employee" || !verify_password(password, &user.password_hash) {
             return Err(invalid_credentials());
         }
         if let Some(target_admin) = admin_email {
@@ -401,7 +401,7 @@ impl AuthRepo {
                 .query_row(
                     "SELECT id, email, password_hash, name, is_admin, approval_status, account_type,
                             must_change_password, approved_at, approved_by, created_at
-                       FROM users WHERE id = ?1",
+                       FROM users WHERE id = ?1 AND account_type = 'user'",
                     [user_id.as_str()],
                     row_to_user,
                 )

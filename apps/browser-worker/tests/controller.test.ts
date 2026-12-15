@@ -139,3 +139,13 @@ describe.skipIf(!existsSync(executable))('real browser worker with an offline pu
     expect(result.verified).toBe(false)
   })
 })
+
+it.each(['127.0.0.1', '169.254.169.254', '[::ffff:127.0.0.1]', '[::1]', 'site.internal.'])(
+  'rejects private human navigation to %s before opening a page', async (host) => {
+    const controller = new BrowserWorkerController({} as BrowserContext, {
+      screen: async () => Buffer.alloc(0), input: async () => {},
+    })
+    await expect(controller.human({ operation: 'navigate', url: 'http://' + host }))
+      .rejects.toThrow(/Private browser destination/)
+  },
+)

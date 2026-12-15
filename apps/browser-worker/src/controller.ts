@@ -1,4 +1,6 @@
 /// <reference lib="dom" />
+import { lookup } from 'node:dns/promises'
+import { BlockList, isIP } from 'node:net'
 import { rm } from 'node:fs/promises'
 import type { BrowserContext, Locator, Page } from 'playwright-core'
 import {
@@ -13,6 +15,27 @@ import {
   type BrowserAction,
   type BrowserHumanInput,
 } from '@marketing-agent/shared'
+
+const privateNetworks = new BlockList()
+for (const [network, prefix] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
+  ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.168.0.0', 16], ['198.18.0.0', 15],
+  ['192.0.0.0', 24], ['224.0.0.0', 3],
+] as const) privateNetworks.addSubnet(network, prefix)
+privateNetworks.addSubnet('::', 96, 'ipv6')
+privateNetworks.addSubnet('fc00::', 7, 'ipv6')
+privateNetworks.addSubnet('fe80::', 10, 'ipv6')
+privateNetworks.addSubnet('ff00::', 8, 'ipv6')
+
+async function assertPublicNavigationUrl(url: URL): Promise<void> {
+  const host = url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '')
+  const blocked = () => forbidden('Private browser destination blocked')
+  if (/(^|\.)(localhost|local|internal)$/.test(host)) throw blocked()
+  const addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => [])
+  if (!addresses.length || addresses.some(({ address }) =>
+    privateNetworks.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4'),
+  )) throw blocked()
+}
 
 interface Session {
   jobId: string
@@ -89,6 +112,7 @@ export class BrowserWorkerController {
       this.session={jobId:input.jobId,kind:'publish',entryUrl:site.href,allowedHosts:[site.hostname],page,blocked:false}
       try{
         const target=input.operation==='backup'?`${input.siteUrl}/wp-admin/options-general.php?page=updraftplus`:input.operation==='elementor'?`${input.siteUrl}/wp-admin/post.php?post=${Number(input.postId)}&action=elementor`:input.siteUrl
+        await assertPublicNavigationUrl(new URL(target))
         await page.goto(target,{waitUntil:'domcontentloaded'})
         if((await this.snapshot(this.session)).needsHuman)return {status:'waiting_human',message:'Cần người dùng đăng nhập/OTP hoặc tiếp quản browser'}
         const before=(await page.screenshot({type:'jpeg',quality:45})).toString('base64')
@@ -141,6 +165,7 @@ export class BrowserWorkerController {
         const url = new URL(input.url)
         if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password)
           throw validation('Chỉ mở URL HTTP/HTTPS')
+        await assertPublicNavigationUrl(url)
         const page = this.context.pages()[0] ?? (await this.context.newPage())
         await page.bringToFront()
         await page.goto(input.url, { waitUntil: 'domcontentloaded' })

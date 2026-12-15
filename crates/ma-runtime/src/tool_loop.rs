@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use reqwest::Client;
+use ma_llm::outbound::LlmClient as Client;
 use serde_json::{json, Value};
 
 use ma_core::{AppError, AppErrorCode, AppResult};

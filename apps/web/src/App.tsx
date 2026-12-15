@@ -1,6 +1,6 @@
 /**
  * Application root component: gates authentication, account approval, password
- * change, employee workspace, company selection, and the main navigation shell.
+ * change, company selection, and the main navigation shell.
  */
 import type { ReactNode } from 'react'
 import { useSession } from './lib/session.tsx'
@@ -13,7 +13,6 @@ import { Shell } from './Shell.tsx'
 import { PendingApprovalScreen } from './screens/PendingApprovalScreen.tsx'
 import { AdminApprovalScreen } from './screens/AdminApprovalScreen.tsx'
 import { ChangePasswordScreen } from './screens/ChangePasswordScreen.tsx'
-import { WorkforceScreen } from './screens/WorkforceScreen.tsx'
 
 /** Root application view routing users to the appropriate gate or workspace. */
 export function App(): ReactNode {
@@ -36,7 +35,6 @@ export function App(): ReactNode {
   if (user.approvalStatus !== 'approved') return <PendingApprovalScreen />
   if (user.isAdmin) return <AdminApprovalScreen />
   if (user.mustChangePassword) return <ChangePasswordScreen />
-  if (user.accountType === 'employee') return <WorkforceScreen employee />
   if (!company) return <SelectCompanyScreen />
 
   return <Shell />

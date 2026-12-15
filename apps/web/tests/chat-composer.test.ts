@@ -29,7 +29,7 @@ function sender() {
     'requestAnimationFrame',
     'setError',
     'ApiError',
-    `const selectedConversationId='chat',chatMode='campaign';const setStatusNotice=()=>{},setSending=()=>{},t=(key)=>key;${body};return sendChatTurn`,
+    `const selectedConversationId='chat';const setStatusNotice=()=>{},setSending=()=>{},t=(key)=>key;${body};return sendChatTurn`,
   )
   const send = create(api, reload, scope, lock, acquireChatSend, { current: { focus } }, (fn: () => void) => fn(), error, Error) as (content: string, answers?: unknown, attachmentIds?: string[]) => Promise<boolean>
   return { send, api, reload, scope, lock, focus, error }
@@ -53,7 +53,7 @@ describe('shared screen send lock and recovery', () => {
   it('allows an attachment-only message and sends its IDs without inventing text', async () => {
     const { send, api } = sender()
     expect(await send('', undefined, ['attachment-id'])).toBe(true)
-    expect(api.sendMessage).toHaveBeenCalledWith('chat', { content: '', mode: 'campaign', attachmentIds: ['attachment-id'] })
+    expect(api.sendMessage).toHaveBeenCalledWith('chat', { content: '', attachmentIds: ['attachment-id'] })
     expect(await send('  ')).toBe(false)
   })
   it('synchronously blocks duplicate Enter/click/card sends until completion', async () => {

@@ -6,7 +6,7 @@
 //! the model call fails.
 
 use regex::Regex;
-use reqwest::Client;
+use ma_llm::outbound::LlmClient as Client;
 use serde::{Deserialize, Serialize};
 
 use ma_db::Repos;

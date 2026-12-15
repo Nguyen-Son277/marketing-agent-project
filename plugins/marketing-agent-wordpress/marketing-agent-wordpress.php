@@ -185,6 +185,11 @@ function ma_wp_admin_state($p) {
 function ma_wp_admin($p) {
     $op=$p['operation'];$target=$p['target']??'';$values=$p['values']??[];
     require_once ABSPATH.'wp-admin/includes/plugin.php';require_once ABSPATH.'wp-admin/includes/theme.php';
+    if(in_array($op,['plugin_activate','plugin_deactivate','plugin_delete','theme_activate','theme_delete'],true)) {
+        if(!is_string($target))throw new Exception('Invalid target');
+        $target=wp_normalize_path(trim($target));
+        if($target===''||str_starts_with($target,'/')||validate_file($target)!==0||preg_match('~(^|/)\.{1,2}(/|$)|[[:cntrl:]:]|/$~',$target))throw new Exception('Invalid target');
+    }
     if($op==='purge_cache'){if(function_exists('wp_cache_clear_cache'))wp_cache_clear_cache();elseif(function_exists('w3tc_flush_all'))w3tc_flush_all();elseif(defined('LSCWP_V'))do_action('litespeed_purge_all');else throw new Exception('No supported page cache plugin');}
     elseif($op==='settings') {
         if(!current_user_can('manage_options'))throw new Exception('Cannot manage options');
@@ -200,7 +205,7 @@ function ma_wp_admin($p) {
         $is_plugin=str_starts_with($op,'plugin');$install=str_ends_with($op,'install');$cap=($install?'install_':'update_').($is_plugin?'plugins':'themes');if(!current_user_can($cap))throw new Exception('Missing capability');
         require_once ABSPATH.'wp-admin/includes/class-wp-upgrader.php';require_once ABSPATH.'wp-admin/includes/file.php';require_once ABSPATH.'wp-admin/includes/plugin-install.php';require_once ABSPATH.'wp-admin/includes/theme-install.php';
         $upgrader=$is_plugin?new Plugin_Upgrader(new Automatic_Upgrader_Skin()):new Theme_Upgrader(new Automatic_Upgrader_Skin());
-        if($install){$info=$is_plugin?plugins_api('plugin_information',['slug'=>$target]):themes_api('theme_information',['slug'=>$target]);if(is_wp_error($info))throw new Exception($info->get_error_message());$url=$info->download_link;if(wp_parse_url($url,PHP_URL_HOST)!=='downloads.wordpress.org')throw new Exception('Only wordpress.org packages allowed');$result=$upgrader->install($url);}
+        if($install){$info=$is_plugin?plugins_api('plugin_information',['slug'=>$target]):themes_api('theme_information',['slug'=>$target]);if(is_wp_error($info))throw new Exception($info->get_error_message());$url=$info->download_link;if(wp_parse_url($url,PHP_URL_SCHEME)!=='https'||wp_parse_url($url,PHP_URL_HOST)!=='downloads.wordpress.org')throw new Exception('Only wordpress.org packages allowed');$result=$upgrader->install($url);}
         else{$result=$upgrader->upgrade($target);}
         if(is_wp_error($result)||!$result)throw new Exception('Upgrade/install failed');
     } elseif($op==='menu') {

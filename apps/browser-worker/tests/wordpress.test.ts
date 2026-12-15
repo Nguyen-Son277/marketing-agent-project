@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs'
 import {
+  vi,
   beforeAll,
   afterAll,
   beforeEach,
@@ -10,6 +11,10 @@ import {
 } from 'vitest'
 import { chromium, type Browser, type BrowserContext } from 'playwright-core'
 import { BrowserWorkerController } from '../src/controller.ts'
+// The Playwright fixture intercepts wp.example without contacting a DNS service.
+vi.mock('node:dns/promises', () => ({
+  lookup: async (host: string) => host === 'wp.example' ? [{ address: '192.0.2.1', family: 4 }] : [],
+}))
 const executable =
   process.env.BROWSER_TEST_EXECUTABLE ?? '/usr/bin/google-chrome'
 describe.skipIf(!existsSync(executable))(

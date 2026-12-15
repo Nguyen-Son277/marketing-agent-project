@@ -384,7 +384,6 @@ export interface MessageView {
    * `undefined` when it does not match.
    */
   readonly clarify?: ClarificationRequest
-  readonly workforceDraftIds?: readonly string[]
   readonly tokensIn: number
   readonly tokensOut: number
   readonly costUsd: number

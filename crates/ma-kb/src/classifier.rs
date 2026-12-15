@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use chrono::Utc;
-use reqwest::Client;
+use ma_llm::outbound::LlmClient as Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::watch;

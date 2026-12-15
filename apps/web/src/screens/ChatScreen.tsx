@@ -103,7 +103,6 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
   const [detail, setDetail] = useState<ConversationDetailResponse | null>(null)
   const [events, setEvents] = useState<StreamLogEntry[]>([])
   const [draft, setDraft] = useState('')
-  const [chatMode, setChatMode] = useState<'campaign' | 'workforce'>('campaign')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
@@ -367,7 +366,6 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
       const result = await api.sendMessage(selectedConversationId, {
         content,
         ...(answers ? { answers } : {}),
-        mode: chatMode,
         ...(attachmentIds.length ? { attachmentIds } : {}),
       })
       accepted = true
@@ -555,7 +553,6 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
                   small
                   variant="secondary"
                   loading={runningStep === 'plan'}
-                  disabled={chatMode === 'workforce'}
                   onClick={() => void runWorkflowStep('plan')}
                   title={t('chat.planHint')}
                 >
@@ -565,7 +562,7 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
                   small
                   variant="secondary"
                   loading={runningStep === 'run'}
-                  disabled={detail.tasks.length === 0 || chatMode === 'workforce'}
+                  disabled={detail.tasks.length === 0}
                   onClick={() => void runWorkflowStep('run')}
                   title={detail.tasks.length === 0 ? t('chat.runNeedsPlan') : t('chat.runHint')}
                 >
@@ -574,7 +571,7 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
                 <Button
                   small
                   loading={runningStep === 'report'}
-                  disabled={detail.tasks.length === 0 || chatMode === 'workforce'}
+                  disabled={detail.tasks.length === 0}
                   onClick={() => void runWorkflowStep('report')}
                   title={t('chat.reportHint')}
                 >
@@ -583,7 +580,7 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
               </div>
             </div>
 
-            {detail.conversation.briefComplete || chatMode === 'workforce' ? null : (
+            {detail.conversation.briefComplete ? null : (
               <div style={{ marginTop: 12 }}>
                 <Alert tone="warning">
                   {t('chat.briefMissingPrefix')}{' '}
@@ -728,17 +725,6 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
               <path d="M4 6h16M4 12h16M4 18h16" />
             </svg>
           </Button>
-          <select
-            className="o-chon"
-            style={{ width: 'auto', maxWidth: '100%' }}
-            aria-label={t('wf.chatMode')}
-            value={chatMode}
-            disabled={sending}
-            onChange={(e) => setChatMode(e.target.value as 'campaign' | 'workforce')}
-          >
-            <option value="campaign">{t('wf.campaign')}</option>
-            <option value="workforce">{t('wf.designerChat')}</option>
-          </select>
           {detail && detail.conversation.id === selectedConversationId && detail.tasks.length > 0 ? (
             <Button
               small
@@ -937,12 +923,6 @@ function ChatMessage({ message }: { message: MessageView }): ReactNode {
             ))}
           </ul>
         ) : null}
-        {message.workforceDraftIds?.map((id) => (
-          <div key={id} className="card" style={{ marginTop: 10 }}>
-            <p>{t('wf.draftNotice')}</p>
-            <a href={`#/giao-viec?taskId=${encodeURIComponent(id)}`}>{t('wf.openDraft')}</a>
-          </div>
-        ))}
       </div>
     </div>
   )

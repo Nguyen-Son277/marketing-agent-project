@@ -17,7 +17,6 @@ import { Logo } from './components/Logo.tsx'
 import { DashboardScreen } from './screens/DashboardScreen.tsx'
 import { ChatScreen } from './screens/ChatScreen.tsx'
 import { TasksScreen } from './screens/TasksScreen.tsx'
-import { WorkforceScreen } from './screens/WorkforceScreen.tsx'
 import { AgentTeamScreen } from './screens/AgentTeamScreen.tsx'
 import { Skills } from './screens/Skills.tsx'
 import { KnowledgeBaseScreen } from './screens/KnowledgeBaseScreen.tsx'
@@ -43,7 +42,6 @@ export const ROUTES = [
   { id: 'trao-doi', label: 'nav.chat', group: 'nav.group.work', icon: '💬' },
   { id: 'cong-viec', label: 'nav.tasks', group: 'nav.group.work', icon: '🗂️' },
   { id: 'campaign-loop', label: 'campaign.nav', group: 'nav.group.work', icon: '🚀' },
-  { id: 'giao-viec', label: 'nav.workforce', group: 'nav.group.work', icon: '🎨' },
   { id: 'wordpress', label: 'nav.wordpress', group: 'nav.group.work', icon: '🌍' },
   { id: 'trinh-duyet-xa-hoi', label: 'nav.socialBrowser', group: 'nav.group.work', icon: '🌐' },
   { id: 'doi-agent', label: 'nav.team', group: 'nav.group.config', icon: '🎯' },
@@ -151,8 +149,6 @@ export function Shell(): ReactNode {
         return <CampaignLoop companyId={companyId} />
       case 'cong-viec':
         return <TasksScreen companyId={companyId} />
-      case 'giao-viec':
-        return <WorkforceScreen />
       case 'trinh-duyet-xa-hoi':
         return <SocialBrowserScreen key={`${user?.id}:${companyId}`} companyId={companyId} />
       case 'ky-nang':

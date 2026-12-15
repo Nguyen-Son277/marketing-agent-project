@@ -100,7 +100,7 @@ export const en_team = {
   'team.quickUnchanged': 'No changes yet',
   'team.quickSave': 'Save changes',
   'team.quickSaved': 'Updated models for {{n}} agents.',
-  'team.quickSaveFailed': 'Could not save for: {{roles}}. Please check and retry those agents individually.',
+  'team.quickSaveFailed': 'Could not save changes for {{roles}}. {{reason}} Review your selections and save again.',
   'team.toolNote':
     'Tools that write to external channels (publishing posts, sending email, running ads) are all marked “needs approval”: the agent only drafts, a human approves on the “Tasks” screen, and only then does it execute.',
 

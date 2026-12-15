@@ -87,7 +87,7 @@ async fn run_serve() -> anyhow::Result<()> {
     let _cls_handle = spawn_classification_worker(
         state.repos.clone(),
         state.embeddings.clone(),
-        state.client.clone(),
+        state.llm_client.clone(),
         shutdown_rx.clone(),
     );
     let _wp_handle = spawn_wordpress_worker(
@@ -106,12 +106,15 @@ async fn run_serve() -> anyhow::Result<()> {
     let listener = TcpListener::bind(bind_addr).await?;
     info!(%bind_addr, "Marketing Agent Rust API server listening");
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            shutdown_signal().await;
-            let _ = shutdown_tx.send(true);
-        })
-        .await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        let _ = shutdown_tx.send(true);
+    })
+    .await?;
     info!("Marketing Agent server shut down cleanly");
     Ok(())
 }

@@ -114,7 +114,6 @@ export function SessionProvider({ children }: { children: ReactNode }): ReactNod
         if (
           response.user.approvalStatus !== 'approved' ||
           response.user.isAdmin ||
-          response.user.accountType === 'employee' ||
           response.user.mustChangePassword
         ) {
           return null

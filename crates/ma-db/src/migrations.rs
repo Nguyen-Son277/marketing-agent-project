@@ -1044,4 +1044,11 @@ DROP TABLE IF EXISTS daily_report_rounds;
 DROP TABLE IF EXISTS daily_report_groups;
 "#,
     },
+    Migration {
+        id: "0032_retire_workforce",
+        sql: r#"
+DELETE FROM agent_preset_tools WHERE tool_name IN ('employee_list', 'employee_task_draft');
+DELETE FROM auth_sessions WHERE user_id IN (SELECT id FROM users WHERE account_type = 'employee');
+"#,
+    },
 ];

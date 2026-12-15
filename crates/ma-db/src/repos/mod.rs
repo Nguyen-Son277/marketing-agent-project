@@ -13,7 +13,6 @@ pub mod social_browser;
 pub mod team;
 pub mod work;
 pub mod wordpress;
-pub mod workforce;
 
 use ma_core::AppResult;
 
@@ -32,7 +31,6 @@ pub struct Repos {
     pub work: work::WorkRepo,
     pub accounting: accounting::AccountingRepo,
     pub notifications: notifications::NotificationsRepo,
-    pub workforce: workforce::WorkforceRepo,
     pub chat_attachments: chat_attachments::ChatAttachmentsRepo,
     pub social_browser: social_browser::SocialBrowserRepo,
     pub campaign: campaign::CampaignRepo,
@@ -49,14 +47,13 @@ impl Repos {
         let db = Database::open(database_path)?;
         let auth_repo = auth::AuthRepo::new(db.clone());
         Ok(Self {
-            auth: auth_repo.clone(),
+            auth: auth_repo,
             team: team::TeamRepo::new(db.clone()),
             llm: llm::LlmRepo::new(db.clone(), secrets.clone()),
             knowledge: knowledge::KnowledgeRepo::new(db.clone()),
             work: work::WorkRepo::new(db.clone()),
             accounting: accounting::AccountingRepo::new(db.clone(), secrets.clone()),
             notifications: notifications::NotificationsRepo::new(db.clone()),
-            workforce: workforce::WorkforceRepo::new(db.clone(), auth_repo),
             chat_attachments: chat_attachments::ChatAttachmentsRepo::new(db.clone()),
             social_browser: social_browser::SocialBrowserRepo::new(db.clone(), secrets.clone()),
             campaign: campaign::CampaignRepo::new(db.clone()),

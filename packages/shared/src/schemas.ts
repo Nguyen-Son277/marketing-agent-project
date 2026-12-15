@@ -204,7 +204,7 @@ export const deleteConversationSchema = z.object({
 export type DeleteConversationInput = z.infer<typeof deleteConversationSchema>
 
 export const sendMessageSchema = z.object({
-  mode: z.enum(['campaign','workforce']).default('campaign'),
+  mode: z.literal('campaign').default('campaign'),
   content: z.string().trim().max(20_000).default(''),
   attachmentIds: z.array(z.string().uuid()).max(5).default([]),
   /** When true the leader plans and dispatches immediately instead of asking first. */

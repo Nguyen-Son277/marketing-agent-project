@@ -66,11 +66,46 @@ fn can_view_companies(user: &PublicUser) -> bool {
         && !user.must_change_password
 }
 
+fn check_auth_limit(
+    state: &AppState,
+    ext: &Extensions,
+    headers: &HeaderMap,
+    email: Option<&str>,
+) -> ApiResult<()> {
+    let ip = ext
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|info| info.0.ip().to_canonical().to_string())
+        .unwrap_or_default();
+    let limiter = &state.auth_rate_limiter;
+    let allowed = match email {
+        Some(email) => {
+            limiter.allow(format!("login:{ip}"), 20)
+                && limiter.allow(
+                    format!("email:{}", ma_core::sha256_hex(email.trim().to_lowercase())),
+                    20,
+                )
+        }
+        None => limiter.allow(format!("register:{ip}"), 10),
+    };
+    if !allowed {
+        return Err(ApiError::from_headers(
+            AppError::new(
+                ma_core::AppErrorCode::RateLimited,
+                "Too many requests. Try again later.",
+            ),
+            headers,
+        ));
+    }
+    Ok(())
+}
+
 async fn register(
     State(state): State<AppState>,
     headers: HeaderMap,
+    ext: Extensions,
     Json(body): Json<RegisterBody>,
 ) -> ApiResult<impl IntoResponse> {
+    check_auth_limit(&state, &ext, &headers, None)?;
     let user = state
         .repos
         .auth
@@ -112,8 +147,10 @@ async fn register(
 async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
+    ext: Extensions,
     Json(body): Json<LoginBody>,
 ) -> ApiResult<impl IntoResponse> {
+    check_auth_limit(&state, &ext, &headers, Some(&body.email))?;
     let user = match state.repos.auth.authenticate(
         &body.email,
         &body.password,

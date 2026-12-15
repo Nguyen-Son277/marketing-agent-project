@@ -1,4 +1,3 @@
-import { en_workforce } from './en/workforce.ts'
 import { en_admin } from './en/admin.ts'
 import { en_clarify } from './en/clarify.ts'
 import { en_companies } from './en/companies.ts'
@@ -85,7 +84,6 @@ export const en = {
   'nav.dashboard': 'Dashboard',
   'nav.chat': 'Chat with the Leader',
   'nav.tasks': 'Tasks',
-  'nav.workforce': 'Employee assignments',
   'nav.label': 'Main navigation',
   'nav.collapse': 'Collapse navigation bar',
   'nav.expand': 'Expand navigation bar',
@@ -211,7 +209,10 @@ export const en = {
   'dashboard.systemNotReadyTitle': 'System is not ready:',
 
   /* ------------------------------------------- per-screen namespaces */
-  ...en_workforce,
+  'auth.changePassword': 'Change initial password',
+  'auth.passwordNote': 'Enter your initial password and choose a different new password. Old sessions will be revoked.',
+  'auth.currentPassword': 'Current password',
+  'auth.newPassword': 'New password (at least 10 characters)',
   ...en_admin,
   ...en_errors,
   ...en_companies,

@@ -182,7 +182,6 @@ describe('theme phải áp dụng ở mọi khung màn hình', () => {
     for (const file of [
       '../src/Shell.tsx',
       '../src/screens/AdminApprovalScreen.tsx',
-      '../src/screens/WorkforceScreen.tsx',
       '../src/screens/LoginScreen.tsx',
       '../src/screens/PendingApprovalScreen.tsx',
       '../src/screens/ChangePasswordScreen.tsx',

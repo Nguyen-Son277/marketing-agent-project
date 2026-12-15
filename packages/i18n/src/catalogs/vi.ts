@@ -1,4 +1,3 @@
-import { vi_workforce } from './vi/workforce.ts'
 import { vi_admin } from './vi/admin.ts'
 import { vi_clarify } from './vi/clarify.ts'
 import { vi_companies } from './vi/companies.ts'
@@ -86,7 +85,6 @@ export const vi = {
   'nav.dashboard': 'Bảng điều khiển',
   'nav.chat': 'Trao đổi với Leader',
   'nav.tasks': 'Công việc',
-  'nav.workforce': 'Giao việc nhân viên',
   'nav.label': 'Thanh điều hướng chính',
   'nav.collapse': 'Thu gọn thanh điều hướng',
   'nav.expand': 'Mở rộng thanh điều hướng',
@@ -213,7 +211,10 @@ export const vi = {
 
   /* ------------------------------------- chuỗi riêng từng màn hình */
   // Mỗi màn hình một file để nhiều người bổ sung song song mà không xung đột.
-  ...vi_workforce,
+  'auth.changePassword': 'Đổi mật khẩu lần đầu',
+  'auth.passwordNote': 'Nhập mật khẩu ban đầu và đặt mật khẩu mới khác mật khẩu đó. Các phiên đăng nhập cũ sẽ bị thu hồi.',
+  'auth.currentPassword': 'Mật khẩu hiện tại',
+  'auth.newPassword': 'Mật khẩu mới (ít nhất 10 ký tự)',
   ...vi_admin,
   ...vi_errors,
   ...vi_companies,

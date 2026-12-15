@@ -476,7 +476,7 @@ async fn download_original(
                 .original_name
                 .clone()
                 .unwrap_or_else(|| format!("{}.bin", doc.id));
-            let disp = if mime.starts_with("image/") {
+            let disp = if crate::http::middleware::is_safe_inline_image_mime(&mime) {
                 "inline".to_string()
             } else {
                 format!(
@@ -489,6 +489,10 @@ async fn download_original(
                 [
                     (header::CONTENT_TYPE, mime),
                     (header::CONTENT_DISPOSITION, disp),
+                    (
+                        header::CONTENT_SECURITY_POLICY,
+                        "default-src 'none'; sandbox".to_string(),
+                    ),
                     (header::CACHE_CONTROL, "no-store, private".to_string()),
                     (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
                 ],
@@ -500,7 +504,14 @@ async fn download_original(
     Ok((
         StatusCode::OK,
         [
-            (header::CONTENT_TYPE, "text/markdown; charset=utf-8".to_string()),
+            (
+                header::CONTENT_TYPE,
+                "text/markdown; charset=utf-8".to_string(),
+            ),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox".to_string(),
+            ),
             (
                 header::CONTENT_DISPOSITION,
                 format!(
@@ -678,7 +689,7 @@ async fn run_image_analysis(
         reasoning_effort: None,
         temperature: Some(0.2),
     };
-    let resp = complete_chat(&state.client, &provider, &key_rec.api_key, &req, None)
+    let resp = complete_chat(&state.llm_client, &provider, &key_rec.api_key, &req, None)
         .await
         .map_err(|e| ApiError::from_headers(e, &headers))?;
 

@@ -17,7 +17,6 @@ pub mod social_browser;
 pub mod tasks;
 pub mod team_tools;
 pub mod wordpress;
-pub mod workforce;
 
 use axum::Router;
 
@@ -29,7 +28,6 @@ pub fn build_api_routes() -> Router<AppState> {
         .merge(health_static::routes())
         .merge(auth::routes())
         .merge(admin::routes())
-        .merge(workforce::routes())
         .merge(office::routes())
         .merge(social_browser::routes())
         .merge(wordpress::routes())

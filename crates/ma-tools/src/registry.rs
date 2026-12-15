@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 
 use ma_core::{is_kb_category, truncate_str, AppError, AppResult, KB_CATEGORY_CODES};
 use ma_db::repos::knowledge::UpsertDocumentInput;
-use ma_db::repos::workforce::WorkforceTaskInput;
 use ma_db::{Repos, ResolvedAgent};
 use ma_kb::{chunk_markdown, embed_chunks, hybrid_retrieve, EmbeddingProvider};
 
@@ -176,8 +175,6 @@ impl ToolRegistry {
             "web_search" => self.tool_firecrawl_search(args, ctx).await,
             "web_scrape" | "competitor_watch" => self.tool_firecrawl_scrape(args, ctx).await,
             "email_send" => self.tool_email_send(args, ctx).await,
-            "employee_list" => self.tool_employee_list(ctx),
-            "employee_task_draft" => self.tool_employee_task_draft(args, ctx),
             "browser_channels" => self.tool_browser_channels(ctx),
             "browser_content" => self.tool_browser_content(args, ctx),
             "browser_job_create" => self.tool_browser_job_create(args, ctx),
@@ -467,6 +464,7 @@ impl ToolRegistry {
     async fn tool_firecrawl_search(&self, args: &Value, ctx: &ToolContext) -> AppResult<ToolOutput> {
         let query = str_arg(args, "query")?;
         let (base_url, api_key) = self.require_firecrawl(&ctx.company_id)?;
+        assert_public_url(&base_url, false).await?;
         let resp = self
             .client
             .post(format!("{base_url}/v1/search"))
@@ -488,6 +486,7 @@ impl ToolRegistry {
         let url_str = str_arg(args, "url")?;
         let _ = assert_public_url(&url_str, false).await?;
         let (base_url, api_key) = self.require_firecrawl(&ctx.company_id)?;
+        assert_public_url(&base_url, false).await?;
         let resp = self
             .client
             .post(format!("{base_url}/v1/scrape"))
@@ -538,8 +537,7 @@ impl ToolRegistry {
         let to = str_arg(args, "to")?;
         let subject = str_arg(args, "subject")?;
         let body = str_arg(args, "body")?;
-        let send_now = args.get("send").and_then(Value::as_bool).unwrap_or(false);
-        if ctx.agent.preset.require_approval && !send_now {
+        if ctx.agent.preset.require_approval {
             let art = self.repos.work.add_artifact(
                 &ctx.company_id,
                 ctx.task_id.as_deref(),
@@ -581,65 +579,6 @@ impl ToolRegistry {
             content: format!("Email sent to {to}."),
             is_error: false,
             data: None,
-        })
-    }
-
-    fn tool_employee_list(&self, ctx: &ToolContext) -> AppResult<ToolOutput> {
-        let actor = ctx
-            .actor_user_id
-            .as_deref()
-            .ok_or_else(|| AppError::forbidden("Missing actor user identity."))?;
-        let employees = self.repos.workforce.employees(actor)?;
-        let eligible: Vec<_> = employees
-            .into_iter()
-            .filter(|e| e.active && e.company_ids.iter().any(|c| c == &ctx.company_id))
-            .collect();
-        Ok(ToolOutput {
-            content: serde_json::to_string_pretty(&eligible).unwrap_or_default(),
-            is_error: false,
-            data: serde_json::to_value(&eligible).ok(),
-        })
-    }
-
-    fn tool_employee_task_draft(&self, args: &Value, ctx: &ToolContext) -> AppResult<ToolOutput> {
-        let actor = ctx
-            .actor_user_id
-            .as_deref()
-            .ok_or_else(|| AppError::forbidden("Missing actor user identity."))?;
-        let input = WorkforceTaskInput {
-            company_id: ctx.company_id.clone(),
-            assignee_user_id: str_arg(args, "assigneeUserId")?,
-            title: str_arg(args, "title")?,
-            brief: str_arg(args, "brief")?,
-            kind: args
-                .get("kind")
-                .and_then(Value::as_str)
-                .unwrap_or("image")
-                .to_string(),
-            priority: args.get("priority").and_then(Value::as_i64).unwrap_or(2),
-            planned_week: args
-                .get("plannedWeek")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| ma_core::workforce_week(&ma_core::vietnam_date())),
-            planned_date: args
-                .get("plannedDate")
-                .and_then(Value::as_str)
-                .map(str::to_string),
-            deadline: str_arg(args, "deadline")?,
-        };
-        let task = self.repos.workforce.create_task(
-            actor,
-            &input,
-            true,
-            "agent",
-            ctx.conversation_id.as_deref(),
-            args.get("idempotencyKey").and_then(Value::as_str),
-        )?;
-        Ok(ToolOutput {
-            content: format!("Created draft employee task '{}' (id: {}).", task.title, task.id),
-            is_error: false,
-            data: Some(json!({ "taskId": task.id })),
         })
     }
 
@@ -818,9 +757,7 @@ fn build_builtin_catalog() -> Vec<ToolCatalogItem> {
         ("linkedin_insights", "Read LinkedIn Page analytics.", false, 30_000, json!({"type":"object","properties":{}})),
         ("ads_meta", "Inspect or plan Meta Ads campaigns.", true, 30_000, json!({"type":"object","properties":{"action":{"type":"string"}},"required":["action"]})),
         ("ads_google", "Inspect or plan Google Ads campaigns.", true, 30_000, json!({"type":"object","properties":{"action":{"type":"string"}},"required":["action"]})),
-        ("email_send", "Create an email draft or send via configured SMTP.", true, 30_000, json!({"type":"object","properties":{"to":{"type":"string"},"subject":{"type":"string"},"body":{"type":"string"},"send":{"type":"boolean"}},"required":["to","subject","body"]})),
-        ("employee_list", "List active human employees assigned to this company.", false, 15_000, json!({"type":"object","properties":{}})),
-        ("employee_task_draft", "Create a draft task assignment for a human employee.", false, 15_000, json!({"type":"object","properties":{"assigneeUserId":{"type":"string"},"title":{"type":"string"},"brief":{"type":"string"},"deadline":{"type":"string"}},"required":["assigneeUserId","title","brief","deadline"]})),
+        ("email_send", "Create an email draft or send via configured SMTP.", true, 30_000, json!({"type":"object","properties":{"to":{"type":"string"},"subject":{"type":"string"},"body":{"type":"string"}},"required":["to","subject","body"]})),
         ("browser_channels", "List configured remote social browser channels.", false, 15_000, json!({"type":"object","properties":{}})),
         ("browser_content", "List or create social browser content drafts.", false, 15_000, json!({"type":"object","properties":{"title":{"type":"string"},"body":{"type":"string"}}})),
         ("browser_job_create", "Create an idempotent social browser job.", false, 15_000, json!({"type":"object","properties":{"channelId":{"type":"string"},"kind":{"type":"string"},"instructions":{"type":"string"},"idempotencyKey":{"type":"string"}},"required":["channelId","instructions","idempotencyKey"]})),

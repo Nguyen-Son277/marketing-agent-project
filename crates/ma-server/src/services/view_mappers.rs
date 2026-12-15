@@ -116,7 +116,12 @@ pub fn team_member_view(
     preset: &AgentPresetRecord,
 ) -> AppResult<Value> {
     let (model, provider_name) = resolve_preset_model_summary(repos, company_id, def, preset);
-    let fallbacks = repos.llm.list_agent_fallbacks(company_id, &def.id)?;
+    let fallbacks: Vec<_> = repos
+        .llm
+        .list_agent_fallbacks(company_id, &def.id)?
+        .into_iter()
+        .map(|fallback| fallback.model_fk)
+        .collect();
     let skill_names = repos.team.list_preset_skill_names(&preset.id)?;
     let all_skills: HashMap<String, ma_db::AgentSkillRecord> = repos
         .team
@@ -191,7 +196,7 @@ pub fn conversation_view(repos: &Repos, conv: &ConversationRecord) -> AppResult<
     }))
 }
 
-/// Builds a `MessageView` JSON object, exposing validated `clarify`, `attachments`, and `workforceDraftIds`.
+/// Builds a `MessageView` JSON object, exposing validated `clarify` and attachments.
 pub fn message_view(msg: &MessageRecord) -> Value {
     let meta: Value = msg
         .meta_json
@@ -209,9 +214,6 @@ pub fn message_view(msg: &MessageRecord) -> Value {
     }
     if let Some(clarify) = meta.get("clarify").filter(|v| v.is_object()) {
         obj.insert("clarify".into(), clarify.clone());
-    }
-    if let Some(drafts) = meta.get("workforceDraftIds").filter(|v| v.is_array()) {
-        obj.insert("workforceDraftIds".into(), drafts.clone());
     }
     obj.insert("meta".into(), meta);
     obj.insert("tokensIn".into(), json!(msg.tokens_in));

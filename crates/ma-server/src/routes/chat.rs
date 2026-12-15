@@ -299,6 +299,13 @@ async fn send_message(
         require_conversation_access(&state.repos, &conversation_id, &user, &headers)?;
     require_member(&role, &headers)?;
 
+    if body.mode.as_deref().is_some_and(|mode| mode != "campaign") {
+        return Err(ApiError::from_headers(
+            AppError::validation("Unsupported chat mode."),
+            &headers,
+        ));
+    }
+
     let turn = state
         .orchestrator
         .send_message(SendMessageInput {
@@ -307,7 +314,6 @@ async fn send_message(
             user_id: user.id,
             content: body.content,
             attachment_ids: body.attachment_ids,
-            mode: body.mode,
             answers: body.answers,
         })
         .await
@@ -422,7 +428,7 @@ async fn download_attachment(
         .ok_or_else(|| {
             ApiError::from_headers(AppError::not_found("Attachment not found."), &headers)
         })?;
-    let disp = if rec.mime_type.starts_with("image/") {
+    let disp = if crate::http::middleware::is_safe_inline_image_mime(&rec.mime_type) {
         "inline".to_string()
     } else {
         format!(
@@ -435,6 +441,10 @@ async fn download_attachment(
         [
             (header::CONTENT_TYPE, rec.mime_type),
             (header::CONTENT_DISPOSITION, disp),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; sandbox".to_string(),
+            ),
             (header::CACHE_CONTROL, "no-store, private".to_string()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
         ],

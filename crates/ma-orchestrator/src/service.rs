@@ -1,14 +1,14 @@
 //! Top-level [`ConversationOrchestrator`] coordinating BriefGate, planning, DAG execution,
-//! quality review, final reporting, workforce drafting, attachment analysis, and workflow snapshots.
+//! quality review, final reporting, attachment analysis, and workflow snapshots.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use base64::Engine as _;
 use parking_lot::Mutex;
-use reqwest::Client;
+use ma_llm::outbound::LlmClient as Client;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::json;
 
 use ma_core::{now_iso, truncate_str, AppError, AppErrorCode, AppResult, Locale, TASK_STATUSES};
 use ma_db::repos::chat_attachments::{CHAT_ATTACHMENT_MAX_FILES, CHAT_ATTACHMENT_TOTAL_BYTES};
@@ -42,7 +42,6 @@ pub struct SendMessageInput {
     pub user_id: String,
     pub content: String,
     pub attachment_ids: Vec<String>,
-    pub mode: Option<String>,
     pub answers: Vec<ClarificationAnswer>,
 }
 
@@ -195,7 +194,7 @@ impl ConversationOrchestrator {
             .collect())
     }
 
-    /// Processes a user message turn across attachment analysis, workforce mode, or campaign BriefGate.
+    /// Processes a user message turn across attachment analysis or campaign BriefGate.
     pub async fn send_message(&self, input: SendMessageInput) -> AppResult<LeaderTurnResult> {
         if !input.attachment_ids.is_empty() {
             {
@@ -211,9 +210,6 @@ impl ConversationOrchestrator {
             return res;
         }
 
-        if input.mode.as_deref() == Some("workforce") {
-            return self.send_workforce_message(&input).await;
-        }
 
         let conv = self.require_conversation(&input.company_id, &input.conversation_id)?;
         let limits = self.assert_budget(&input.company_id)?;
@@ -1057,155 +1053,6 @@ impl ConversationOrchestrator {
         }
     }
 
-    async fn send_workforce_message(
-        &self,
-        input: &SendMessageInput,
-    ) -> AppResult<LeaderTurnResult> {
-        let companies = self.repos.workforce.companies(&input.user_id)?;
-        if !companies.iter().any(|c| c.id == input.company_id) {
-            return Err(AppError::forbidden(
-                "You do not have manager access to assign workforce tasks in this company.",
-            ));
-        }
-        let conv = self.require_conversation(&input.company_id, &input.conversation_id)?;
-        let limits = self.assert_budget(&input.company_id)?;
-        let locale = Locale::from_code(&conv.language);
-
-        let user_msg = self.repos.work.add_message(AddMessageInput {
-            conversation_id: conv.id.clone(),
-            company_id: input.company_id.clone(),
-            role: "user".to_string(),
-            author_kind: "user".to_string(),
-            author_agent: None,
-            content_md: input.content.clone(),
-            meta: Some(json!({ "mode": "workforce" })),
-            tokens_in: 0,
-            tokens_out: 0,
-            cost_usd: 0.0,
-        })?;
-
-        let history: String = self
-            .repos
-            .work
-            .list_messages(&input.company_id, &conv.id)?
-            .into_iter()
-            .filter(|m| {
-                m.meta_json
-                    .as_deref()
-                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-                    .and_then(|v| v.get("mode").and_then(Value::as_str).map(|s| s == "workforce"))
-                    .unwrap_or(false)
-            })
-            .map(|m| format!("{}: {}", m.role, m.content_md))
-            .collect::<Vec<_>>()
-            .join("\n");
-
-        let employees: Vec<Value> = self
-            .repos
-            .workforce
-            .employees(&input.user_id)?
-            .into_iter()
-            .filter(|e| e.active && e.company_ids.iter().any(|c| c == &input.company_id))
-            .map(|e| json!({ "id": e.id, "name": e.name }))
-            .collect();
-
-        let mut leader = self
-            .repos
-            .team
-            .resolve_agent(&input.company_id, "marketing-leader")?;
-        leader.tool_names = vec![
-            "employee_list".to_string(),
-            "employee_task_draft".to_string(),
-        ];
-
-        let prompt = format!(
-            "MODE: designer employee assignment, NOT campaign planning. Company {} only. Employees {}. Vietnam timezone UTC+7, week Monday-Sunday. Current time {}.\n\
-             Ask only missing assignee, design brief/type, planned week/day and explicit deadline date/time. Do NOT ask KPI/budget/campaign scope. \
-             Do not invent IDs or deadlines, and call employee_task_draft only when all fields are supplied. Tool creates a draft requiring manager confirmation. \
-             Respond in {}.\nConversation:\n{}",
-            conv.company_id,
-            serde_json::to_string(&employees).unwrap_or_else(|_| "[]".to_string()),
-            now_iso(),
-            if locale == Locale::En { "English" } else { "Vietnamese" },
-            history
-        );
-
-        let observer = self.events.runtime_observer(
-            input.company_id.clone(),
-            Some(conv.id.clone()),
-            leader.agent_def.id.clone(),
-        );
-        let run = run_agent(
-            &self.repos,
-            &self.tools,
-            &self.client,
-            AgentRunInput {
-                company_id: input.company_id.clone(),
-                actor_user_id: Some(input.user_id.clone()),
-                conversation_id: Some(conv.id.clone()),
-                task_id: None,
-                agent: leader,
-                initial_messages: vec![LlmMessage::text("user", prompt)],
-                allow_tools: true,
-                max_steps: Some(4),
-                limits: Some(limits),
-            },
-            Some(observer),
-        )
-        .await?;
-
-        let draft_prefix = format!("{}:{}:", input.user_id, user_msg.id);
-        let drafts = self
-            .repos
-            .workforce
-            .list_draft_ids_by_prefix(&conv.id, &draft_prefix)?;
-
-        if run.output.trim().is_empty() && drafts.is_empty() {
-            return Err(AppError::conflict(
-                "The agent did not produce a response or a task draft. Please retry.",
-            ));
-        }
-
-        let reply = if !run.output.trim().is_empty() {
-            run.output.trim().to_string()
-        } else if locale == Locale::En {
-            "A draft needs manager confirmation; open Employee assignments.".to_string()
-        } else {
-            "Nháp cần quản lý xác nhận; mở Giao việc nhân viên để kiểm tra.".to_string()
-        };
-
-        self.repos.work.add_message(AddMessageInput {
-            conversation_id: conv.id.clone(),
-            company_id: input.company_id.clone(),
-            role: "assistant".to_string(),
-            author_kind: "leader".to_string(),
-            author_agent: Some("marketing-leader".to_string()),
-            content_md: reply.clone(),
-            meta: Some(json!({ "mode": "workforce", "workforceDraftIds": drafts })),
-            tokens_in: run.tokens_in,
-            tokens_out: run.tokens_out,
-            cost_usd: run.cost_usd,
-        })?;
-        self.maybe_update_title(
-            &input.company_id,
-            &conv.id,
-            &conv.title,
-            Some(&input.content),
-            None,
-            &[],
-        );
-
-        Ok(LeaderTurnResult {
-            reply,
-            phase: conv.phase,
-            brief_complete: false,
-            missing_fields: Vec::new(),
-            clarify: None,
-            run_id: Some(run.run_id),
-            cost_usd: run.cost_usd,
-        })
-    }
-
     async fn analyze_attachments(&self, input: &SendMessageInput) -> AppResult<LeaderTurnResult> {
         let conv = self.require_conversation(&input.company_id, &input.conversation_id)?;
         let limits = self.assert_budget(&input.company_id)?;
@@ -1365,7 +1212,7 @@ impl ConversationOrchestrator {
             author_agent: None,
             content_md: input.content.clone(),
             meta: Some(json!({
-                "mode": input.mode.as_deref().unwrap_or("campaign"),
+                "mode": "campaign",
                 "attachments": views,
             })),
             tokens_in: 0,
@@ -1386,7 +1233,7 @@ impl ConversationOrchestrator {
             author_agent: Some("marketing-leader".to_string()),
             content_md: reply.clone(),
             meta: Some(json!({
-                "mode": input.mode.as_deref().unwrap_or("campaign"),
+                "mode": "campaign",
                 "attachmentAnalysis": true,
             })),
             tokens_in: run.tokens_in,

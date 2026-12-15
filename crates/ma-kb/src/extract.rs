@@ -132,14 +132,20 @@ pub fn extract_docx_text(bytes: &[u8]) -> AppResult<String> {
 
     let mut doc_xml = String::new();
     {
-        let mut doc_file = archive
+        let doc_file = archive
             .by_name("word/document.xml")
             .map_err(|_| AppError::validation("DOCX missing word/document.xml."))?;
         doc_file
+            .take(MAX_DOCX_EXPANDED_BYTES + 1)
             .read_to_string(&mut doc_xml)
             .map_err(|e| AppError::validation(format!("Failed reading DOCX XML: {e}")))?;
     }
 
+    if doc_xml.len() as u64 > MAX_DOCX_EXPANDED_BYTES {
+        return Err(AppError::validation(
+            "DOCX archive exceeds 32 MiB expanded safety limit.",
+        ));
+    }
     let mut reader = Reader::from_str(&doc_xml);
     let mut out = String::new();
     let mut in_text = false;

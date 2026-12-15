@@ -67,7 +67,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             &format!("{base}/contents/{{content_id}}/assets"),
-            post(upload_asset).layer(DefaultBodyLimit::max(MAX_BROWSER_ASSET_BYTES)),
+            post(upload_asset).layer(DefaultBodyLimit::max(MAX_BROWSER_ASSET_BYTES + 64 * 1024)),
         )
         .route(
             &format!("{base}/assets/{{asset_id}}"),
@@ -440,7 +440,7 @@ async fn upload_asset(
     require_manage(&role, &headers)?;
     assert_same_origin(&headers)?;
 
-    while let Some(field) = multipart
+    while let Some(mut field) = multipart
         .next_field()
         .await
         .map_err(|e| ApiError::from_headers(AppError::validation(e.to_string()), &headers))?
@@ -453,10 +453,6 @@ async fn upload_asset(
             .content_type()
             .unwrap_or("application/octet-stream")
             .to_string();
-        let bytes = field
-            .bytes()
-            .await
-            .map_err(|e| ApiError::from_headers(AppError::validation(e.to_string()), &headers))?;
         let asset_id = new_id();
         let path = browser_asset_path(&state.config.companies_root, &company_id, &asset_id);
         if let Some(parent) = path.parent() {
@@ -464,9 +460,38 @@ async fn upload_asset(
                 .await
                 .map_err(|e| ApiError::from_headers(AppError::internal(e.to_string()), &headers))?;
         }
-        tokio::fs::write(&path, &bytes)
+
+        // The random path is unpublished until add_asset succeeds. Clean up on cancellation too.
+        struct PendingFile(Option<std::path::PathBuf>);
+        impl Drop for PendingFile {
+            fn drop(&mut self) {
+                if let Some(path) = self.0.take() {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+        }
+        use tokio::io::AsyncWriteExt;
+        let io_error =
+            |e: std::io::Error| ApiError::from_headers(AppError::internal(e.to_string()), &headers);
+        let mut file = tokio::fs::File::create_new(&path).await.map_err(io_error)?;
+        let mut pending = PendingFile(Some(path));
+        let mut size = 0usize;
+        while let Some(chunk) = field
+            .chunk()
             .await
-            .map_err(|e| ApiError::from_headers(AppError::internal(e.to_string()), &headers))?;
+            .map_err(|e| ApiError::from_headers(AppError::validation(e.to_string()), &headers))?
+        {
+            size = size.saturating_add(chunk.len());
+            if size > MAX_BROWSER_ASSET_BYTES {
+                return Err(ApiError::from_headers(
+                    AppError::validation("Asset exceeds 256 MiB."),
+                    &headers,
+                ));
+            }
+            file.write_all(&chunk).await.map_err(io_error)?;
+        }
+        file.flush().await.map_err(io_error)?;
+        drop(file);
         let asset = state
             .repos
             .social_browser
@@ -476,9 +501,10 @@ async fn upload_asset(
                 &asset_id,
                 &filename,
                 &mime_type,
-                bytes.len() as i64,
+                size as i64,
             )
             .map_err(|e| ApiError::from_headers(e, &headers))?;
+        pending.0 = None;
         return Ok((StatusCode::CREATED, Json(json!({ "asset": asset }))));
     }
 

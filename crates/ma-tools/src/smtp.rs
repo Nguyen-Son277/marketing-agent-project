@@ -57,8 +57,8 @@ fn build_tls_connector() -> TlsConnector {
 }
 
 async fn smtp_session(cfg: &SmtpConfig, mail: Option<&EmailPayload>) -> AppResult<()> {
-    let addr = format!("{}:{}", cfg.host, cfg.port);
-    let tcp = TcpStream::connect(&addr)
+    let addr = crate::ssrf::resolve_public_addrs(&cfg.host, cfg.port).await?[0];
+    let tcp = TcpStream::connect(addr)
         .await
         .map_err(|e| AppError::tool_error(format!("SMTP connect to {addr} failed: {e}")))?;
 
@@ -90,6 +90,11 @@ async fn smtp_session(cfg: &SmtpConfig, mail: Option<&EmailPayload>) -> AppResul
                 .map_err(|e| AppError::tool_error(format!("SMTP STARTTLS failed: {e}")))?;
             run_smtp_commands(tls, cfg, mail, true).await
         } else {
+            if !cfg.username.is_empty() {
+                return Err(AppError::forbidden(
+                    "Refusing SMTP authentication over unencrypted connection.",
+                ));
+            }
             run_post_ehlo(reader, cfg, mail).await
         }
     }
@@ -131,8 +136,8 @@ where
     }
 
     if let Some(payload) = mail {
-        let from_addr = extract_email_addr(&cfg.from);
-        let to_addr = extract_email_addr(&payload.to);
+        let from_addr = validate_email_addr(&cfg.from)?;
+        let to_addr = validate_email_addr(&payload.to)?;
         send_cmd(&mut reader, &format!("MAIL FROM:<{from_addr}>")).await?;
         expect_code(&mut reader, 250).await?;
         send_cmd(&mut reader, &format!("RCPT TO:<{to_addr}>")).await?;
@@ -215,11 +220,33 @@ fn sanitize_header(s: &str) -> String {
     s.replace(['\r', '\n'], " ")
 }
 
-fn extract_email_addr(raw: &str) -> String {
-    if let (Some(start), Some(end)) = (raw.find('<'), raw.find('>')) {
-        if end > start + 1 {
-            return raw[start + 1..end].trim().to_string();
-        }
+fn validate_email_addr(raw: &str) -> AppResult<String> {
+    let invalid = || AppError::validation("Invalid SMTP address.");
+    if raw.chars().any(char::is_control) {
+        return Err(invalid());
     }
-    raw.trim().to_string()
+    let addr = match raw.split_once('<') {
+        Some((name, rest)) if !name.contains('>') => rest.strip_suffix('>').ok_or_else(invalid)?,
+        _ => raw,
+    };
+    let (local, domain) = addr.split_once('@').ok_or_else(invalid)?;
+    if local.is_empty()
+        || domain.is_empty()
+        || domain.contains('@')
+        || addr.contains(['<', '>', ',', ';'])
+        || addr.chars().any(char::is_whitespace)
+    {
+        return Err(invalid());
+    }
+    Ok(addr.to_string())
+}
+#[test]
+fn validates_smtp_mailboxes() {
+    assert_eq!(
+        validate_email_addr("Team <team@example.org>").unwrap(),
+        "team@example.org"
+    );
+    for addr in ["a@b\r\n", "a@b\0", "a b@c", "a@b@c", "<a@b> extra"] {
+        assert!(validate_email_addr(addr).is_err());
+    }
 }

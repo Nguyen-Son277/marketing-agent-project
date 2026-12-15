@@ -209,7 +209,7 @@ struct UpdateLimitsBody {
     max_parallel_tasks: Option<usize>,
 }
 
-fn ensure_provider_accessible(
+fn ensure_provider_readable(
     state: &AppState,
     company_id: &str,
     provider_id: &str,
@@ -234,6 +234,42 @@ fn ensure_provider_accessible(
     Ok(p)
 }
 
+fn ensure_provider_writable(
+    state: &AppState,
+    company_id: &str,
+    provider_id: &str,
+    headers: &HeaderMap,
+) -> ApiResult<ma_db::LlmProviderRecord> {
+    let p = ensure_provider_readable(state, company_id, provider_id, headers)?;
+    if p.company_id.as_deref() != Some(company_id) {
+        return Err(ApiError::from_headers(
+            AppError::not_found("Provider not found."),
+            headers,
+        ));
+    }
+    Ok(p)
+}
+fn ensure_key(
+    state: &AppState,
+    provider_id: &str,
+    key_id: &str,
+    headers: &HeaderMap,
+) -> ApiResult<()> {
+    if !state
+        .repos
+        .llm
+        .list_provider_keys(provider_id, true)
+        .map_err(|e| ApiError::from_headers(e, headers))?
+        .iter()
+        .any(|k| k.id == key_id)
+    {
+        return Err(ApiError::from_headers(
+            AppError::not_found("Provider key not found."),
+            headers,
+        ));
+    }
+    Ok(())
+}
 async fn list_providers(
     State(state): State<AppState>,
     Path(company_id): Path<String>,
@@ -264,6 +300,9 @@ async fn create_provider(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
+    let url = &body.base_url;
+    ma_tools::ssrf::assert_url_syntax_safe(url, false, &state.config.llm_allowed_private_origins)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
     let provider = state
         .repos
         .llm
@@ -313,7 +352,15 @@ async fn update_provider(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let _ = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    if let Some(url) = &body.base_url {
+        ma_tools::ssrf::assert_url_syntax_safe(
+            url,
+            false,
+            &state.config.llm_allowed_private_origins,
+        )
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    }
+    let _ = ensure_provider_writable(&state, &company_id, &provider_id, &headers)?;
     let updated = state
         .repos
         .llm
@@ -343,7 +390,7 @@ async fn delete_provider(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let _ = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    let _ = ensure_provider_writable(&state, &company_id, &provider_id, &headers)?;
     state
         .repos
         .llm
@@ -362,8 +409,11 @@ async fn test_provider(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let provider = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    let provider = ensure_provider_readable(&state, &company_id, &provider_id, &headers)?;
     let key_id = body.and_then(|b| b.0.key_id);
+    if let Some(id) = &key_id {
+        ensure_key(&state, &provider_id, id, &headers)?;
+    }
     Ok(Json(
         run_provider_probe(&state, &provider, key_id.as_deref()).await,
     ))
@@ -377,7 +427,7 @@ async fn list_provider_keys(
 ) -> ApiResult<impl IntoResponse> {
     let user = require_auth_user(&ext, &headers)?;
     let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
-    let _ = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    let _ = ensure_provider_readable(&state, &company_id, &provider_id, &headers)?;
     let keys: Vec<Value> = state
         .repos
         .llm
@@ -407,7 +457,7 @@ async fn create_provider_key(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let _ = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    let _ = ensure_provider_writable(&state, &company_id, &provider_id, &headers)?;
     let key = state
         .repos
         .llm
@@ -443,7 +493,8 @@ async fn update_provider_key(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let _ = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    ensure_key(&state, &provider_id, &key_id, &headers)?;
+    let _ = ensure_provider_writable(&state, &company_id, &provider_id, &headers)?;
     let key = state
         .repos
         .llm
@@ -475,7 +526,8 @@ async fn delete_provider_key(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let _ = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    ensure_key(&state, &provider_id, &key_id, &headers)?;
+    let _ = ensure_provider_writable(&state, &company_id, &provider_id, &headers)?;
     state
         .repos
         .llm
@@ -493,7 +545,8 @@ async fn test_provider_key(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let provider = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    ensure_key(&state, &provider_id, &key_id, &headers)?;
+    let provider = ensure_provider_readable(&state, &company_id, &provider_id, &headers)?;
     Ok(Json(run_provider_probe(&state, &provider, Some(&key_id)).await))
 }
 
@@ -526,7 +579,7 @@ async fn run_provider_probe(
             }
         },
     };
-    match probe_provider_models(&state.client, provider, &api_key).await {
+    match probe_provider_models(&state.llm_client, provider, &api_key).await {
         Ok((models, latency_ms)) => json!({
             "ok": true,
             "message": format!("Connected successfully ({} models discovered).", models.len()),
@@ -551,10 +604,14 @@ async fn fetch_models(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let provider = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    let provider = ensure_provider_readable(&state, &company_id, &provider_id, &headers)?;
 
     let start = Instant::now();
-    let api_key = match body.and_then(|b| b.0.key_id) {
+    let key_id = body.and_then(|b| b.0.key_id);
+    if let Some(id) = &key_id {
+        ensure_key(&state, &provider_id, id, &headers)?;
+    }
+    let api_key = match key_id {
         Some(kid) => state
             .repos
             .llm
@@ -578,7 +635,7 @@ async fn fetch_models(
         .map(|m| m.model_id)
         .collect();
 
-    match probe_provider_models(&state.client, &provider, &api_key).await {
+    match probe_provider_models(&state.llm_client, &provider, &api_key).await {
         Ok((remote, latency_ms)) => {
             let models: Vec<Value> = remote
                 .into_iter()
@@ -616,7 +673,7 @@ async fn import_models(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let provider = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    let provider = ensure_provider_writable(&state, &company_id, &provider_id, &headers)?;
 
     let existing: HashSet<String> = state
         .repos
@@ -669,7 +726,7 @@ async fn purge_models(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let _ = ensure_provider_accessible(&state, &company_id, &provider_id, &headers)?;
+    let _ = ensure_provider_writable(&state, &company_id, &provider_id, &headers)?;
     let deleted = state
         .repos
         .llm
@@ -688,7 +745,7 @@ async fn create_model(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    let provider = ensure_provider_accessible(&state, &company_id, &body.provider_id, &headers)?;
+    let provider = ensure_provider_writable(&state, &company_id, &body.provider_id, &headers)?;
     let model = state
         .repos
         .llm
@@ -726,7 +783,7 @@ async fn update_model(
         .find_model(&model_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
         .ok_or_else(|| ApiError::from_headers(AppError::not_found("Model not found."), &headers))?;
-    let provider = ensure_provider_accessible(&state, &company_id, &existing.provider_id, &headers)?;
+    let provider = ensure_provider_writable(&state, &company_id, &existing.provider_id, &headers)?;
     let updated = state
         .repos
         .llm
@@ -764,7 +821,7 @@ async fn delete_model(
         .find_model(&model_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
         .ok_or_else(|| ApiError::from_headers(AppError::not_found("Model not found."), &headers))?;
-    let _ = ensure_provider_accessible(&state, &company_id, &existing.provider_id, &headers)?;
+    let _ = ensure_provider_writable(&state, &company_id, &existing.provider_id, &headers)?;
     state
         .repos
         .llm

@@ -146,6 +146,12 @@ describe('getChangedAgentRoles and buildQuickModelUpdates', () => {
     expect(getChangedAgentRoles([member('a', { fallbackModelFks: ['1', '2'] })], reordered)).toEqual(['a'])
   })
 
+  it('preserves the primary override when editing only fallbacks', () => {
+    const original = [member('a', { modelFk: 'main', fallbackModelFks: ['backup'] })]
+    const drafts = { a: { modelFk: 'main', fallbackModelFks: [] } }
+    expect(buildQuickModelUpdates(original, drafts)).toEqual([{ role: 'a', fallbackModelFks: [] }])
+  })
+
   it('sends null when clearing primary model and includes fallbacks only when changed', () => {
     const original = [member('a', { modelFk: 'm-old' })]
     const onlyModelChanged = { ...createQuickModelDrafts(original), a: { modelFk: '', fallbackModelFks: [] } }

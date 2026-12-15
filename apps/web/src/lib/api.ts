@@ -296,6 +296,14 @@ export const api = {
     await request<unknown>("/api/auth/logout", { method: "POST" });
   },
 
+  /** Rotate the password and refresh the current session. */
+  async changePassword(currentPassword: string, newPassword: string): Promise<MeResponse> {
+    return request<MeResponse>('/api/auth/change-password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    })
+  },
+
   async me(): Promise<MeResponse> {
     return request<MeResponse>("/api/auth/me", { allowUnauthorized: true });
   },
@@ -728,7 +736,6 @@ export const api = {
     conversationId: string,
     input: {
       content: string;
-      mode?: "campaign" | "workforce";
       autoPlan?: boolean;
       answers?: ClarificationAnswer[];
       attachmentIds?: string[];
