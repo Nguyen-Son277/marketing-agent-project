@@ -1,4 +1,4 @@
-/** Điểm khởi động giao diện. */
+/** Web application entry point. */
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { SessionProvider } from './lib/session.tsx'
@@ -8,10 +8,9 @@ import { App } from './App.tsx'
 import './styles.css'
 
 const container = document.getElementById('root')
-if (!container) throw new Error('Không tìm thấy phần tử #root trong index.html')
+if (!container) throw new Error('Could not find #root element in index.html')
 
-// Ngôn ngữ được khởi tạo TRƯỚC khi vẽ giao diện, và `lang` của thẻ `<html>` được đặt
-// ngay: nếu để sau, lần vẽ đầu tiên sẽ hiện tiếng Việt rồi mới nhảy sang tiếng Anh.
+// Initialize i18n and set `<html lang>` before first render so initial paint matches the user's locale.
 const i18n = createWebI18n()
 applyDocumentLang(i18n.language === 'en' ? 'en' : 'vi')
 

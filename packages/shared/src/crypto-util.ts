@@ -1,23 +1,23 @@
 /**
- * Tiện ích cần `node:crypto`.
+ * Utilities that depend on `node:crypto`.
  *
- * Vì sao tách khỏi `util.ts`: `util.ts` được giao diện web dùng (ước lượng token,
- * cắt chuỗi), nhưng `node:crypto` không tồn tại trong trình duyệt. Bundle giao diện
- * sẽ hỏng nếu hai nhóm này nằm chung một module. Mọi thứ ở đây chỉ dùng phía server.
+ * Kept separate from `util.ts` because `util.ts` is imported by the web client
+ * (token estimates, string truncation), while `node:crypto` is unavailable in
+ * browsers. Everything here is server-only.
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
-/** Id ngẫu nhiên kiểu UUID v4. */
+/** Generate a random UUID v4 identifier. */
 export const newId = (): string => randomUUID()
 
-/** Id có tiền tố đọc được, ví dụ `task_1f2c…` — giúp đọc log dễ hơn. */
+/** Generate a human-readable prefixed ID (e.g. `task_1f2c…`) to make logs easier to scan. */
 export function prefixedId(prefix: string): string {
   return `${prefix}_${randomUUID().replaceAll('-', '').slice(0, 24)}`
 }
 
-/** Checksum nội dung, dùng để phát hiện tài liệu không đổi trong chỉ mục kiến thức. */
+/** Content checksum used to detect unchanged documents in the knowledge index. */
 export const sha256 = (input: string | Buffer): string =>
   createHash('sha256').update(input).digest('hex')
 
-/** Token ngẫu nhiên an toàn, dùng cho token phiên. */
+/** Cryptographically secure random token for session authentication. */
 export const randomToken = (bytes = 32): string => randomBytes(bytes).toString('base64url')

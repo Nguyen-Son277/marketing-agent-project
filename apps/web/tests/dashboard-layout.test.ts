@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 
 const read = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 const css = read('../src/styles.css').replace(/\/\*[\s\S]*?\*\//g, '')
-const dashboard = read('../src/screens/BangDieuKhien.tsx')
+const dashboard = read('../src/screens/DashboardScreen.tsx')
 const shell = read('../src/Shell.tsx')
 const vi = read('../../../packages/i18n/src/catalogs/vi.ts')
 const en = read('../../../packages/i18n/src/catalogs/en.ts')
@@ -61,7 +61,7 @@ describe('main co đúng theo cửa sổ', () => {
     expect(shell).toContain("aria-label={t('nav.signOut')}")
     expect(shell).toContain('onClick={() => void signOut()}')
     expect(rule('.app__sidebar-signout')).toContain('cursor: pointer')
-    expect(shell).not.toContain("<Nut bien=\"phu\" nho onClick={() => void signOut()}>")
+    expect(shell).not.toContain('<Button variant="secondary" small onClick={() => void signOut()}>')
   })
 
   it('mobile có ba hàng rõ ràng và menu chỉ chiếm một hàng ngang', () => {
@@ -98,8 +98,8 @@ describe('main co đúng theo cửa sổ', () => {
     expect(shell).toContain('window.localStorage.setItem(NAV_COLLAPSED_KEY, String(value))')
     expect(shell).toContain('aria-expanded={!navCollapsed}')
     expect(shell).toContain('aria-controls="main-navigation"')
-    expect(shell).toContain('aria-label={t(item.nhan)}')
-    expect(shell).toContain('title={navCollapsed ? t(item.nhan) : undefined}')
+    expect(shell).toContain('aria-label={t(item.label)}')
+    expect(shell).toContain('title={navCollapsed ? t(item.label) : undefined}')
     expect(shell).toContain('className="app__nav-icon"')
     expect(css).toContain('.app--nav-thu-gon .app__nav-label')
   })
@@ -154,43 +154,43 @@ describe('main co đúng theo cửa sổ', () => {
   })
 })
 
-describe('dashboard responsive và đủ nội dung', () => {
-  it('dùng toàn chiều rộng kể cả khi đang tải hoặc lỗi', () => {
-    expect(dashboard).not.toContain('<Trang>')
-    expect(dashboard).toContain('<Trang rong>')
+describe('dashboard responsive layout and content', () => {
+  it('uses full width even while loading or displaying an error', () => {
+    expect(dashboard).not.toContain('<PageContainer>')
+    expect(dashboard).toContain('<PageContainer wide>')
     expect(dashboard).toContain('className="dashboard"')
   })
 
-  it('giữ đủ năm chỉ số và các khối thông tin đang có', () => {
+  it('keeps all five metrics and information cards', () => {
     for (const key of ['openTasks', 'doneTasks', 'conversations', 'documents', 'agentsEnabled', 'costToday', 'tasksByStatus', 'recentActivity', 'quickActions']) {
-      expect(dashboard, `thiếu ${key}`).toContain(`dashboard.${key}`)
+      expect(dashboard, `missing ${key}`).toContain(`dashboard.${key}`)
     }
     expect(dashboard).toContain('TASK_STATUSES.map')
-    expect(dashboard).toContain('duLieu.recentActivity.map')
+    expect(dashboard).toContain('data.recentActivity.map')
   })
 
-  it('card trong grid không nhận margin của danh sách card dọc', () => {
+  it('removes stacked card margins inside dashboard grids', () => {
     expect(css).toContain('.dashboard__stats > .card,')
     expect(css).toContain('.dashboard__overview > .card,')
     expect(rule('.dashboard__bottom > .card')).toContain('margin: 0')
     expect(rule('.dashboard__stats')).toContain('align-items: stretch')
   })
 
-  it('panel co về một cột và hoạt động dài được xuống dòng', () => {
+  it('collapses panels to a single column and wraps long activity summaries', () => {
     expect(css).toContain('@media (max-width: 1000px)')
     expect(css).toContain('.dashboard__bottom { grid-template-columns: minmax(0, 1fr); }')
     expect(rule('.dashboard__activity-summary')).toContain('overflow-wrap: anywhere')
     expect(dashboard).not.toContain('minWidth: 200')
   })
 
-  it('không hiện bản chụp của công ty trước sau khi đổi công ty', () => {
-    expect(dashboard).toContain('banChup?.company.id === companyId ? banChup : null')
-    expect(dashboard).toContain('if (!cancelled) setDuLieu(ketQua)')
-    expect(dashboard).toContain('{loi ? <LoiManHinh loi={loi} /> : null}')
+  it('never displays the previous company snapshot after switching companies', () => {
+    expect(dashboard).toContain('snapshot?.company.id === companyId ? snapshot : null')
+    expect(dashboard).toContain('if (!cancelled) setSnapshot(result)')
+    expect(dashboard).toContain('{error ? <ScreenErrorAlert error={error} /> : null}')
   })
 
-  it('thanh tiến độ có tên truy cập và hành động giữ điều hướng', () => {
-    expect(dashboard).toContain('aria-label={nhan}')
+  it('gives the progress bar an accessible label and preserves navigation actions', () => {
+    expect(dashboard).toContain('aria-label={label}')
     expect(dashboard).toContain("onNavigate('trao-doi')")
     expect(dashboard).toContain("onNavigate('cong-viec')")
     expect(css).toContain('.btn:focus-visible')

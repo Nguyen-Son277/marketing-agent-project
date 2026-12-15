@@ -1,11 +1,13 @@
 /**
- * Hook quản lý kết nối thời gian thực SSE (Server-Sent Events) cho phân hệ Văn phòng AI 3D.
- * Tự động đồng bộ trạng thái khi có sự kiện và dự phòng bằng polling nếu kết nối rớt.
+ * Real-time SSE (Server-Sent Events) connection hook for the 3D AI Office.
+ * Automatically synchronizes office state on incoming events and falls back to
+ * periodic polling with exponential backoff reconnect when the stream drops.
  */
 import { useEffect, useRef, useState, useCallback } from 'react'
 import type { OfficeInteraction } from '@marketing-agent/shared'
 import { parseOfficeInteractionEvent } from './office-events.ts'
 
+/** Configuration options for {@link useOfficeRealtime}. */
 export interface UseOfficeRealtimeOptions {
   readonly companyId: string | null
   readonly onRefresh: () => void
@@ -13,8 +15,10 @@ export interface UseOfficeRealtimeOptions {
   readonly pollIntervalMs?: number
 }
 
+/** Live transport status for the AI Office event stream. */
 export type ConnectionStatus = 'connected' | 'connecting' | 'reconnecting' | 'polling'
 
+/** Subscribe to company office SSE updates with automatic polling fallback. */
 export function useOfficeRealtime({
   companyId,
   onRefresh,
@@ -86,13 +90,13 @@ export function useOfficeRealtime({
             if (data?.companyId && data.companyId !== companyId) return
             const interaction = parseOfficeInteractionEvent(event.data, companyId)
             if (interaction) interactionRef.current?.(interaction)
-            // Bỏ qua heartbeat ping
+            // Ignore initial heartbeat connection event
             if (data?.type === 'office.connected') {
               setConnectionStatus('connected')
               return
             }
           } catch {
-            // plain text ping
+            // Plain text heartbeat ping
           }
           refreshRef.current()
         }
@@ -103,7 +107,7 @@ export function useOfficeRealtime({
           source = null
           startPolling()
 
-          // Thử kết nối lại với backoff
+          // Schedule reconnect with exponential backoff
           reconnectAttempts++
           const delay = Math.min(3000 * Math.pow(1.5, reconnectAttempts), 20000)
           reconnectTimer = setTimeout(() => {

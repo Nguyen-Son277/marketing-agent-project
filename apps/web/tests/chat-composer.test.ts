@@ -2,19 +2,35 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { acquireChatSend, shouldSendChatKey } from '../src/lib/chat-composer.ts'
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
-const screen = read('../src/screens/TraoDoi.tsx')
+const screen = read('../src/screens/ChatScreen.tsx')
 const composer = read('../src/components/ChatComposer.tsx')
 const css = read('../src/styles.css')
 const key = { key: 'Enter', shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, repeat: false, isComposing: false, keyCode: 13 }
 // Execute the actual screen's async send function with isolated state/API collaborators.
 function sender() {
-  const body = screen.slice(screen.indexOf('  async function guiNoiDung'), screen.indexOf('\n  async function gui()')).replace('async function guiNoiDung(content: string, answers?: ClarificationAnswer[], attachmentIds: string[] = []): Promise<boolean>', 'async function guiNoiDung(content, answers, attachmentIds = [])')
+  const body = screen
+    .slice(screen.indexOf('  async function sendChatTurn'), screen.indexOf('\n  async function handleSend()'))
+    .replace(
+      'async function sendChatTurn(content: string, answers?: ClarificationAnswer[], attachmentIds: string[] = []): Promise<boolean>',
+      'async function sendChatTurn(content, answers, attachmentIds = [])',
+    )
   const api = { sendMessage: vi.fn(async () => ({ briefComplete: true })) }
   const reload = vi.fn(async () => {})
   const scope = { current: { companyId: 'c', conversationId: 'chat' } }
   const lock = { current: false }
   const focus = vi.fn(), error = vi.fn()
-  const create = new Function('api', 'taiChiTiet', 'chatScope', 'sendLock', 'acquireChatSend', 'composerRef', 'requestAnimationFrame', 'setLoi', 'ApiError', `const dangChon='chat',cheDoGiaoViec='campaign';const setBaoKetQua=()=>{},setDangGui=()=>{},t=(key)=>key;${body};return guiNoiDung`)
+  const create = new Function(
+    'api',
+    'loadConversationDetail',
+    'chatScope',
+    'sendLock',
+    'acquireChatSend',
+    'composerRef',
+    'requestAnimationFrame',
+    'setError',
+    'ApiError',
+    `const selectedConversationId='chat',chatMode='campaign';const setStatusNotice=()=>{},setSending=()=>{},t=(key)=>key;${body};return sendChatTurn`,
+  )
   const send = create(api, reload, scope, lock, acquireChatSend, { current: { focus } }, (fn: () => void) => fn(), error, Error) as (content: string, answers?: unknown, attachmentIds?: string[]) => Promise<boolean>
   return { send, api, reload, scope, lock, focus, error }
 }
@@ -78,15 +94,15 @@ describe('shared screen send lock and recovery', () => {
     expect(focus).not.toHaveBeenCalled()
   })
   it('preserves original draft and guards before clearing in composer and skip paths', () => {
-    const send = screen.slice(screen.indexOf('  async function gui()'), screen.indexOf('  async function guiCauTraLoi'))
-    expect(send).toContain('const original = noiDung')
-    expect(send.indexOf('sendLock.current')).toBeLessThan(send.indexOf("setNoiDung('')"))
-    expect(send).toContain('setNoiDung(original)')
-    const skip = screen.slice(screen.indexOf('  async function boQuaThe'), screen.indexOf('  async function chayBuoc'))
-    expect(skip.indexOf('sendLock.current')).toBeLessThan(skip.indexOf("setNoiDung('')"))
-    expect(skip).toContain('setNoiDung(original)')
-    const load = screen.slice(screen.indexOf('const taiChiTiet'), screen.indexOf('\n  useEffect', screen.indexOf('const taiChiTiet')))
-    expect(load.indexOf('chatScope.current.conversationId !== conversationId')).toBeLessThan(load.indexOf('setChiTiet(ketQua)'))
+    const send = screen.slice(screen.indexOf('  async function handleSend()'), screen.indexOf('  async function submitClarificationAnswers'))
+    expect(send).toContain('const original = draft')
+    expect(send.indexOf('sendLock.current')).toBeLessThan(send.indexOf("setDraft('')"))
+    expect(send).toContain('setDraft(original)')
+    const skip = screen.slice(screen.indexOf('  async function skipClarificationCard'), screen.indexOf('  async function runWorkflowStep'))
+    expect(skip.indexOf('sendLock.current')).toBeLessThan(skip.indexOf("setDraft('')"))
+    expect(skip).toContain('setDraft(original)')
+    const load = screen.slice(screen.indexOf('const loadConversationDetail'), screen.indexOf('\n  useEffect', screen.indexOf('const loadConversationDetail')))
+    expect(load.indexOf('chatScope.current.conversationId !== conversationId')).toBeLessThan(load.indexOf('setDetail(result)'))
   })
 })
 describe('composer layout and localization', () => {

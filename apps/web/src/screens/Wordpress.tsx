@@ -1,3 +1,7 @@
+/**
+ * WordPress operations workspace — create and monitor WordPress content, SEO,
+ * Lighthouse audit, media optimization, and site admin jobs.
+ */
 import { useEffect, useState, useRef, type ReactNode } from 'react'
 import type {
   WordpressSiteView,
@@ -8,18 +12,19 @@ import { api, request } from '../lib/api.ts'
 import { useSession } from '../lib/session.tsx'
 import { useI18n } from '../lib/i18n.tsx'
 import {
+  Alert,
+  Badge,
+  Button,
   Card,
-  Trang,
-  TieuDeTrang,
-  Nut,
-  ThongBao,
-  Nhan,
-  OChon,
-  ONhap,
-  OVanBan,
-  Truong,
-  Trong,
-  DangTai,
+  EmptyState,
+  FormField,
+  LoadingSpinner,
+  PageContainer,
+  PageHeader,
+  SelectInput,
+  TextAreaInput,
+  TextInput,
+  type BadgeTone,
 } from '../components/ui.tsx'
 
 export function Wordpress({ companyId }: { companyId: string }): ReactNode {
@@ -192,19 +197,19 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
   const adminOptions = adminOperations.map((op) => ({ value: op, label: op }))
 
   return (
-    <Trang rong>
-      <TieuDeTrang moTa="Thực thi tác vụ nội dung, tối ưu SEO và quản trị website WordPress">
+    <PageContainer wide>
+      <PageHeader description="Thực thi tác vụ nội dung, tối ưu SEO và quản trị website WordPress">
         WordPress
-      </TieuDeTrang>
+      </PageHeader>
 
-      {error && <ThongBao loai="loi">{error}</ThongBao>}
-      {message && <ThongBao loai="thong-tin">{message}</ThongBao>}
+      {error && <Alert tone="error">{error}</Alert>}
+      {message && <Alert tone="info">{message}</Alert>}
 
       {sites === null ? (
-        <DangTai nhan={t('common.loading')} />
+        <LoadingSpinner label={t('common.loading')} />
       ) : sites.length === 0 ? (
         <Card>
-          <Trong>
+          <EmptyState>
             <div style={{ textAlign: 'center', padding: '16px 0' }}>
               <p style={{ fontWeight: 650, fontSize: 16, margin: '0 0 6px' }}>
                 Chưa có website WordPress nào được kết nối
@@ -212,16 +217,16 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
               <p style={{ color: 'var(--mau-chu-mo)', margin: '0 0 16px' }}>
                 Vui lòng kết nối website WordPress trong phần Cài đặt để bắt đầu giao việc và quản trị nội dung.
               </p>
-              <Nut
-                bien="chinh"
+              <Button
+                variant="primary"
                 onClick={() => {
                   window.location.hash = '#/cai-dat?tab=wordpress'
                 }}
               >
                 Đến Cài đặt kết nối WordPress
-              </Nut>
+              </Button>
             </div>
-          </Trong>
+          </EmptyState>
         </Card>
       ) : (
         <>
@@ -241,7 +246,7 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
               >
                 <span style={{ fontWeight: 600, fontSize: 14 }}>Website:</span>
                 <div style={{ minWidth: 220, maxWidth: 320 }}>
-                  <OChon
+                  <SelectInput
                     value={siteId}
                     onChange={setSiteId}
                     options={siteOptions}
@@ -258,14 +263,14 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                     >
                       {selected.url} ↗
                     </a>
-                    <Nhan loai={selected.environment === 'production' ? 'chinh' : 'canh-bao'}>
+                    <Badge tone={selected.environment === 'production' ? 'primary' : 'warning'}>
                       {selected.environment === 'production' ? 'Production' : 'Staging'}
-                    </Nhan>
-                    <Nhan loai={selected.enabled ? 'thanh-cong' : 'mo'}>
+                    </Badge>
+                    <Badge tone={selected.enabled ? 'success' : 'muted'}>
                       {selected.enabled ? 'Đang hoạt động' : 'Đã thu hồi'}
-                    </Nhan>
+                    </Badge>
                     {bridge?.available && (
-                      <Nhan loai="thanh-cong">Bridge Sẵn sàng</Nhan>
+                      <Badge tone="success">Bridge Sẵn sàng</Badge>
                     )}
                   </div>
                 )}
@@ -273,8 +278,8 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
 
               <div className="hang" style={{ gap: 8 }}>
                 {manage && selected?.enabled && (
-                  <Nut
-                    nho
+                  <Button
+                    small
                     onClick={() =>
                       void perform(async () => {
                         await api.testWordpressSite(companyId, selected.id)
@@ -284,24 +289,24 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                     disabled={busy}
                   >
                     Kiểm tra kết nối
-                  </Nut>
+                  </Button>
                 )}
-                <Nut
-                  nho
-                  bien="phu"
+                <Button
+                  small
+                  variant="secondary"
                   onClick={() => {
                     window.location.hash = '#/cai-dat?tab=wordpress'
                   }}
                 >
                   ⚙️ Quản lý kết nối trong Cài đặt
-                </Nut>
+                </Button>
               </div>
             </div>
           </Card>
 
           {/* Task Execution Form */}
           {manage && selected?.enabled && (
-            <Card tieuDe={`Tác vụ: ${selected.name}`}>
+            <Card title={`Tác vụ: ${selected.name}`}>
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
@@ -383,8 +388,8 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                 style={{ gap: 12, maxWidth: 840 }}
               >
                 <div className="luoi luoi--2">
-                  <Truong nhan="Thao tác">
-                    <OChon
+                  <FormField label="Thao tác">
+                    <SelectInput
                       value={action}
                       onChange={(val) => {
                         const act = val as WordpressJobInput['action']
@@ -393,148 +398,148 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                       }}
                       options={actionOptions}
                     />
-                  </Truong>
+                  </FormField>
 
-                  <Truong nhan="Loại nội dung">
-                    <OChon
+                  <FormField label="Loại nội dung">
+                    <SelectInput
                       value={resource}
                       onChange={(val) =>
                         setResource(val as WordpressJobInput['resource'])
                       }
                       options={resourceOptions}
                     />
-                  </Truong>
+                  </FormField>
                 </div>
 
                 {['update', 'seo', 'trash', 'optimize'].includes(action) && (
-                  <Truong nhan="ID tài nguyên">
-                    <ONhap
+                  <FormField label="ID tài nguyên">
+                    <TextInput
                       value={resourceId}
                       onChange={setResourceId}
                       placeholder="Ví dụ: 123"
                     />
-                  </Truong>
+                  </FormField>
                 )}
 
                 {['create', 'update', 'seo'].includes(action) && (
-                  <Truong nhan="Tiêu đề">
-                    <ONhap
+                  <FormField label="Tiêu đề">
+                    <TextInput
                       value={title}
                       onChange={setTitle}
                       placeholder="Tiêu đề bài viết hoặc trang"
                     />
-                  </Truong>
+                  </FormField>
                 )}
 
                 {['create', 'update'].includes(action) && (
                   <>
-                    <Truong nhan="Nội dung">
-                      <OVanBan
+                    <FormField label="Nội dung">
+                      <TextAreaInput
                         value={content}
                         onChange={setContent}
                         rows={8}
                         placeholder="Nội dung văn bản (hỗ trợ HTML / Gutenberg blocks)…"
                       />
-                    </Truong>
+                    </FormField>
 
-                    <Truong nhan="Trạng thái">
-                      <OChon
+                    <FormField label="Trạng thái">
+                      <SelectInput
                         value={status}
                         onChange={setStatus}
                         options={statusOptions}
                       />
-                    </Truong>
+                    </FormField>
                   </>
                 )}
 
                 {['seo', 'optimize'].includes(action) && (
-                  <Truong nhan={action === 'seo' ? 'Mô tả SEO' : 'Alt text'}>
-                    <ONhap
+                  <FormField label={action === 'seo' ? 'Mô tả SEO' : 'Alt text'}>
+                    <TextInput
                       value={description}
                       onChange={setDescription}
                       placeholder={action === 'seo' ? 'Meta description…' : 'Mô tả hình ảnh…'}
                     />
-                  </Truong>
+                  </FormField>
                 )}
 
                 {action === 'seo' && (
-                  <Truong nhan="Canonical URL">
-                    <ONhap
+                  <FormField label="Canonical URL">
+                    <TextInput
                       type="url"
                       value={canonical}
                       onChange={setCanonical}
                       placeholder="https://example.com/canonical-url"
                     />
-                  </Truong>
+                  </FormField>
                 )}
 
                 {['restore', 'optimize'].includes(action) && (
-                  <Truong nhan="ID job nguồn">
-                    <ONhap
+                  <FormField label="ID job nguồn">
+                    <TextInput
                       value={source}
                       onChange={setSource}
                       placeholder="ID tác vụ cần khôi phục hoặc tối ưu"
                     />
-                  </Truong>
+                  </FormField>
                 )}
 
                 {action === 'audit' && (
-                  <Truong
-                    nhan="URL cần đo Lighthouse (mỗi dòng một URL, tối đa 5)"
-                    goiY={`Mặc định sẽ đo URL gốc: ${selected.url}`}
+                  <FormField
+                    label="URL cần đo Lighthouse (mỗi dòng một URL, tối đa 5)"
+                    hint={`Mặc định sẽ đo URL gốc: ${selected.url}`}
                   >
-                    <OVanBan
+                    <TextAreaInput
                       value={urls}
                       onChange={setUrls}
                       placeholder={selected.url}
                       rows={4}
                     />
-                  </Truong>
+                  </FormField>
                 )}
 
                 {action === 'admin' && (
                   <div className="cot" style={{ gap: 10 }}>
                     <div className="luoi luoi--2">
-                      <Truong nhan="Thao tác quản trị">
-                        <OChon
+                      <FormField label="Thao tác quản trị">
+                        <SelectInput
                           value={operation}
                           onChange={setOperation}
                           options={adminOptions}
                         />
-                      </Truong>
+                      </FormField>
 
-                      <Truong nhan="Plugin / theme đích">
-                        <ONhap
+                      <FormField label="Plugin / theme đích">
+                        <TextInput
                           value={target}
                           onChange={setTarget}
                           placeholder="Tên slug plugin hoặc theme"
                         />
-                      </Truong>
+                      </FormField>
                     </div>
 
                     {operation === 'elementor' && (
                       <div className="luoi luoi--3">
-                        <Truong nhan="ID trang Elementor">
-                          <ONhap
+                        <FormField label="ID trang Elementor">
+                          <TextInput
                             value={postId}
                             onChange={setPostId}
                             placeholder="Post ID"
                           />
-                        </Truong>
-                        <Truong nhan="ID heading widget">
-                          <ONhap
+                        </FormField>
+                        <FormField label="ID heading widget">
+                          <TextInput
                             value={widgetId}
                             onChange={setWidgetId}
                             placeholder="Widget ID"
                           />
-                        </Truong>
-                        <Truong nhan="Nội dung heading">
-                          <ONhap
+                        </FormField>
+                        <FormField label="Nội dung heading">
+                          <TextInput
                             value={widgetText}
                             onChange={setWidgetText}
                             placeholder="Tiêu đề mới"
                           />
-                        </Truong>
+                        </FormField>
                       </div>
                     )}
 
@@ -545,31 +550,31 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                 )}
 
                 {!supportedActions.has(action) && (
-                  <ThongBao loai="canh-bao">
+                  <Alert tone="warning">
                     Kiểm tra kết nối rồi chọn một thao tác được hỗ trợ. SEO cần Yoast/Rank Math; quản trị cần UpdraftPlus.
-                  </ThongBao>
+                  </Alert>
                 )}
 
                 <div>
-                  <Nut
+                  <Button
                     type="submit"
-                    bien="chinh"
+                    variant="primary"
                     disabled={
                       busy ||
                       !supportedActions.has(action) ||
                       (action === 'admin' && !adminOperations.includes(operation))
                     }
-                    dangTai={busy}
+                    loading={busy}
                   >
                     Tạo tác vụ
-                  </Nut>
+                  </Button>
                 </div>
               </form>
             </Card>
           )}
 
           {/* Job History Card */}
-          <Card tieuDe="Lịch sử tác vụ và snapshot">
+          <Card title="Lịch sử tác vụ và snapshot">
             {jobs.filter((j) => !siteId || j.siteId === siteId).length === 0 ? (
               <p style={{ color: 'var(--mau-chu-mo)', fontStyle: 'italic', margin: 0 }}>
                 Chưa có tác vụ nào cho website này.
@@ -579,16 +584,16 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
             {jobs
               .filter((j) => !siteId || j.siteId === siteId)
               .map((job) => {
-                const statusType =
+                const statusTone: BadgeTone =
                   job.status === 'completed'
-                    ? 'thanh-cong'
+                    ? 'success'
                     : job.status === 'running'
-                      ? 'chinh'
+                      ? 'primary'
                       : job.status === 'failed'
-                        ? 'loi'
+                        ? 'error'
                         : job.status === 'awaiting_approval' || job.status === 'waiting_human'
-                          ? 'canh-bao'
-                          : 'mo'
+                          ? 'warning'
+                          : 'muted'
 
                 return (
                   <div
@@ -603,7 +608,7 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                         <strong style={{ fontSize: 15 }}>
                           {actionLabels[job.action] || job.action}
                         </strong>
-                        <Nhan loai={statusType}>{job.status}</Nhan>
+                        <Badge tone={statusTone}>{job.status}</Badge>
                       </div>
                       <small style={{ color: 'var(--mau-chu-mo)', fontFamily: 'var(--font-mono)' }}>
                         {job.id}
@@ -620,8 +625,8 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                       {manage &&
                         job.status === 'awaiting_approval' &&
                         job.approvalHash && (
-                          <Nut
-                            nho
+                          <Button
+                            small
                             disabled={busy}
                             onClick={() =>
                               void perform(async () => {
@@ -630,14 +635,14 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                             }
                           >
                             Duyệt xóa phiên bản này
-                          </Nut>
+                          </Button>
                         )}
 
                       {manage &&
                         ['queued', 'running', 'awaiting_approval', 'waiting_human'].includes(job.status) && (
-                          <Nut
-                            nho
-                            bien="phu"
+                          <Button
+                            small
+                            variant="secondary"
                             disabled={busy}
                             onClick={() =>
                               void perform(async () => {
@@ -646,7 +651,7 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                             }
                           >
                             {t('common.cancel')}
-                          </Nut>
+                          </Button>
                         )}
 
                       {job.status === 'waiting_human' && (
@@ -751,6 +756,6 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
           </Card>
         </>
       )}
-    </Trang>
+    </PageContainer>
   )
 }

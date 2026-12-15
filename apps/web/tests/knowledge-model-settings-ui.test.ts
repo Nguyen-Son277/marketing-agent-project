@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const doc = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
-const screen = doc('../src/screens/CaiDat.tsx')
+const screen = doc('../src/screens/SettingsScreen.tsx')
 const component = doc('../src/components/KnowledgeModelSettings.tsx')
 const api = doc('../src/lib/api.ts')
 const vi = doc('../../../packages/i18n/src/catalogs/vi/settings.ts')

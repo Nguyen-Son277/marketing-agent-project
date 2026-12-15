@@ -162,7 +162,7 @@ export function OfficeTaskDispatchDrawer({
                 </div>
               )}
 
-              {/* Chọn vai trò Agent */}
+              {/* Select agent role */}
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
                   {t('office.dispatch.assignee')}
@@ -187,7 +187,7 @@ export function OfficeTaskDispatchDrawer({
                 </select>
               </div>
 
-              {/* Tiêu đề công việc */}
+              {/* Task title */}
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
                   {t('office.dispatch.taskTitle')}
@@ -209,7 +209,7 @@ export function OfficeTaskDispatchDrawer({
                 />
               </div>
 
-              {/* Độ ưu tiên */}
+              {/* Priority */}
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
                   {t('office.dispatch.priority')}
@@ -231,7 +231,7 @@ export function OfficeTaskDispatchDrawer({
                 </select>
               </div>
 
-              {/* Yêu cầu & Mô tả công việc */}
+              {/* Requirements and task description */}
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
                   {t('office.dispatch.brief')}

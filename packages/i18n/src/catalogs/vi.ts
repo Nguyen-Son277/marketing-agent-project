@@ -87,7 +87,6 @@ export const vi = {
   'nav.chat': 'Trao đổi với Leader',
   'nav.tasks': 'Công việc',
   'nav.workforce': 'Giao việc nhân viên',
-  'nav.dailyReports': 'Báo cáo hằng ngày',
   'nav.label': 'Thanh điều hướng chính',
   'nav.collapse': 'Thu gọn thanh điều hướng',
   'nav.expand': 'Mở rộng thanh điều hướng',

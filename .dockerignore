@@ -1,16 +1,16 @@
-# Những gì không đưa vào build context.
-#
-# Vì sao quan trọng: `data/` chứa cơ sở dữ liệu thật và kho kiến thức của khách
-# hàng. Nếu lọt vào context, nó sẽ nằm trong layer image và bị đẩy lên registry.
+# Build context exclusions to prevent local data, secrets, and build caches from
+# entering Docker image layers.
 
 node_modules
 **/node_modules
 .pnpm-store
+target
 data
 .env
 .env.*
 !.env.example
 .git
+.git-ssh
 .gitignore
 *.log
 dist

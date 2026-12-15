@@ -1,20 +1,19 @@
 /**
- * Test quy tắc của "Cấu hình nhanh model".
+ * Unit tests for Quick Model Configuration helper rules.
  *
- * Trọng tâm là hai bất biến dễ vỡ nhất: gán theo tier KHÔNG được đụng tới tier để trống, và
- * lưu CHỈ gửi những agent thay đổi, chỉ với trường model. Một lỗi ở đây làm mất cấu hình của
- * người dùng trên diện rộng nên phải khoá bằng test.
+ * Covers the two critical invariants: assigning by tier never clears omitted tiers,
+ * and building updates only emits changed agents with model-related fields.
  */
 import { describe, expect, it } from 'vitest'
 import type { AgentRole, TeamMemberView } from '@marketing-agent/shared'
 import {
-  cungDanhSach,
-  dsVaiTroThayDoi,
-  ganModelChinhTatCa,
-  ganModelChinhTheoTier,
-  taoBanNhapNhanh,
-  thanhCapNhat,
-  themDuPhongTatCa,
+  appendFallbackModelToAll,
+  areStringArraysEqual,
+  assignPrimaryModelByTier,
+  assignPrimaryModelToAll,
+  buildQuickModelUpdates,
+  createQuickModelDrafts,
+  getChangedAgentRoles,
 } from '../src/lib/team-quick-model.ts'
 
 function member(role: string, over: Partial<TeamMemberView> = {}): TeamMemberView {
@@ -43,130 +42,128 @@ function member(role: string, over: Partial<TeamMemberView> = {}): TeamMemberVie
   }
 }
 
-const doi: readonly TeamMemberView[] = [
+const team: readonly TeamMemberView[] = [
   member('marketing-leader', { tier: 'deep', modelFk: 'm-pro' }),
   member('content-writer', { tier: 'standard', modelFk: 'm-flash', fallbackModelFks: ['m-old'] }),
   member('social-media', { tier: 'light' }),
 ]
 
-describe('taoBanNhapNhanh', () => {
-  it('đổi modelFk null thành chuỗi rỗng để <select> dùng được', () => {
-    const banNhap = taoBanNhapNhanh(doi)
-    expect(banNhap['marketing-leader']?.modelFk).toBe('m-pro')
-    expect(banNhap['social-media']?.modelFk).toBe('')
+describe('createQuickModelDrafts', () => {
+  it('converts null modelFk into empty string for controlled <select> bindings', () => {
+    const drafts = createQuickModelDrafts(team)
+    expect(drafts['marketing-leader']?.modelFk).toBe('m-pro')
+    expect(drafts['social-media']?.modelFk).toBe('')
   })
 
-  it('sao chép danh sách dự phòng, không dùng chung mảng với server', () => {
-    const goc = [member('a', { fallbackModelFks: ['m-old'] })]
-    const banNhap = taoBanNhapNhanh(goc)
-    // Sửa mảng của "server" sau khi đã tạo bản nháp: bản nháp phải không đổi.
-    ;(goc[0]?.fallbackModelFks as string[]).push('m-ngoai')
-    expect(banNhap['a']?.fallbackModelFks).toEqual(['m-old'])
-  })
-})
-
-describe('ganModelChinhTatCa', () => {
-  it('gán model cho mọi agent, giữ nguyên dự phòng', () => {
-    const banNhap = ganModelChinhTatCa(taoBanNhapNhanh(doi), 'm-moi')
-    expect(Object.values(banNhap).every((entry) => entry.modelFk === 'm-moi')).toBe(true)
-    expect(banNhap['content-writer']?.fallbackModelFks).toEqual(['m-old'])
-  })
-
-  it('model rỗng là thao tác vô nghĩa nên trả nguyên trạng', () => {
-    const truoc = taoBanNhapNhanh(doi)
-    expect(ganModelChinhTatCa(truoc, '')).toBe(truoc)
+  it('clones fallback lists instead of sharing array references with server records', () => {
+    const original = [member('a', { fallbackModelFks: ['m-old'] })]
+    const drafts = createQuickModelDrafts(original)
+    ;(original[0]?.fallbackModelFks as string[]).push('m-external')
+    expect(drafts['a']?.fallbackModelFks).toEqual(['m-old'])
   })
 })
 
-describe('ganModelChinhTheoTier', () => {
-  it('chỉ đổi agent thuộc tier có chọn model', () => {
-    const banNhap = ganModelChinhTheoTier(doi, taoBanNhapNhanh(doi), {
+describe('assignPrimaryModelToAll', () => {
+  it('assigns the primary model to every agent while keeping fallbacks intact', () => {
+    const drafts = assignPrimaryModelToAll(createQuickModelDrafts(team), 'm-new')
+    expect(Object.values(drafts).every((entry) => entry.modelFk === 'm-new')).toBe(true)
+    expect(drafts['content-writer']?.fallbackModelFks).toEqual(['m-old'])
+  })
+
+  it('returns the existing draft map unchanged when modelFk is empty', () => {
+    const before = createQuickModelDrafts(team)
+    expect(assignPrimaryModelToAll(before, '')).toBe(before)
+  })
+})
+
+describe('assignPrimaryModelByTier', () => {
+  it('only updates agents whose tier has a selected model', () => {
+    const drafts = assignPrimaryModelByTier(team, createQuickModelDrafts(team), {
       light: '',
       standard: 'm-standard',
       deep: 'm-deep',
     })
-    expect(banNhap['marketing-leader']?.modelFk).toBe('m-deep')
-    expect(banNhap['content-writer']?.modelFk).toBe('m-standard')
-    expect(banNhap['social-media']?.modelFk).toBe('')
+    expect(drafts['marketing-leader']?.modelFk).toBe('m-deep')
+    expect(drafts['content-writer']?.modelFk).toBe('m-standard')
+    expect(drafts['social-media']?.modelFk).toBe('')
   })
 
-  it('tier để trống KHÔNG xoá model của agent thuộc tier đó', () => {
-    const truoc = taoBanNhapNhanh(doi)
-    const sau = ganModelChinhTheoTier(doi, truoc, { light: '', standard: '', deep: 'm-deep' })
-    // light để trống: social-media giữ nguyên '' và content-writer giữ m-flash.
-    expect(sau['social-media']?.modelFk).toBe('')
-    expect(sau['content-writer']?.modelFk).toBe('m-flash')
-    expect(sau['marketing-leader']?.modelFk).toBe('m-deep')
+  it('never clears existing models for tiers left blank', () => {
+    const before = createQuickModelDrafts(team)
+    const after = assignPrimaryModelByTier(team, before, { light: '', standard: '', deep: 'm-deep' })
+    expect(after['social-media']?.modelFk).toBe('')
+    expect(after['content-writer']?.modelFk).toBe('m-flash')
+    expect(after['marketing-leader']?.modelFk).toBe('m-deep')
   })
 
-  it('không có gì đổi thì trả nguyên tham chiếu', () => {
-    const truoc = taoBanNhapNhanh(doi)
-    expect(ganModelChinhTheoTier(doi, truoc, { light: '', standard: '', deep: '' })).toBe(truoc)
-  })
-})
-
-describe('themDuPhongTatCa', () => {
-  it('thêm vào cuối danh sách của mọi agent', () => {
-    const sau = themDuPhongTatCa(taoBanNhapNhanh(doi), 'm-fb')
-    expect(sau['marketing-leader']?.fallbackModelFks).toEqual(['m-fb'])
-    expect(sau['content-writer']?.fallbackModelFks).toEqual(['m-old', 'm-fb'])
-    expect(sau['social-media']?.fallbackModelFks).toEqual(['m-fb'])
-  })
-
-  it('bỏ qua agent đã có model đó', () => {
-    const truoc = taoBanNhapNhanh([member('a', { fallbackModelFks: ['m-fb'] })])
-    expect(themDuPhongTatCa(truoc, 'm-fb')).toBe(truoc)
-  })
-
-  it('không vượt quá 5 model dự phòng', () => {
-    const truoc = taoBanNhapNhanh([member('a', { fallbackModelFks: ['1', '2', '3', '4', '5'] })])
-    expect(themDuPhongTatCa(truoc, 'm-moi')).toBe(truoc)
-    const bon = taoBanNhapNhanh([member('a', { fallbackModelFks: ['1', '2', '3', '4'] })])
-    expect(themDuPhongTatCa(bon, 'm-moi')['a']?.fallbackModelFks).toEqual(['1', '2', '3', '4', 'm-moi'])
-  })
-
-  it('model rỗng trả nguyên trạng', () => {
-    const truoc = taoBanNhapNhanh(doi)
-    expect(themDuPhongTatCa(truoc, '')).toBe(truoc)
+  it('returns the same reference when nothing changes', () => {
+    const before = createQuickModelDrafts(team)
+    expect(assignPrimaryModelByTier(team, before, { light: '', standard: '', deep: '' })).toBe(before)
   })
 })
 
-describe('dsVaiTroThayDoi và thanhCapNhat', () => {
-  it('không đổi gì thì không vai trò nào bị coi là thay đổi', () => {
-    const banNhap = taoBanNhapNhanh(doi)
-    expect(dsVaiTroThayDoi(doi, banNhap)).toEqual([])
-    expect(thanhCapNhat(doi, banNhap)).toEqual([])
+describe('appendFallbackModelToAll', () => {
+  it('appends the fallback model to the end of every agent list', () => {
+    const after = appendFallbackModelToAll(createQuickModelDrafts(team), 'm-fb')
+    expect(after['marketing-leader']?.fallbackModelFks).toEqual(['m-fb'])
+    expect(after['content-writer']?.fallbackModelFks).toEqual(['m-old', 'm-fb'])
+    expect(after['social-media']?.fallbackModelFks).toEqual(['m-fb'])
   })
 
-  it('bắt thay đổi model chính và dự phòng, kể cả đổi thứ tự dự phòng', () => {
-    const banNhap = ganModelChinhTatCa(taoBanNhapNhanh(doi), 'm-moi')
-    expect(dsVaiTroThayDoi(doi, banNhap).sort()).toEqual(['content-writer', 'marketing-leader', 'social-media'])
+  it('skips agents that already contain the fallback model', () => {
+    const before = createQuickModelDrafts([member('a', { fallbackModelFks: ['m-fb'] })])
+    expect(appendFallbackModelToAll(before, 'm-fb')).toBe(before)
+  })
 
-    const doiThuTu = {
-      ...taoBanNhapNhanh([member('a', { fallbackModelFks: ['1', '2'] })]),
+  it('enforces the maximum limit of 5 fallback models', () => {
+    const before = createQuickModelDrafts([member('a', { fallbackModelFks: ['1', '2', '3', '4', '5'] })])
+    expect(appendFallbackModelToAll(before, 'm-new')).toBe(before)
+    const four = createQuickModelDrafts([member('a', { fallbackModelFks: ['1', '2', '3', '4'] })])
+    expect(appendFallbackModelToAll(four, 'm-new')['a']?.fallbackModelFks).toEqual(['1', '2', '3', '4', 'm-new'])
+  })
+
+  it('returns unchanged when fallback modelFk is empty', () => {
+    const before = createQuickModelDrafts(team)
+    expect(appendFallbackModelToAll(before, '')).toBe(before)
+  })
+})
+
+describe('getChangedAgentRoles and buildQuickModelUpdates', () => {
+  it('reports no changed roles or updates when drafts match current server state', () => {
+    const drafts = createQuickModelDrafts(team)
+    expect(getChangedAgentRoles(team, drafts)).toEqual([])
+    expect(buildQuickModelUpdates(team, drafts)).toEqual([])
+  })
+
+  it('detects primary model changes and fallback order changes', () => {
+    const drafts = assignPrimaryModelToAll(createQuickModelDrafts(team), 'm-new')
+    expect(getChangedAgentRoles(team, drafts).sort()).toEqual(['content-writer', 'marketing-leader', 'social-media'])
+
+    const reordered = {
+      ...createQuickModelDrafts([member('a', { fallbackModelFks: ['1', '2'] })]),
       a: { modelFk: '', fallbackModelFks: ['2', '1'] },
     }
-    expect(dsVaiTroThayDoi([member('a', { fallbackModelFks: ['1', '2'] })], doiThuTu)).toEqual(['a'])
+    expect(getChangedAgentRoles([member('a', { fallbackModelFks: ['1', '2'] })], reordered)).toEqual(['a'])
   })
 
-  it('bỏ model chính thì gửi null, và chỉ kèm dự phòng khi dự phòng đổi', () => {
-    const goc = [member('a', { modelFk: 'm-cu' })]
-    const chiDoiModel = { ...taoBanNhapNhanh(goc), a: { modelFk: '', fallbackModelFks: [] } }
-    expect(thanhCapNhat(goc, chiDoiModel)).toEqual([{ role: 'a', modelFk: null }])
+  it('sends null when clearing primary model and includes fallbacks only when changed', () => {
+    const original = [member('a', { modelFk: 'm-old' })]
+    const onlyModelChanged = { ...createQuickModelDrafts(original), a: { modelFk: '', fallbackModelFks: [] } }
+    expect(buildQuickModelUpdates(original, onlyModelChanged)).toEqual([{ role: 'a', modelFk: null }])
 
-    const doiCaHai = { ...taoBanNhapNhanh(goc), a: { modelFk: 'm-moi', fallbackModelFks: ['x'] } }
-    expect(thanhCapNhat(goc, doiCaHai)).toEqual([
-      { role: 'a', modelFk: 'm-moi', fallbackModelFks: ['x'] },
+    const bothChanged = { ...createQuickModelDrafts(original), a: { modelFk: 'm-new', fallbackModelFks: ['x'] } }
+    expect(buildQuickModelUpdates(original, bothChanged)).toEqual([
+      { role: 'a', modelFk: 'm-new', fallbackModelFks: ['x'] },
     ])
   })
 })
 
-describe('cungDanhSach', () => {
-  it('so sánh theo nội dung và thứ tự', () => {
-    expect(cungDanhSach([], [])).toBe(true)
-    expect(cungDanhSach(['a'], ['a'])).toBe(true)
-    expect(cungDanhSach(['a'], ['b'])).toBe(false)
-    expect(cungDanhSach(['a', 'b'], ['b', 'a'])).toBe(false)
-    expect(cungDanhSach(['a'], ['a', 'b'])).toBe(false)
+describe('areStringArraysEqual', () => {
+  it('compares arrays by both content and order', () => {
+    expect(areStringArraysEqual([], [])).toBe(true)
+    expect(areStringArraysEqual(['a'], ['a'])).toBe(true)
+    expect(areStringArraysEqual(['a'], ['b'])).toBe(false)
+    expect(areStringArraysEqual(['a', 'b'], ['b', 'a'])).toBe(false)
+    expect(areStringArraysEqual(['a'], ['a', 'b'])).toBe(false)
   })
 })

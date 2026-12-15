@@ -1,64 +1,66 @@
 /**
- * Thành phần giao diện dùng chung.
+ * Shared UI primitives.
  *
- * Vì sao không dùng thư viện UI: số lượng thành phần cần thiết nhỏ (nút, ô nhập,
- * thẻ, nhãn, thông báo), và mỗi thư viện thêm vào là một phụ thuộc phải cập nhật
- * trong bản tự host. Các thành phần ở đây giữ đúng một trách nhiệm và không tự
- * quản lý trạng thái, nên màn hình nào cũng ghép được.
+ * We intentionally avoid an external UI component library: the set of required
+ * primitives is small (buttons, inputs, cards, badges, alerts), and every added
+ * library increases maintenance overhead for self-hosted deployments. Each
+ * component here owns a single visual responsibility and remains stateless so
+ * screens can compose them freely.
  */
 import { useEffect, useId, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react'
 import { useI18n } from '../lib/i18n.tsx'
 
 /**
- * Khung bao một màn hình.
+ * Outer page container wrapping a screen.
  *
- * `caoDay` dùng cho màn cần chiếm trọn chiều cao còn lại của cửa sổ (hiện là màn Trao
- * đổi): thêm lớp `the--cao-day` để vùng nội dung bên trong tự cuộn thay vì cả trang
- * cuộn, nhờ đó khung nhập tin luôn nằm trong tầm nhìn. Các màn còn lại giữ nguyên hành
- * vi cuộn trang như trước.
+ * `fullHeight` is used for screens that must occupy the remaining viewport
+ * height (such as the chat screen): it adds the `the--cao-day` class so inner
+ * content scrolls independently while keeping the composer pinned in view.
  */
-export function Trang({
+export function PageContainer({
   children,
-  rong = false,
-  caoDay = false,
+  wide = false,
+  fullHeight = false,
 }: {
   children: ReactNode
-  rong?: boolean
-  caoDay?: boolean
+  wide?: boolean
+  fullHeight?: boolean
 }): ReactNode {
-  const lop = ['the', rong ? 'the--rong' : '', caoDay ? 'the--cao-day' : ''].filter(Boolean).join(' ')
-  return <div className={lop}>{children}</div>
+  const className = ['the', wide ? 'the--rong' : '', fullHeight ? 'the--cao-day' : ''].filter(Boolean).join(' ')
+  return <div className={className}>{children}</div>
 }
 
-export function TieuDeTrang({ children, moTa }: { children: ReactNode; moTa?: ReactNode }): ReactNode {
+/** Top-level screen heading with an optional subtitle description. */
+export function PageHeader({ children, description }: { children: ReactNode; description?: ReactNode }): ReactNode {
   return (
     <>
       <h1 className="the__tieu-de">{children}</h1>
-      {moTa ? <p className="the__mo-ta">{moTa}</p> : null}
+      {description ? <p className="the__mo-ta">{description}</p> : null}
     </>
   )
 }
 
+/** Surface container with an optional header title, subtitle, and trailing action. */
 export function Card({
   children,
-  tieuDe,
-  phu,
-  hanhDong,
+  title,
+  subtitle,
+  action,
 }: {
   children?: ReactNode
-  tieuDe?: ReactNode
-  phu?: ReactNode
-  hanhDong?: ReactNode
+  title?: ReactNode
+  subtitle?: ReactNode
+  action?: ReactNode
 }): ReactNode {
   return (
     <section className="card">
-      {(tieuDe || hanhDong) && (
-        <header className="hang" style={{ justifyContent: 'space-between', marginBottom: phu ? 0 : 12 }}>
+      {(title || action) && (
+        <header className="hang" style={{ justifyContent: 'space-between', marginBottom: subtitle ? 0 : 12 }}>
           <div>
-            {tieuDe ? <h2 className="card__tieu-de">{tieuDe}</h2> : null}
-            {phu ? <p className="card__phu">{phu}</p> : null}
+            {title ? <h2 className="card__tieu-de">{title}</h2> : null}
+            {subtitle ? <p className="card__phu">{subtitle}</p> : null}
           </div>
-          {hanhDong}
+          {action}
         </header>
       )}
       {children}
@@ -66,19 +68,21 @@ export function Card({
   )
 }
 
-type NutBien = 'chinh' | 'phu' | 'nguy-hiem'
+/** Visual variants supported by {@link Button}. */
+export type ButtonVariant = 'primary' | 'secondary' | 'danger'
 
-export function Nut({
+/** Standard action button supporting loading, size, width, and ARIA attributes. */
+export function Button({
   children,
   onClick,
   disabled,
-  dangTai,
-  bien = 'chinh',
-  nho = false,
-  rong = false,
+  loading,
+  variant = 'primary',
+  small = false,
+  fullWidth = false,
   type = 'button',
   title,
-  diVa,
+  buttonRef,
   ariaExpanded,
   ariaHasPopup,
   ariaControls,
@@ -88,69 +92,77 @@ export function Nut({
   children: ReactNode
   onClick?: () => void
   disabled?: boolean
-  dangTai?: boolean
-  bien?: NutBien
-  nho?: boolean
-  rong?: boolean
+  loading?: boolean
+  variant?: ButtonVariant
+  small?: boolean
+  fullWidth?: boolean
   type?: 'button' | 'submit'
   title?: string
   /**
-   * Ref tới chính phần tử `<button>`.
+   * Ref to the underlying `<button>` element.
    *
-   * Vì sao cần: nút mở một vùng nổi (bảng, danh sách) phải tự loại trừ chính nó khi xử lý
-   * "bấm ra ngoài". Không có ref thì phải bọc nút trong một `div` chỉ để gắn ref, làm cây
-   * phần tử rối thêm mà không giải quyết gì.
+   * Buttons that open floating surfaces (popovers, menus) need to exclude
+   * themselves when handling outside clicks without wrapping the button in an
+   * extra `div`.
    */
-  diVa?: RefObject<HTMLButtonElement | null>
+  buttonRef?: RefObject<HTMLButtonElement | null>
   ariaExpanded?: boolean
   ariaHasPopup?: boolean
   ariaControls?: string
   ariaLabel?: string
   className?: string
 }): ReactNode {
-  const lop = ['btn', bien === 'phu' ? 'btn--phu' : bien === 'nguy-hiem' ? 'btn--nguy-hiem' : '', nho ? 'btn--nho' : '', rong ? 'btn--rong' : '', className ?? '']
+  const classes = [
+    'btn',
+    variant === 'secondary' ? 'btn--phu' : variant === 'danger' ? 'btn--nguy-hiem' : '',
+    small ? 'btn--nho' : '',
+    fullWidth ? 'btn--rong' : '',
+    className ?? '',
+  ]
     .filter(Boolean)
     .join(' ')
   return (
     <button
-      ref={diVa}
-      className={lop}
+      ref={buttonRef}
+      className={classes}
       onClick={onClick}
-      disabled={disabled || dangTai}
+      disabled={disabled || loading}
       type={type}
       title={title}
-      // Chỉ gắn thuộc tính aria khi nơi gọi thật sự truyền, để nút thường không mang thuộc
-      // tính thừa gây nhiễu trình đọc màn hình.
+      // Only attach ARIA attributes when explicitly supplied so regular buttons
+      // do not emit redundant attributes for screen readers.
       {...(ariaLabel === undefined ? {} : { 'aria-label': ariaLabel })}
       {...(ariaExpanded === undefined ? {} : { 'aria-expanded': ariaExpanded })}
       {...(ariaHasPopup ? { 'aria-haspopup': true as const } : {})}
       {...(ariaControls ? { 'aria-controls': ariaControls } : {})}
     >
-      {dangTai ? <span className="dang-tai" aria-hidden /> : null}
+      {loading ? <span className="dang-tai" aria-hidden /> : null}
       {children}
     </button>
   )
 }
 
-export function Truong({
-  nhan,
+/** Labeled form field wrapper with optional helper hint text. */
+export function FormField({
+  label,
   children,
-  goiY,
+  hint,
 }: {
-  nhan: ReactNode
+  label: ReactNode
   children: ReactNode
-  goiY?: ReactNode
+  hint?: ReactNode
 }): ReactNode {
   return (
     <div className="truong">
-      <label className="nhan">{nhan}</label>
+      <label className="nhan">{label}</label>
       {children}
-      {goiY ? <div style={{ fontSize: 12, color: 'var(--mau-chu-mo)', marginTop: 4 }}>{goiY}</div> : null}
+      {hint ? <div style={{ fontSize: 12, color: 'var(--mau-chu-mo)', marginTop: 4 }}>{hint}</div> : null}
     </div>
   )
 }
 
-export function ONhap({
+/** Single-line text or password input with an accessible show/hide toggle for secrets. */
+export function TextInput({
   value,
   onChange,
   placeholder,
@@ -165,20 +177,20 @@ export function ONhap({
   type?: string
   disabled?: boolean
   autoFocus?: boolean
-  /** Đổi khoá khi mở/đóng form giữ mounted, không giữ trạng thái hiện ở lượt sau. */
+  /** Change this key when opening/closing a mounted form so password reveal resets. */
   visibilityResetKey?: string | number | boolean | null
 }): ReactNode {
   const { t } = useI18n()
   const inputId = useId()
-  const [hien, setHien] = useState(false)
-  const laMatKhau = type === 'password'
-  useEffect(() => { setHien(false) }, [type, visibilityResetKey])
-  useEffect(() => { if (value.length === 0 || disabled) setHien(false) }, [value, disabled])
+  const [revealed, setRevealed] = useState(false)
+  const isPassword = type === 'password'
+  useEffect(() => { setRevealed(false) }, [type, visibilityResetKey])
+  useEffect(() => { if (value.length === 0 || disabled) setRevealed(false) }, [value, disabled])
   const input = (
     <input
       id={inputId}
       className="o-nhap"
-      type={laMatKhau && hien ? 'text' : type}
+      type={isPassword && revealed ? 'text' : type}
       value={value}
       placeholder={placeholder}
       disabled={disabled}
@@ -186,7 +198,7 @@ export function ONhap({
       onChange={(event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value)}
     />
   )
-  if (!laMatKhau) return input
+  if (!isPassword) return input
   return (
     <div className="o-mat-khau">
       {input}
@@ -194,18 +206,19 @@ export function ONhap({
         type="button"
         className="o-mat-khau__nut"
         disabled={disabled}
-        aria-label={t(hien ? 'common.hidePassword' : 'common.showPassword')}
+        aria-label={t(revealed ? 'common.hidePassword' : 'common.showPassword')}
         aria-controls={inputId}
-        aria-pressed={hien}
-        onClick={() => setHien((truoc) => !truoc)}
+        aria-pressed={revealed}
+        onClick={() => setRevealed((previous) => !previous)}
       >
-        {t(hien ? 'common.hideSecret' : 'common.showSecret')}
+        {t(revealed ? 'common.hideSecret' : 'common.showSecret')}
       </button>
     </div>
   )
 }
 
-export function OChon({
+/** Controlled dropdown select input. */
+export function SelectInput({
   value,
   onChange,
   options,
@@ -235,7 +248,8 @@ export function OChon({
   )
 }
 
-export function OVanBan({
+/** Controlled multi-line textarea input. */
+export function TextAreaInput({
   value,
   onChange,
   rows,
@@ -260,63 +274,98 @@ export function OVanBan({
   )
 }
 
-export function Nhan({
-  children,
-  loai = 'mo',
-}: {
-  children: ReactNode
-  loai?: 'mo' | 'thanh-cong' | 'canh-bao' | 'loi' | 'chinh'
-}): ReactNode {
-  const lop = loai === 'mo' ? 'badge badge--mo' : loai === 'chinh' ? 'badge' : `badge badge--${loai}`
-  return <span className={lop}>{children}</span>
+/** Semantic tones supported by {@link Badge}. */
+export type BadgeTone = 'muted' | 'success' | 'warning' | 'error' | 'primary'
+
+const BADGE_CLASS: Readonly<Record<BadgeTone, string>> = {
+  muted: 'badge badge--mo',
+  success: 'badge badge--thanh-cong',
+  warning: 'badge badge--canh-bao',
+  error: 'badge badge--loi',
+  primary: 'badge',
 }
 
-export function ThongBao({
+/** Compact inline status badge. */
+export function Badge({
   children,
-  loai = 'thong-tin',
+  tone = 'muted',
 }: {
   children: ReactNode
-  loai?: 'thong-tin' | 'loi' | 'canh-bao' | 'thanh-cong'
+  tone?: BadgeTone
 }): ReactNode {
-  return <div className={`thong-bao thong-bao--${loai}`}>{children}</div>
+  return <span className={BADGE_CLASS[tone]}>{children}</span>
 }
 
-export function DangTai({ nhan }: { nhan?: string }): ReactNode {
-  // Nhãn mặc định phải đi qua catalog: đây là thành phần dùng chung, nên hard-code
-  // tiếng Việt ở đây sẽ khiến mọi màn hình tiếng Anh quên truyền nhãn đều hiện tiếng Việt.
+/** Semantic tones supported by {@link Alert}. */
+export type AlertTone = 'info' | 'error' | 'warning' | 'success'
+
+const ALERT_CLASS: Readonly<Record<AlertTone, string>> = {
+  info: 'thong-bao thong-bao--thong-tin',
+  error: 'thong-bao thong-bao--loi',
+  warning: 'thong-bao thong-bao--canh-bao',
+  success: 'thong-bao thong-bao--thanh-cong',
+}
+
+/** Inline notification banner for informational, success, warning, or error messages. */
+export function Alert({
+  children,
+  tone = 'info',
+}: {
+  children: ReactNode
+  tone?: AlertTone
+}): ReactNode {
+  return <div className={ALERT_CLASS[tone]}>{children}</div>
+}
+
+/** Centered loading indicator with a localized default label. */
+export function LoadingSpinner({ label }: { label?: string }): ReactNode {
+  // Default label must come from the i18n catalog so English screens that omit
+  // a custom label do not fall back to a hardcoded string.
   const { t } = useI18n()
   return (
     <div className="trong">
-      <span className="dang-tai" /> <span style={{ marginLeft: 8 }}>{nhan ?? t('common.loading')}</span>
+      <span className="dang-tai" /> <span style={{ marginLeft: 8 }}>{label ?? t('common.loading')}</span>
     </div>
   )
 }
 
-export function Trong({ children }: { children: ReactNode }): ReactNode {
+/** Placeholder container rendered when a list or section has no items. */
+export function EmptyState({ children }: { children: ReactNode }): ReactNode {
   return <div className="trong">{children}</div>
 }
 
-export function OSo({
-  nhan,
-  giaTri,
-  moTa,
-  loai,
+/** Semantic accent tones supported by {@link StatCard}. */
+export type StatCardTone = 'success' | 'warning' | 'error'
+
+/** KPI summary card displaying a label, metric value, and optional description. */
+export function StatCard({
+  label,
+  value,
+  description,
+  tone,
 }: {
-  nhan: ReactNode
-  giaTri: ReactNode
-  moTa?: ReactNode
-  loai?: 'thanh-cong' | 'canh-bao' | 'loi'
+  label: ReactNode
+  value: ReactNode
+  description?: ReactNode
+  tone?: StatCardTone
 }): ReactNode {
-  const mau = loai === 'thanh-cong' ? 'var(--mau-thanh-cong)' : loai === 'canh-bao' ? 'var(--mau-canh-bao)' : loai === 'loi' ? 'var(--mau-loi)' : 'var(--mau-chinh-dam)'
+  const color =
+    tone === 'success'
+      ? 'var(--mau-thanh-cong)'
+      : tone === 'warning'
+        ? 'var(--mau-canh-bao)'
+        : tone === 'error'
+          ? 'var(--mau-loi)'
+          : 'var(--mau-chinh-dam)'
   return (
     <div className="card">
       <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--mau-chu-mo)' }}>
-        {nhan}
+        {label}
       </div>
-      <div className="so" style={{ fontSize: 24, fontWeight: 700, color: mau, marginTop: 2 }}>
-        {giaTri}
+      <div className="so" style={{ fontSize: 24, fontWeight: 700, color, marginTop: 2 }}>
+        {value}
       </div>
-      {moTa ? <div style={{ fontSize: 12, color: 'var(--mau-chu-mo)' }}>{moTa}</div> : null}
+      {description ? <div style={{ fontSize: 12, color: 'var(--mau-chu-mo)' }}>{description}</div> : null}
     </div>
   )
 }

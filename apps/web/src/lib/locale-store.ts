@@ -1,23 +1,18 @@
 /**
- * Ngôn ngữ hiện tại của giao diện, ở dạng đọc được từ ngoài React.
+ * UI locale persistence accessible outside React components.
  *
- * Vì sao cần module riêng thay vì chỉ dùng hook: `lib/api.ts` phải gắn header
- * `Accept-Language` vào MỌI yêu cầu, nhưng nó không phải component nên không gọi được
- * hook. Nếu để `api.ts` import `i18n.tsx` thì hai module sẽ phụ thuộc vòng qua nhau.
- * Một biến ở module trung lập là cách nhỏ nhất và không có vòng lặp.
- *
- * Chỉ có một nguồn sự thật cho lựa chọn ngôn ngữ: khoá `ma.locale` trong
- * `localStorage`. Hàm ở đây đọc/ghi đúng khoá đó, nên `i18n.tsx` và `api.ts` không
- * bao giờ lệch nhau.
+ * Kept separate from `i18n.tsx` so `lib/api.ts` can attach `Accept-Language`
+ * headers on every HTTP request without introducing a circular dependency.
+ * Both modules read and write the single `ma.locale` key in `localStorage`.
  */
 import { DEFAULT_LOCALE, isLocale, normalizeLocaleTag, type Locale } from '@marketing-agent/i18n'
 
 const STORAGE_KEY = 'ma.locale'
 
-/** Biến nhớ trong tiến trình, để không phải đọc `localStorage` mỗi yêu cầu. */
+/** In-memory cache avoiding repeated `localStorage` reads on every request. */
 let current: Locale | undefined
 
-/** Đọc ngôn ngữ hiệu lực: biến nhớ → `localStorage` → ngôn ngữ trình duyệt → mặc định. */
+/** Resolve effective locale: memory cache -> `localStorage` -> browser languages -> default. */
 export function readLocale(): Locale {
   if (current) return current
   try {
@@ -27,7 +22,7 @@ export function readLocale(): Locale {
       return stored
     }
   } catch {
-    // Trình duyệt chặn localStorage (chế độ riêng tư của một số bản) — vẫn phải chạy.
+    // Continue when `localStorage` is restricted (e.g., private browsing modes).
   }
   for (const candidate of window.navigator.languages ?? []) {
     const normalized = normalizeLocaleTag(candidate)
@@ -41,17 +36,17 @@ export function readLocale(): Locale {
   return current
 }
 
-/** Ghi ngôn ngữ đã chọn. Gọi từ cả hook React lẫn mã ngoài React. */
+/** Persist the selected locale for both React hooks and non-React callers. */
 export function writeLocale(locale: Locale): void {
   current = locale
   try {
     window.localStorage.setItem(STORAGE_KEY, locale)
   } catch {
-    // Không lưu được thì ngôn ngữ vẫn có hiệu lực cho phiên hiện tại.
+    // Locale still applies in-memory for the active session.
   }
 }
 
-/** Đặt `<html lang>`; tách ra đây để mọi nơi đổi ngôn ngữ đều nhớ cập nhật. */
+/** Synchronize `<html lang>` whenever the UI locale changes. */
 export function applyDocumentLang(locale: Locale): void {
   document.documentElement.lang = locale === 'en' ? 'en' : 'vi'
 }

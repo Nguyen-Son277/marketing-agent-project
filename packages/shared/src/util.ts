@@ -1,9 +1,9 @@
 /**
- * Tiện ích thuần, không phụ thuộc Node.
+ * Pure utilities with no Node.js dependencies.
  *
- * Vì sao phải thuần: giao diện web dùng chung module này. Bất kỳ import `node:*`
- * nào ở đây cũng làm hỏng bundle trình duyệt — các hàm cần `node:crypto` nằm ở
- * `crypto-util.ts` và chỉ phía server import.
+ * Shared with the browser bundle, so any `node:*` import here would break the web
+ * build. Functions requiring `node:crypto` live in `crypto-util.ts` and are
+ * server-only.
  */
 
 export const nowIso = (): string => new Date().toISOString()

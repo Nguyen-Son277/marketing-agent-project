@@ -1,0 +1,22 @@
+[package]
+name = "ma-orchestrator"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+ma-core.workspace = true
+ma-db.workspace = true
+ma-kb.workspace = true
+ma-llm.workspace = true
+ma-runtime.workspace = true
+ma-tools.workspace = true
+parking_lot.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true

@@ -8,7 +8,7 @@ const en = source('../../../packages/i18n/src/catalogs/en/notifications.ts')
 
 describe('notification accessibility and scope wiring', () => {
   it('uses the native accessible modal and an explicitly labelled bell', () => {
-    expect(bell).toContain('<HopThoai')
+    expect(bell).toContain('<Dialog')
     expect(bell).toContain('aria-haspopup="dialog" aria-expanded={open}')
     expect(bell).toContain("aria-label={t('notifications.bell', { count: state.count })}")
     expect(bell).toContain('<fieldset')

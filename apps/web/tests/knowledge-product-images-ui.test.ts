@@ -8,7 +8,7 @@ import { useOptionalSession } from '../src/lib/session.tsx'
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 
 describe('knowledge product images per company UI', () => {
-  const screen = read('../src/screens/KhoKienThuc.tsx')
+  const screen = read('../src/screens/KnowledgeBaseScreen.tsx')
   const css = read('../src/styles.css')
   const session = read('../src/lib/session.tsx')
 
@@ -22,8 +22,8 @@ describe('knowledge product images per company UI', () => {
   })
 
   it('provides dedicated tabs for knowledge documents and product images', () => {
-    expect(screen).toContain("cheDoXem === 'tai-lieu'")
-    expect(screen).toContain("cheDoXem === 'anh-san-pham'")
+    expect(screen).toContain("viewMode === 'documents'")
+    expect(screen).toContain("viewMode === 'product-images'")
     expect(screen).toContain('knowledge.tabDocuments')
     expect(screen).toContain('knowledge.tabProductImages')
     expect(screen).toContain('knowledge-tabs')
@@ -54,8 +54,8 @@ describe('knowledge product images per company UI', () => {
     expect(screen).toContain('knowledge.noProductImages')
     expect(screen).toContain('className="knowledge-image-grid"')
     expect(screen).toContain('knowledge-image-card')
-    expect(screen).toContain('api.knowledgeImageUrl(companyId, taiLieu.id)')
-    expect(screen).toContain('api.retryKnowledgeImageAnalysis')
+    expect(screen).toContain('api.knowledgeImageUrl(companyId, doc.id)')
+    expect(screen).toMatch(/api\s*\.\s*retryKnowledgeImageAnalysis/)
     expect(screen).toContain('knowledge.editProductImage')
     expect(css).toContain('.knowledge-image-grid')
     expect(css).toContain('.knowledge-image-card')

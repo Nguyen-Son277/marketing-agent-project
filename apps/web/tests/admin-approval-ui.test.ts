@@ -1,29 +1,29 @@
-/** Các mốc điều hướng quan trọng; tương tác thực tế còn được kiểm bằng Chrome. */
+/** Key navigation guards for pending-approval and admin-only flows; interactive flows are also verified in Chrome. */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 const read = (p: string) => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8')
 const app = read('../src/App.tsx')
-const admin = read('../src/screens/AdminDuyetTaiKhoan.tsx')
-const waiting = read('../src/screens/ChoDuyet.tsx')
+const admin = read('../src/screens/AdminApprovalScreen.tsx')
+const waiting = read('../src/screens/PendingApprovalScreen.tsx')
 
-describe('phân luồng user pending và admin riêng', () => {
-  it('chờ duyệt/admin đứng trước kiểm tra công ty và Shell', () => {
+describe('pending-approval and admin-only routing', () => {
+  it('checks pending approval and admin before company selection and Shell', () => {
     expect(app.indexOf("user.approvalStatus !== 'approved'")).toBeLessThan(app.indexOf('if (!company)'))
     expect(app.indexOf('if (user.isAdmin)')).toBeLessThan(app.indexOf('if (!company)'))
-    expect(app).toContain('return <ChoDuyet />')
-    expect(app).toContain('return <AdminDuyetTaiKhoan />')
+    expect(app).toContain('return <PendingApprovalScreen />')
+    expect(app).toContain('return <AdminApprovalScreen />')
   })
-  it('màn pending chỉ kiểm tra trạng thái và đăng xuất', () => {
+  it('pending screen only checks approval status and signs out', () => {
     expect(waiting).toContain('await api.me()')
     expect(waiting).toContain('signIn(me.user, me.companies)')
     expect(waiting).not.toContain('createCompany')
     expect(waiting).not.toContain('<Shell')
   })
-  it('admin chỉ gọi API duyệt, có xác nhận đúng email và danh sách phân trang', () => {
+  it('admin screen only calls approval APIs with email confirmation and pagination', () => {
     expect(admin).toContain('api.adminUsers')
     expect(admin).toContain('api.approveUser(selected.id)')
-    expect(admin).toContain('<HopThoaiXacNhan')
+    expect(admin).toContain('<ConfirmDialog')
     expect(admin).toContain("t('admin.confirm', { email: selected.email })")
     expect(admin).not.toContain('selectCompany')
     expect(admin).not.toContain('<Shell')

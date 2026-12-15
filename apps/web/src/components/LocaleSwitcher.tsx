@@ -1,13 +1,13 @@
 /**
- * Nút chuyển ngôn ngữ vi | en.
+ * Locale switcher control (`vi | en`).
  *
- * Vì sao là nút gạt hai lựa chọn thay vì menu xổ xuống: chỉ có hai ngôn ngữ, nên một
- * nút hiện cả hai lựa chọn vừa cho thấy ngay đang ở ngôn ngữ nào, vừa cho đổi chỉ bằng
- * một cú bấm. Menu xổ xuống sẽ cần hai cú bấm cho cùng một việc.
+ * Uses a two-option segmented toggle instead of a dropdown so both supported
+ * locales remain visible and switching takes a single click.
  */
 import { LOCALE_LIST } from '@marketing-agent/i18n'
 import { useI18n } from '../lib/i18n.tsx'
 
+/** Segmented button group for switching the active UI locale. */
 export function LocaleSwitcher({ compact = false }: { compact?: boolean }) {
   const { locale, setLocale, t } = useI18n()
 

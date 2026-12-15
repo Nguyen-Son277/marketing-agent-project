@@ -4,7 +4,7 @@ import type { TaskView } from './api.ts'
 import type { AgentPresetRecord, ArtifactRecord, AgentMessageRecord, KbAclRecord } from './types.ts'
 
 
-/** Thông tin một phòng ban trên khuôn viên văn phòng isometric 3D. */
+/** Metadata for a single department room on the isometric 3D office campus. */
 export interface OfficeRoom {
   readonly id: string
   readonly role: AgentRole
@@ -14,14 +14,14 @@ export interface OfficeRoom {
   readonly nameEn: string
   readonly descriptionVi: string
   readonly descriptionEn: string
-  readonly themeColor: string // Mã màu pastel đặc trưng cho phòng ban
+  readonly themeColor: string // Distinct pastel accent color for the department
   readonly gridX: number
   readonly gridY: number
   readonly width: number
   readonly height: number
 }
 
-/** Danh sách 11 phòng ban tương ứng 11 Agent trong khuôn viên văn phòng AI 3D. */
+/** The 11 department rooms corresponding to the 11 agents on the 3D AI office campus. */
 export const OFFICE_ROOMS: readonly OfficeRoom[] = [
   {
     id: 'marketing-leader',
@@ -250,7 +250,7 @@ export interface AgentMessageEventPayload extends OfficeInteraction {
   readonly conversationId?: string
 }
 
-/** Trạng thái trực quan theo thời gian thực của từng Agent trong khuôn viên văn phòng. */
+/** Real-time visual state of an individual agent on the office campus. */
 export interface AgentOfficeState {
   readonly agentDefId: string
   readonly role: AgentRole
@@ -282,7 +282,7 @@ export interface AgentOfficeState {
   readonly activeTools?: readonly string[]
 }
 
-/** Thống kê hoạt động của toàn khuôn viên văn phòng AI. */
+/** Aggregate activity statistics across the AI office campus. */
 export interface OfficeCampusStats {
   readonly totalAgents: number
   readonly activeAgents?: number
@@ -295,7 +295,7 @@ export interface OfficeCampusStats {
   readonly totalCostTodayUsd?: number
 }
 
-/** Phản hồi tổng quan khuôn viên văn phòng AI. */
+/** Overview payload for the AI office campus. */
 export interface OfficeOverviewResponse {
   readonly campus: {
     readonly width: number
@@ -309,7 +309,7 @@ export interface OfficeOverviewResponse {
   readonly recentInteractions: readonly OfficeInteraction[]
 }
 
-/** Phản hồi chi tiết bàn làm việc của một Agent. */
+/** Detailed desk inspection payload for a single agent. */
 export interface OfficeAgentDeskResponse {
   readonly agent: AgentOfficeState & { readonly id: string }
   readonly workstation: OfficeWorkstation
@@ -337,7 +337,7 @@ export interface OfficeAgentDeskResponse {
   }[]
 }
 
-/** Dữ liệu đầu vào giao việc nhanh từ văn phòng. */
+/** Input payload for dispatching a quick task from the office view. */
 export interface OfficeDispatchTaskInput {
   readonly assigneeRole: AgentRole
   readonly title: string
@@ -346,19 +346,19 @@ export interface OfficeDispatchTaskInput {
   readonly deadline?: string
 }
 
-/** Kết quả giao việc nhanh. */
+/** Response returned after dispatching a quick task. */
 export interface OfficeDispatchTaskResponse {
   readonly task: TaskView
   readonly agentState: AgentOfficeState
 }
 
-/** Danh sách tác vụ văn phòng. */
+/** List of tasks scoped to the office view. */
 export interface OfficeTasksResponse {
   readonly tasks: readonly TaskView[]
   readonly counts: Readonly<Record<TaskStatus, number>>
 }
 
-/** Phản hồi khi ping gõ cửa bàn làm việc. */
+/** Response returned when pinging an agent's desk. */
 export interface OfficeDeskPingResponse {
   readonly ok: boolean
   readonly role: AgentRole
@@ -366,7 +366,7 @@ export interface OfficeDeskPingResponse {
   readonly timestamp: string
 }
 
-/** Sự kiện stream SSE từ văn phòng. */
+/** Server-Sent Event emitted on the live office stream. */
 export interface OfficeStreamEvent {
   readonly type: string
   readonly companyId: string

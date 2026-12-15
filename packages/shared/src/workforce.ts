@@ -1,4 +1,4 @@
-/** Hợp đồng việc con người, độc lập với DAG việc agent. */
+/** Human workforce task contracts, independent of the agent task DAG. */
 import { z } from 'zod'
 import { EMPLOYEE_TASK_STATUSES, EMPLOYEE_TASK_KINDS, EMPLOYEE_REPORT_KINDS } from './domain.ts'
 export type WorkforceStatus = (typeof EMPLOYEE_TASK_STATUSES)[number]
@@ -23,7 +23,7 @@ export const workforceDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(v =>
   const d = new Date(`${v}T00:00:00Z`)
   return Number.isFinite(d.getTime()) && d.toISOString().slice(0,10) === v
 }, 'Ngày không hợp lệ')
-/** Ngày Việt Nam không lệ thuộc timezone của máy chạy server/trình duyệt. */
+/** Current calendar date in Vietnam (UTC+7), independent of server/browser timezone. */
 export function vietnamDate(value: Date = new Date()): string { return new Date(value.getTime() + 7 * 3600000).toISOString().slice(0,10) }
 export function addWorkDays(day: string, count: number): string { return new Date(new Date(`${day}T00:00:00Z`).getTime() + count * 86400000).toISOString().slice(0,10) }
 export function workforceWeek(day: string): string {

@@ -1,32 +1,31 @@
 /**
- * Ngôn ngữ hệ thống hỗ trợ.
+ * Supported system locales and metadata.
  *
- * Vì sao chỉ hai ngôn ngữ và khai báo ở một chỗ: mọi quyết định về ngôn ngữ (chọn
- * mặc định, thứ tự ưu tiên khi trình duyệt gửi nhiều thứ tiếng, nhãn hiển thị trên
- * nút chuyển) đều đọc từ danh sách này. Thêm ngôn ngữ thứ ba chỉ cần thêm một mục
- * ở đây cộng một catalog — không phải sửa logic rải rác.
+ * Centralizes every locale capability (default, fallback, switcher labels,
+ * HTML `lang`, and `Intl` tag) so adding another language only requires one
+ * entry here plus its message catalog.
  */
 
 export const LOCALES = ['vi', 'en'] as const
 
 export type Locale = (typeof LOCALES)[number]
 
-/** Ngôn ngữ dùng khi không xác định được lựa chọn nào. */
+/** Default locale used when no user or browser preference can be resolved. */
 export const DEFAULT_LOCALE: Locale = 'vi'
 
-/** Ngôn ngữ dùng khi một khoá chưa có bản dịch ở ngôn ngữ đang chọn. */
+/** Fallback locale used when a translation key is missing in the active locale. */
 export const FALLBACK_LOCALE: Locale = 'vi'
 
 export interface LocaleCapability {
-  /** Mã ISO 639-1: giá trị lưu trong CSDL và gửi giữa client–server. */
+  /** ISO 639-1 code persisted in the database and exchanged between client and server. */
   readonly code: Locale
-  /** Nhãn hiển thị trên nút chuyển ngôn ngữ. */
+  /** Short switcher button label. */
   readonly label: string
-  /** Tên đầy đủ, dùng cho thuộc tính aria-label và trang cài đặt. */
+  /** Native full language name used for `aria-label` and settings displays. */
   readonly name: string
-  /** Thẻ dùng cho `<html lang>`; cũng là cơ sở cho định dạng ngày/số. */
+  /** Value assigned to `<html lang>`. */
   readonly htmlLang: string
-  /** Mã dùng với `Intl.NumberFormat` / `Intl.DateTimeFormat`. */
+  /** BCP 47 tag passed to `Intl.NumberFormat` and `Intl.DateTimeFormat`. */
   readonly intlTag: string
 }
 
@@ -35,20 +34,17 @@ export const LOCALE_CAPABILITIES: Readonly<Record<Locale, LocaleCapability>> = {
   en: { code: 'en', label: 'EN', name: 'English', htmlLang: 'en', intlTag: 'en-US' },
 }
 
-/** Danh sách để giao diện duyệt khi vẽ nút chuyển ngôn ngữ, theo thứ tự hiển thị. */
+/** Ordered list of locale capabilities for rendering switcher controls. */
 export const LOCALE_LIST: readonly LocaleCapability[] = LOCALES.map((code) => LOCALE_CAPABILITIES[code])
 
-/** Kiểm tra một chuỗi bất kỳ có phải ngôn ngữ được hỗ trợ. */
+/** Type guard verifying whether an arbitrary value is a supported {@link Locale}. */
 export function isLocale(value: unknown): value is Locale {
   return typeof value === 'string' && (LOCALES as readonly string[]).includes(value)
 }
 
 /**
- * Chuẩn hoá một thẻ ngôn ngữ về ngôn ngữ được hỗ trợ gần nhất.
- *
- * Chấp nhận thẻ đầy đủ và thẻ rút gọn vì trình duyệt gửi nhiều dạng: `vi`, `vi-VN`,
- * `en-US`, `en-GB`. So khớp cả thẻ đầy đủ (không phân biệt hoa thường) rồi mới tới
- * phần ngôn ngữ chính — đây là hành vi mà tiêu chuẩn HTTP gọi là language range.
+ * Normalize a language tag (`vi`, `vi-VN`, `en-US`, `en_GB`, etc.) to the
+ * closest supported locale, matching full tags first and primary subtags second.
  */
 export function normalizeLocaleTag(tag: string): Locale | undefined {
   const trimmed = tag.trim().toLowerCase()
@@ -58,12 +54,12 @@ export function normalizeLocaleTag(tag: string): Locale | undefined {
     if (trimmed === code) return code
     if (trimmed === LOCALE_CAPABILITIES[code].intlTag.toLowerCase()) return code
   }
-  // Thẻ rút gọn: `vi-VN` → `vi`, và cả `vi_HN` (một số hệ thống dùng gạch dưới).
+  // Extract primary language subtag from hyphenated or underscored tags (e.g., `vi-VN`, `vi_HN`).
   const primary = trimmed.split(/[-_]/)[0] ?? ''
   return isLocale(primary) ? primary : undefined
 }
 
-/** Thẻ `Intl` của một ngôn ngữ, để định dạng ngày và số. */
+/** Return the `Intl` locale tag corresponding to a supported locale. */
 export function intlTagFor(locale: Locale): string {
   return LOCALE_CAPABILITIES[locale].intlTag
 }

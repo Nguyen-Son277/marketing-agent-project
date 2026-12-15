@@ -1,0 +1,225 @@
+//! Async SMTP client supporting implicit TLS (port 465) and STARTTLS (port 587)
+//! with `AUTH LOGIN` and RFC 5322 UTF-8 MIME messages.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+use rustls::pki_types::ServerName;
+use rustls::{ClientConfig, RootCertStore};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+
+use ma_core::{AppError, AppResult};
+
+/// Decrypted SMTP connection credentials from `integrations` (`kind = 'email-smtp'`).
+#[derive(Debug, Clone)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub password: String,
+    pub from: String,
+    pub secure: bool,
+}
+
+/// Outbound email payload.
+#[derive(Debug, Clone)]
+pub struct EmailPayload {
+    pub to: String,
+    pub subject: String,
+    pub body: String,
+}
+
+/// Verifies SMTP TCP/TLS connectivity and `AUTH LOGIN` credentials without sending mail.
+pub async fn verify_smtp_connection(cfg: &SmtpConfig) -> AppResult<()> {
+    tokio::time::timeout(Duration::from_secs(15), smtp_session(cfg, None))
+        .await
+        .map_err(|_| AppError::tool_error("SMTP connection timed out."))?
+}
+
+/// Sends a single UTF-8 plain-text email over SMTP TLS/STARTTLS.
+pub async fn send_smtp_email(cfg: &SmtpConfig, payload: &EmailPayload) -> AppResult<()> {
+    tokio::time::timeout(Duration::from_secs(25), smtp_session(cfg, Some(payload)))
+        .await
+        .map_err(|_| AppError::tool_error("SMTP send timed out."))?
+}
+
+fn build_tls_connector() -> TlsConnector {
+    let mut roots = RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let config = ClientConfig::builder()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    TlsConnector::from(Arc::new(config))
+}
+
+async fn smtp_session(cfg: &SmtpConfig, mail: Option<&EmailPayload>) -> AppResult<()> {
+    let addr = format!("{}:{}", cfg.host, cfg.port);
+    let tcp = TcpStream::connect(&addr)
+        .await
+        .map_err(|e| AppError::tool_error(format!("SMTP connect to {addr} failed: {e}")))?;
+
+    if cfg.secure || cfg.port == 465 {
+        let connector = build_tls_connector();
+        let server_name = ServerName::try_from(cfg.host.clone())
+            .map_err(|_| AppError::validation("Invalid SMTP host for TLS."))?;
+        let tls = connector
+            .connect(server_name, tcp)
+            .await
+            .map_err(|e| AppError::tool_error(format!("SMTP TLS handshake failed: {e}")))?;
+        run_smtp_commands(tls, cfg, mail, false).await
+    } else {
+        // Plain TCP -> EHLO -> optional STARTTLS upgrade.
+        let mut reader = BufReader::new(tcp);
+        expect_code(&mut reader, 220).await?;
+        send_cmd(&mut reader, "EHLO marketing-agent.local").await?;
+        let ehlo_resp = expect_code(&mut reader, 250).await?;
+        if ehlo_resp.to_ascii_uppercase().contains("STARTTLS") {
+            send_cmd(&mut reader, "STARTTLS").await?;
+            expect_code(&mut reader, 220).await?;
+            let raw_tcp = reader.into_inner();
+            let connector = build_tls_connector();
+            let server_name = ServerName::try_from(cfg.host.clone())
+                .map_err(|_| AppError::validation("Invalid SMTP host for STARTTLS."))?;
+            let tls = connector
+                .connect(server_name, raw_tcp)
+                .await
+                .map_err(|e| AppError::tool_error(format!("SMTP STARTTLS failed: {e}")))?;
+            run_smtp_commands(tls, cfg, mail, true).await
+        } else {
+            run_post_ehlo(reader, cfg, mail).await
+        }
+    }
+}
+
+async fn run_smtp_commands<S>(
+    stream: S,
+    cfg: &SmtpConfig,
+    mail: Option<&EmailPayload>,
+    already_greeted: bool,
+) -> AppResult<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut reader = BufReader::new(stream);
+    if !already_greeted {
+        expect_code(&mut reader, 220).await?;
+    }
+    send_cmd(&mut reader, "EHLO marketing-agent.local").await?;
+    expect_code(&mut reader, 250).await?;
+    run_post_ehlo(reader, cfg, mail).await
+}
+
+async fn run_post_ehlo<S>(
+    mut reader: BufReader<S>,
+    cfg: &SmtpConfig,
+    mail: Option<&EmailPayload>,
+) -> AppResult<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    if !cfg.username.is_empty() {
+        send_cmd(&mut reader, "AUTH LOGIN").await?;
+        expect_code(&mut reader, 334).await?;
+        send_cmd(&mut reader, &STANDARD.encode(cfg.username.as_bytes())).await?;
+        expect_code(&mut reader, 334).await?;
+        send_cmd(&mut reader, &STANDARD.encode(cfg.password.as_bytes())).await?;
+        expect_code(&mut reader, 235).await?;
+    }
+
+    if let Some(payload) = mail {
+        let from_addr = extract_email_addr(&cfg.from);
+        let to_addr = extract_email_addr(&payload.to);
+        send_cmd(&mut reader, &format!("MAIL FROM:<{from_addr}>")).await?;
+        expect_code(&mut reader, 250).await?;
+        send_cmd(&mut reader, &format!("RCPT TO:<{to_addr}>")).await?;
+        expect_code(&mut reader, 250).await?;
+        send_cmd(&mut reader, "DATA").await?;
+        expect_code(&mut reader, 354).await?;
+
+        let subject_b64 = STANDARD.encode(payload.subject.as_bytes());
+        let body_b64 = STANDARD.encode(payload.body.as_bytes());
+        let mime = format!(
+            "From: {}\r\nTo: {}\r\nSubject: =?UTF-8?B?{}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n.\r\n",
+            sanitize_header(&cfg.from),
+            sanitize_header(&payload.to),
+            subject_b64,
+            body_b64
+        );
+        reader
+            .get_mut()
+            .write_all(mime.as_bytes())
+            .await
+            .map_err(|e| AppError::tool_error(format!("SMTP write DATA failed: {e}")))?;
+        reader
+            .get_mut()
+            .flush()
+            .await
+            .map_err(|e| AppError::tool_error(format!("SMTP flush failed: {e}")))?;
+        expect_code(&mut reader, 250).await?;
+    }
+
+    let _ = send_cmd(&mut reader, "QUIT").await;
+    Ok(())
+}
+
+async fn send_cmd<S: AsyncRead + AsyncWrite + Unpin>(
+    reader: &mut BufReader<S>,
+    cmd: &str,
+) -> AppResult<()> {
+    reader
+        .get_mut()
+        .write_all(format!("{cmd}\r\n").as_bytes())
+        .await
+        .map_err(|e| AppError::tool_error(format!("SMTP write failed: {e}")))?;
+    reader
+        .get_mut()
+        .flush()
+        .await
+        .map_err(|e| AppError::tool_error(format!("SMTP flush failed: {e}")))?;
+    Ok(())
+}
+
+async fn expect_code<S: AsyncRead + AsyncWrite + Unpin>(
+    reader: &mut BufReader<S>,
+    expected: u16,
+) -> AppResult<String> {
+    let mut full = String::new();
+    loop {
+        let mut line = String::new();
+        let n = reader
+            .read_line(&mut line)
+            .await
+            .map_err(|e| AppError::tool_error(format!("SMTP read failed: {e}")))?;
+        if n == 0 {
+            return Err(AppError::tool_error("SMTP server closed connection unexpectedly."));
+        }
+        full.push_str(&line);
+        if line.len() >= 4 && &line.as_bytes()[3..4] == b" " {
+            let code = line[..3].parse::<u16>().unwrap_or(0);
+            if code != expected {
+                return Err(AppError::tool_error(format!(
+                    "SMTP expected {expected} but received: {}",
+                    line.trim()
+                )));
+            }
+            return Ok(full);
+        }
+    }
+}
+
+fn sanitize_header(s: &str) -> String {
+    s.replace(['\r', '\n'], " ")
+}
+
+fn extract_email_addr(raw: &str) -> String {
+    if let (Some(start), Some(end)) = (raw.find('<'), raw.find('>')) {
+        if end > start + 1 {
+            return raw[start + 1..end].trim().to_string();
+        }
+    }
+    raw.trim().to_string()
+}

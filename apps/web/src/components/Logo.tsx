@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 
-/** Biểu tượng trang trí, luôn đi cùng tên ứng dụng hoặc tiêu đề màn hình. */
+/** Decorative brand mark paired with the application title or screen heading. */
 export function Logo({ size = 32 }: { readonly size?: number }): ReactNode {
   return (
     <img

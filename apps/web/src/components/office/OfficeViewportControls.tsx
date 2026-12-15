@@ -27,7 +27,7 @@ export const OfficeViewportControls = memo(function OfficeViewportControls({
 
   return (
     <>
-      {/* Chuyển đổi chế độ xem (3D Campus vs 2D Floor Plan) */}
+      {/* Toggle view mode (3D Campus vs 2D Floor Plan) */}
       <div className="office-mode-switch">
         <button
           type="button"
@@ -46,7 +46,7 @@ export const OfficeViewportControls = memo(function OfficeViewportControls({
           📐 {t('office.actions.floorPlan')}
         </button>
 
-        {/* Lọc trạng thái */}
+        {/* Status filter */}
         <select
           value={filterStatus}
           onChange={(e) => onFilterChange(e.target.value as OfficeFilterStatus)}
@@ -62,7 +62,7 @@ export const OfficeViewportControls = memo(function OfficeViewportControls({
         </select>
       </div>
 
-      {/* Cụm nút Zoom In, Zoom Out, Reset Campus View */}
+      {/* Zoom In, Zoom Out, Reset Campus View controls */}
       <div className="office-controls">
         <button
           type="button"

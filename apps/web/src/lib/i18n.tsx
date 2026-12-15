@@ -1,14 +1,9 @@
 /**
- * Lớp đa ngôn ngữ cho giao diện.
+ * Internationalization layer for the web application.
  *
- * Vì sao dùng `react-i18next` ở đây thay vì tự viết context: nó xử lý sẵn việc
- * component vẽ lại khi đổi ngôn ngữ. Đổi ngôn ngữ phải áp dụng NGAY trên toàn bộ màn
- * hình đang mở, không cần tải lại trang — tự viết thì phải chống lại việc React bỏ
- * qua cập nhật ở những component đã ghi nhớ kết quả dịch.
- *
- * Vì sao lựa chọn ngôn ngữ lưu ở `localStorage` chứ không ở server: đây là sở thích
- * của từng người và phải áp dụng được cả ở màn hình đăng nhập, tức là trước khi có
- * phiên. Lưu ở server sẽ khiến người chưa đăng nhập không đổi được ngôn ngữ.
+ * Uses `react-i18next` so switching locale immediately re-renders all mounted
+ * screens without a page reload. Locale choice lives in `localStorage` rather
+ * than on the server so unauthenticated screens (such as login) honor it too.
  */
 import { useCallback, useMemo, type ReactNode } from 'react'
 import { I18nextProvider, useTranslation } from 'react-i18next'
@@ -29,7 +24,7 @@ import { ApiError } from './api.ts'
 
 export { applyLang as applyDocumentLang }
 
-/** Khởi tạo một instance i18next riêng cho giao diện. */
+/** Create and initialize a dedicated i18next instance for the web client. */
 export function createWebI18n(): I18nInstance {
   const instance = i18next.createInstance()
   void instance.use(initReactI18next).init({
@@ -38,22 +33,20 @@ export function createWebI18n(): I18nInstance {
     resources: { vi: { translation: vi }, en: { translation: en } },
     interpolation: { escapeValue: false },
     returnNull: false,
-    // Không ghi log ra console người dùng: gói đã có test bảo đảm đủ khoá.
+    // Keep console clean; catalog key parity is enforced by unit tests.
     debug: false,
   })
   return instance
 }
 
+/** Provider wrapping the app in the configured i18next instance. */
 export function I18nProvider({ instance, children }: { instance: I18nInstance; children: ReactNode }) {
   return <I18nextProvider i18n={instance}>{children}</I18nextProvider>
 }
 
 /**
- * Hook dịch, gõ kiểu theo catalog.
- *
- * Vì sao không dùng thẳng `useTranslation` của react-i18next: hàm `t` của nó nhận
- * `string`, nên một khoá sai vẫn biên dịch. Hook này gò kiểu khoá về `MessageKey`, nhờ
- * đó gõ nhầm khoá là lỗi biên dịch — cùng mục tiêu với phía server.
+ * Typed localization hook enforcing valid catalog {@link MessageKey}s at
+ * compile time alongside locale-aware date, number, currency, and error helpers.
  */
 export function useI18n(): {
   t: (key: MessageKey, params?: MessageParams) => string
@@ -71,9 +64,7 @@ export function useI18n(): {
   const setLocale = useCallback(
     (next: Locale) => {
       void instance.changeLanguage(next)
-      // Ghi qua `locale-store` để `lib/api.ts` cũng thấy ngôn ngữ mới cho các yêu cầu
-      // tiếp theo — nếu chỉ đổi trong React thì header `Accept-Language` sẽ vẫn là
-      // ngôn ngữ cũ và thông báo lỗi trả về sai ngôn ngữ.
+      // Persist via `locale-store` so `lib/api.ts` sends the updated `Accept-Language` header immediately.
       applyLang(next)
       writeLocale(next)
     },
@@ -90,12 +81,11 @@ export function useI18n(): {
       locale,
       setLocale,
       /**
-       * Dịch một lỗi bất kỳ thành câu hiển thị được, theo ngôn ngữ đang chọn.
+       * Translate an arbitrary error into a user-facing message for the active locale.
        *
-       * Vì sao cần hàm này thay vì dùng thẳng `error.message`: backend đã dịch theo
-       * `Accept-Language` lúc gọi, nhưng người dùng có thể đổi ngôn ngữ sau đó. Có
-       * `messageKey` thì dịch lại cho khớp màn hình; không có thì dùng câu backend trả
-       * về, và nếu khoá lạ thì vẫn có câu dự phòng — không bao giờ trắng chữ.
+       * Prefers `ApiError.messageKey` so error messages update even if the user
+       * switches UI language after the request fails, then falls back to backend
+       * message text or a generic error string.
        */
       translateError: (error) => {
         const key = error instanceof ApiError ? error.messageKey : undefined
@@ -132,8 +122,7 @@ export function useI18n(): {
       },
       formatCurrencyUsd: (value) => {
         if (!Number.isFinite(value)) return '—'
-        // Chi phí model lưu bằng USD; đổi sang tiền bản địa cần tỉ giá, mà tỉ giá cứng
-        // trong mã nguồn là thông tin sai dần theo thời gian.
+        // Model costs are stored in USD; avoid hardcoding stale FX conversion rates.
         return new Intl.NumberFormat(tag, {
           style: 'currency',
           currency: 'USD',

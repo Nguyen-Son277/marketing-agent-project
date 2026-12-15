@@ -1,19 +1,20 @@
 /**
- * Điểm vào dành cho trình duyệt.
+ * Browser-safe entry point.
  *
- * Vì sao cần tệp này thay vì dùng chung `index.ts`: `index.ts` re-export `crypto-util.ts`
- * (dùng `node:crypto`), nên bất kỳ VALUE import nào từ gói này cũng kéo `node:crypto`
- * vào bundle và làm hỏng build giao diện. Ở đây chỉ export những module thuần:
+ * Why this exists separately from `index.ts`: `index.ts` re-exports `crypto-util.ts`
+ * (which imports `node:crypto`), so any value import from this package would pull
+ * `node:crypto` into the browser bundle and break the web build. Only pure modules
+ * are re-exported here:
  *
- *  - `domain.ts`  — hằng số và union type, không phụ thuộc gì
- *  - `api.ts`     — hợp đồng API, chỉ type + một bảng đường dẫn
- *  - `errors.ts`  — AppError, dùng được cả hai phía
- *  - `schemas.ts` — zod (chạy được trong trình duyệt)
- *  - `types.ts`   — toàn type, bị xoá khi biên dịch
- *  - `util.ts`    — tiện ích thuần, KHÔNG có `node:*`
+ *  - `domain.ts`  — dependency-free constants and union types
+ *  - `api.ts`     — API contracts (types plus a route table)
+ *  - `errors.ts`  — AppError, usable on both client and server
+ *  - `schemas.ts` — Zod validation schemas (browser-compatible)
+ *  - `types.ts`   — TypeScript types only (erased at compile time)
+ *  - `util.ts`    — pure utilities with no `node:*` imports
  *
- * Tuyệt đối không thêm `crypto-util.ts` vào đây. Giao diện không cần sinh id hay
- * băm nội dung; nếu một màn hình cần, hãy để server làm và trả kết quả về.
+ * Never add `crypto-util.ts` here. The web UI does not generate IDs or hash content;
+ * delegate those operations to the server when needed.
  */
 export * from './domain.ts'
 export * from './errors.ts'
@@ -23,7 +24,6 @@ export * from './util.ts'
 export * from './api.ts'
 export * from './workforce.ts'
 export * from './workflow.ts'
-export * from './daily-reports.ts'
 export * from './notifications.ts'
 export * from './chat-attachments.ts'
 export * from './social-browser.ts'

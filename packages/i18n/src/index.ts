@@ -1,9 +1,9 @@
 /**
- * Đa ngôn ngữ (vi/en) cho cả server và giao diện.
+ * Shared internationalization (`vi` / `en`) package for both server and web UI.
  *
- * Gói này cố ý KHÔNG phụ thuộc package nội bộ nào khác: tầng thấp (`db`, `kb`, `llm`)
- * cần dịch thông báo lỗi, mà những tầng đó phải giữ thuần và không được kéo theo
- * nghiệp vụ. Chỉ phụ thuộc `i18next`.
+ * Intentionally depends on no other internal workspace packages so low-level
+ * layers (`db`, `kb`, `llm`) can translate error messages without pulling in
+ * domain logic. Only depends on `i18next`.
  */
 export {
   LOCALES,
@@ -29,5 +29,5 @@ export type { MessageKey, MessageParams, Translate, Catalog } from './translator
 
 export { parseAcceptLanguage, resolveLocale } from './resolve.ts'
 
-/** Tiện ích định dạng ngày và số theo ngôn ngữ, để giao diện không hard-code locale. */
+/** Locale-aware date, number, and USD currency formatting helpers. */
 export { formatDate, formatDateTime, formatNumber, formatCurrencyUsd } from './format.ts'

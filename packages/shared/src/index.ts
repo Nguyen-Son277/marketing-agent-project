@@ -1,8 +1,8 @@
 /*
- * Điểm vào cho Node (server, CLI, và mọi package).
+ * Entry point for Node runtimes (server, CLI, and backend packages).
  *
- * Giao diện web KHÔNG dùng tệp này — hãy dùng `browser.ts`. `crypto-util.ts` cần
- * `node:crypto`, nên nếu bundle trình duyệt trỏ vào đây thì build sẽ hỏng.
+ * The web client must NOT import this file — use `browser.ts` instead.
+ * `crypto-util.ts` depends on `node:crypto`, which breaks the browser bundle.
  */
 export * from './crypto-util.ts'
 export * from './domain.ts'
@@ -13,7 +13,6 @@ export * from './util.ts'
 export * from './api.ts'
 export * from './workforce.ts'
 export * from './workflow.ts'
-export * from './daily-reports.ts'
 export * from './notifications.ts'
 export * from './chat-attachments.ts'
 export * from './social-browser.ts'

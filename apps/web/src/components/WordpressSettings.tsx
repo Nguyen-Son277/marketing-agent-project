@@ -1,20 +1,23 @@
+/**
+ * WordPress site connections management panel inside Company Settings.
+ */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { BrowserOverview, WordpressSiteView } from '@marketing-agent/shared'
 import { api, ApiError, request } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
 import { useSession } from '../lib/session.tsx'
 import { useSettingsTabActive } from './SettingsTabs.tsx'
-import { HopThoai, HopThoaiXacNhan } from './HopThoai.tsx'
+import { ConfirmDialog, Dialog } from './Dialog.tsx'
 import {
+  Alert,
+  Badge,
+  Button,
   Card,
-  DangTai,
-  Nhan,
-  Nut,
-  OChon,
-  ONhap,
-  ThongBao,
-  Trong,
-  Truong,
+  EmptyState,
+  FormField,
+  LoadingSpinner,
+  SelectInput,
+  TextInput,
 } from './ui.tsx'
 
 interface BridgeCapability {
@@ -24,6 +27,7 @@ interface BridgeCapability {
   elementor?: boolean
 }
 
+/** Settings panel for connecting, testing, editing, and revoking WordPress sites. */
 export function WordpressSettings({ companyId }: { companyId: string }): ReactNode {
   const { company } = useSession()
   const { t, formatDateTime } = useI18n()
@@ -32,18 +36,18 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
 
   const [sites, setSites] = useState<readonly WordpressSiteView[] | null>(null)
   const [channels, setChannels] = useState<BrowserOverview['channels']>([])
-  const [dangTai, setDangTai] = useState(true)
-  const [loi, setLoi] = useState<string | null>(null)
-  const [thongBao, setThongBao] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   // Dialog state
-  const [hopThoaiMo, setHopThoaiMo] = useState(false)
-  const [siteDangSua, setSiteDangSua] = useState<WordpressSiteView | null>(null)
-  const [siteChoXoa, setSiteChoXoa] = useState<WordpressSiteView | null>(null)
-  const [dangXoa, setDangXoa] = useState(false)
-  const [dangLuu, setDangLuu] = useState(false)
-  const [loiLuu, setLoiLuu] = useState<string | null>(null)
-  const [dangTestId, setDangTestId] = useState<string | null>(null)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editingSite, setEditingSite] = useState<WordpressSiteView | null>(null)
+  const [siteToRevoke, setSiteToRevoke] = useState<WordpressSiteView | null>(null)
+  const [revoking, setRevoking] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [testingSiteId, setTestingSiteId] = useState<string | null>(null)
 
   // Form state
   const [name, setName] = useState('')
@@ -54,38 +58,34 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
   const [browserChannelId, setBrowserChannelId] = useState('')
   const [seoPlugin, setSeoPlugin] = useState<'' | 'yoast' | 'rankmath'>('')
 
-  const taiLai = useCallback(async () => {
+  const reload = useCallback(async () => {
     try {
-      const [sRes, bRes] = await Promise.all([
+      const [sitesRes, browserRes] = await Promise.all([
         api.wordpressSites(companyId),
         request<BrowserOverview>(`/api/companies/${encodeURIComponent(companyId)}/social-browser`).catch(() => ({ channels: [] })),
       ])
-      setSites(sRes.sites)
-      setChannels(bRes.channels || [])
-    } catch (e) {
-      setLoi(e instanceof ApiError ? e.message : t('common.cannotConnectServer'))
+      setSites(sitesRes.sites)
+      setChannels(browserRes.channels || [])
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : t('common.cannotConnectServer'))
     } finally {
-      setDangTai(false)
+      setLoading(false)
     }
   }, [companyId, t])
 
   useEffect(() => {
-    let cancelled = false
-    setDangTai(true)
-    setLoi(null)
-    setThongBao(null)
-    void taiLai()
-    return () => {
-      cancelled = true
-    }
-  }, [taiLai])
+    setLoading(true)
+    setError(null)
+    setNotice(null)
+    void reload()
+  }, [reload])
 
   // Reload when tab becomes active again
   useEffect(() => {
     if (tabActive) {
-      void taiLai()
+      void reload()
     }
-  }, [tabActive, taiLai])
+  }, [tabActive, reload])
 
   function resetForm(): void {
     setName('')
@@ -95,17 +95,17 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
     setEnvironment('production')
     setBrowserChannelId('')
     setSeoPlugin('')
-    setLoiLuu(null)
+    setSaveError(null)
   }
 
-  function moThemMoi(): void {
-    setSiteDangSua(null)
+  function openCreateDialog(): void {
+    setEditingSite(null)
     resetForm()
-    setHopThoaiMo(true)
+    setDialogOpen(true)
   }
 
-  function moSua(site: WordpressSiteView): void {
-    setSiteDangSua(site)
+  function openEditDialog(site: WordpressSiteView): void {
+    setEditingSite(site)
     setName(site.name)
     setUrl(site.url)
     setUsername(site.username)
@@ -113,39 +113,39 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
     setEnvironment(site.environment === 'staging' ? 'staging' : 'production')
     setBrowserChannelId(site.browserChannelId ?? '')
     setSeoPlugin((site.seoPlugin as '' | 'yoast' | 'rankmath') ?? '')
-    setLoiLuu(null)
-    setHopThoaiMo(true)
+    setSaveError(null)
+    setDialogOpen(true)
   }
 
-  function dongHopThoai(): void {
-    setHopThoaiMo(false)
-    setSiteDangSua(null)
+  function closeDialog(): void {
+    setDialogOpen(false)
+    setEditingSite(null)
     resetForm()
   }
 
-  async function luu(): Promise<void> {
-    setLoiLuu(null)
+  async function handleSave(): Promise<void> {
+    setSaveError(null)
     if (!name.trim()) {
-      setLoiLuu(t('settings.wordpress.form.siteName') + ' không được để trống')
+      setSaveError(t('settings.wordpress.form.siteName') + ' không được để trống')
       return
     }
-    if (!siteDangSua && !url.trim()) {
-      setLoiLuu(t('settings.wordpress.form.siteUrl') + ' không được để trống')
+    if (!editingSite && !url.trim()) {
+      setSaveError(t('settings.wordpress.form.siteUrl') + ' không được để trống')
       return
     }
     if (!username.trim()) {
-      setLoiLuu(t('settings.wordpress.form.username') + ' không được để trống')
+      setSaveError(t('settings.wordpress.form.username') + ' không được để trống')
       return
     }
-    if (!siteDangSua && !password.trim()) {
-      setLoiLuu(t('settings.wordpress.form.password') + ' không được để trống')
+    if (!editingSite && !password.trim()) {
+      setSaveError(t('settings.wordpress.form.password') + ' không được để trống')
       return
     }
 
-    setDangLuu(true)
+    setSaving(true)
     try {
-      if (siteDangSua) {
-        await api.updateWordpressSite(companyId, siteDangSua.id, {
+      if (editingSite) {
+        await api.updateWordpressSite(companyId, editingSite.id, {
           name: name.trim(),
           username: username.trim(),
           browserChannelId: browserChannelId || null,
@@ -153,7 +153,7 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
           environment,
           ...(password ? { applicationPassword: password } : {}),
         })
-        setThongBao('Đã cập nhật kết nối website')
+        setNotice('Đã cập nhật kết nối website')
       } else {
         await api.createWordpressSite(companyId, {
           name: name.trim(),
@@ -164,45 +164,45 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
           browserChannelId: browserChannelId || null,
           seoPlugin: seoPlugin || null,
         })
-        setThongBao('Đã thêm kết nối website mới')
+        setNotice('Đã thêm kết nối website mới')
       }
-      dongHopThoai()
-      await taiLai()
-    } catch (e) {
-      setLoiLuu(e instanceof Error ? e.message : String(e))
+      closeDialog()
+      await reload()
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      setDangLuu(false)
+      setSaving(false)
     }
   }
 
-  async function kiemTra(site: WordpressSiteView): Promise<void> {
-    setDangTestId(site.id)
-    setLoi(null)
-    setThongBao(null)
+  async function handleTest(site: WordpressSiteView): Promise<void> {
+    setTestingSiteId(site.id)
+    setError(null)
+    setNotice(null)
     try {
       await api.testWordpressSite(companyId, site.id)
-      setThongBao(t('settings.wordpress.testSuccess'))
-      await taiLai()
-    } catch (e) {
-      setLoi(t('settings.wordpress.testFailed', { error: e instanceof Error ? e.message : String(e) }))
+      setNotice(t('settings.wordpress.testSuccess'))
+      await reload()
+    } catch (cause) {
+      setError(t('settings.wordpress.testFailed', { error: cause instanceof Error ? cause.message : String(cause) }))
     } finally {
-      setDangTestId(null)
+      setTestingSiteId(null)
     }
   }
 
-  async function xacNhanXoa(): Promise<void> {
-    if (!siteChoXoa) return
-    setDangXoa(true)
-    setLoi(null)
+  async function handleConfirmRevoke(): Promise<void> {
+    if (!siteToRevoke) return
+    setRevoking(true)
+    setError(null)
     try {
-      await api.deleteWordpressSite(companyId, siteChoXoa.id)
-      setThongBao('Đã thu hồi kết nối website')
-      setSiteChoXoa(null)
-      await taiLai()
-    } catch (e) {
-      setLoi(e instanceof Error ? e.message : String(e))
+      await api.deleteWordpressSite(companyId, siteToRevoke.id)
+      setNotice('Đã thu hồi kết nối website')
+      setSiteToRevoke(null)
+      await reload()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      setDangXoa(false)
+      setRevoking(false)
     }
   }
 
@@ -219,28 +219,28 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
 
   const browserOptions = [
     { value: '', label: t('settings.wordpress.form.noBrowser') },
-    ...channels.map((c) => ({ value: c.id, label: c.name })),
+    ...channels.map((channel) => ({ value: channel.id, label: channel.name })),
   ]
 
   return (
     <Card
-      tieuDe={t('settings.wordpress.title')}
-      phu={t('settings.wordpress.subtitle')}
-      hanhDong={
+      title={t('settings.wordpress.title')}
+      subtitle={t('settings.wordpress.subtitle')}
+      action={
         manage ? (
-          <Nut nho onClick={moThemMoi}>
+          <Button small onClick={openCreateDialog}>
             {t('settings.wordpress.add')}
-          </Nut>
+          </Button>
         ) : null
       }
     >
-      {loi ? <ThongBao loai="loi">{loi}</ThongBao> : null}
-      {thongBao ? <ThongBao loai="thanh-cong">{thongBao}</ThongBao> : null}
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      {notice ? <Alert tone="success">{notice}</Alert> : null}
 
-      {dangTai ? <DangTai nhan={t('common.loading')} /> : null}
+      {loading ? <LoadingSpinner label={t('common.loading')} /> : null}
 
-      {!dangTai && sites?.length === 0 ? (
-        <Trong>
+      {!loading && sites?.length === 0 ? (
+        <EmptyState>
           <div style={{ textAlign: 'center', padding: '16px 0' }}>
             <p style={{ fontWeight: 600, fontSize: 16, margin: '0 0 6px' }}>
               {t('settings.wordpress.empty.title')}
@@ -249,19 +249,19 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
               {t('settings.wordpress.empty.desc')}
             </p>
             {manage && (
-              <Nut nho onClick={moThemMoi}>
+              <Button small onClick={openCreateDialog}>
                 {t('settings.wordpress.add')}
-              </Nut>
+              </Button>
             )}
           </div>
-        </Trong>
+        </EmptyState>
       ) : null}
 
-      {!dangTai && sites && sites.length > 0 ? (
+      {!loading && sites && sites.length > 0 ? (
         <div className="cot" style={{ gap: 14 }}>
           {sites.map((site) => {
             const bridge = site.capabilities?.bridge as BridgeCapability | undefined
-            const channelName = channels.find((c) => c.id === site.browserChannelId)?.name
+            const channelName = channels.find((channel) => channel.id === site.browserChannelId)?.name
 
             return (
               <div
@@ -284,46 +284,46 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
                     >
                       {site.url} ↗
                     </a>
-                    <Nhan loai={site.environment === 'production' ? 'chinh' : 'canh-bao'}>
+                    <Badge tone={site.environment === 'production' ? 'primary' : 'warning'}>
                       {site.environment === 'production'
                         ? t('settings.wordpress.form.envProduction')
                         : t('settings.wordpress.form.envStaging')}
-                    </Nhan>
-                    <Nhan loai={site.enabled ? 'thanh-cong' : 'mo'}>
+                    </Badge>
+                    <Badge tone={site.enabled ? 'success' : 'muted'}>
                       {site.enabled
                         ? t('settings.wordpress.status.enabled')
                         : t('settings.wordpress.status.revoked')}
-                    </Nhan>
+                    </Badge>
                   </div>
 
                   <div className="hang" style={{ gap: 6 }}>
                     {manage && site.enabled && (
                       <>
-                        <Nut
-                          nho
-                          onClick={() => void kiemTra(site)}
-                          dangTai={dangTestId === site.id}
-                          disabled={Boolean(dangTestId)}
+                        <Button
+                          small
+                          onClick={() => void handleTest(site)}
+                          loading={testingSiteId === site.id}
+                          disabled={Boolean(testingSiteId)}
                         >
                           {t('settings.wordpress.test')}
-                        </Nut>
-                        <Nut nho bien="phu" onClick={() => moSua(site)}>
+                        </Button>
+                        <Button small variant="secondary" onClick={() => openEditDialog(site)}>
                           {t('settings.wordpress.edit')}
-                        </Nut>
-                        <Nut nho bien="nguy-hiem" onClick={() => setSiteChoXoa(site)}>
+                        </Button>
+                        <Button small variant="danger" onClick={() => setSiteToRevoke(site)}>
                           {t('settings.wordpress.revoke')}
-                        </Nut>
+                        </Button>
                       </>
                     )}
-                    <Nut
-                      nho
-                      bien="phu"
+                    <Button
+                      small
+                      variant="secondary"
                       onClick={() => {
                         window.location.hash = `#/wordpress?siteId=${encodeURIComponent(site.id)}`
                       }}
                     >
                       {t('settings.wordpress.openWorkspace')}
-                    </Nut>
+                    </Button>
                   </div>
                 </div>
 
@@ -347,15 +347,15 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
 
                 {/* Capabilities pills */}
                 <div className="hang" style={{ gap: 6, marginBottom: 8 }}>
-                  <Nhan loai={bridge?.available ? 'chinh' : 'mo'}>
+                  <Badge tone={bridge?.available ? 'primary' : 'muted'}>
                     {t('settings.wordpress.capabilities.bridge')}:{' '}
                     {bridge?.available
                       ? t('settings.wordpress.capabilities.ready')
                       : t('settings.wordpress.capabilities.notDetected')}
-                  </Nhan>
+                  </Badge>
                   {bridge?.available && (
                     <>
-                      <Nhan loai={bridge.seo?.yoast || bridge.seo?.rankmath ? 'thanh-cong' : 'mo'}>
+                      <Badge tone={bridge.seo?.yoast || bridge.seo?.rankmath ? 'success' : 'muted'}>
                         {t('settings.wordpress.capabilities.seo')}:{' '}
                         {site.seoPlugin === 'yoast'
                           ? 'Yoast SEO'
@@ -366,19 +366,19 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
                               : bridge.seo?.rankmath
                                 ? 'Rank Math'
                                 : t('settings.wordpress.capabilities.notDetected')}
-                      </Nhan>
-                      <Nhan loai={bridge.updraftplus ? 'thanh-cong' : 'mo'}>
+                      </Badge>
+                      <Badge tone={bridge.updraftplus ? 'success' : 'muted'}>
                         {t('settings.wordpress.capabilities.backup')}:{' '}
                         {bridge.updraftplus
                           ? t('settings.wordpress.capabilities.ready')
                           : t('settings.wordpress.capabilities.notDetected')}
-                      </Nhan>
-                      <Nhan loai={bridge.elementor ? 'thanh-cong' : 'mo'}>
+                      </Badge>
+                      <Badge tone={bridge.elementor ? 'success' : 'muted'}>
                         {t('settings.wordpress.capabilities.elementor')}:{' '}
                         {bridge.elementor
                           ? t('settings.wordpress.capabilities.ready')
                           : t('settings.wordpress.capabilities.notDetected')}
-                      </Nhan>
+                      </Badge>
                     </>
                   )}
                 </div>
@@ -410,122 +410,119 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
         </div>
       ) : null}
 
-      {/* Add / Edit HopThoai */}
-      <HopThoai
-        mo={hopThoaiMo}
-        tieuDe={
-          siteDangSua
+      {/* Add / Edit Dialog */}
+      <Dialog
+        open={dialogOpen}
+        title={
+          editingSite
             ? t('settings.wordpress.form.editTitle')
             : t('settings.wordpress.form.createTitle')
         }
-        onDong={dongHopThoai}
-        chanDung={
+        onClose={closeDialog}
+        footer={
           <>
-            <Nut bien="phu" nho onClick={dongHopThoai} disabled={dangLuu}>
+            <Button variant="secondary" small onClick={closeDialog} disabled={saving}>
               {t('common.cancel')}
-            </Nut>
-            <Nut bien="chinh" nho onClick={() => void luu()} dangTai={dangLuu}>
-              {dangLuu ? t('settings.wordpress.form.saving') : t('settings.wordpress.form.save')}
-            </Nut>
+            </Button>
+            <Button variant="primary" small onClick={() => void handleSave()} loading={saving}>
+              {saving ? t('settings.wordpress.form.saving') : t('settings.wordpress.form.save')}
+            </Button>
           </>
         }
       >
         <div className="cot" style={{ gap: 12 }}>
-          {loiLuu && <ThongBao loai="loi">{loiLuu}</ThongBao>}
+          {saveError && <Alert tone="error">{saveError}</Alert>}
 
-          <Truong nhan={t('settings.wordpress.form.siteName')}>
-            <ONhap
+          <FormField label={t('settings.wordpress.form.siteName')}>
+            <TextInput
               value={name}
               onChange={setName}
               placeholder="VD: Blog Doanh Nghiệp"
-              disabled={dangLuu}
+              disabled={saving}
             />
-          </Truong>
+          </FormField>
 
-          <Truong nhan={t('settings.wordpress.form.siteUrl')}>
-            <ONhap
+          <FormField label={t('settings.wordpress.form.siteUrl')}>
+            <TextInput
               type="url"
               value={url}
               onChange={setUrl}
               placeholder="https://example.com"
-              disabled={dangLuu || Boolean(siteDangSua)}
+              disabled={saving || Boolean(editingSite)}
             />
-          </Truong>
+          </FormField>
 
-          <Truong nhan={t('settings.wordpress.form.username')}>
-            <ONhap
+          <FormField label={t('settings.wordpress.form.username')}>
+            <TextInput
               value={username}
               onChange={setUsername}
               placeholder="admin_agent"
-              disabled={dangLuu}
+              disabled={saving}
             />
-          </Truong>
+          </FormField>
 
-          <Truong
-            nhan={
-              siteDangSua
+          <FormField
+            label={
+              editingSite
                 ? t('settings.wordpress.form.newPassword')
                 : t('settings.wordpress.form.password')
             }
-            goiY={t('settings.wordpress.form.passwordHint')}
+            hint={t('settings.wordpress.form.passwordHint')}
           >
-            <ONhap
+            <TextInput
               type="password"
               value={password}
               onChange={setPassword}
               placeholder="xxxx xxxx xxxx xxxx"
-              disabled={dangLuu}
+              disabled={saving}
             />
-          </Truong>
+          </FormField>
 
           <div className="luoi luoi--2">
-            <Truong nhan={t('settings.wordpress.form.env')}>
-              <OChon
+            <FormField label={t('settings.wordpress.form.env')}>
+              <SelectInput
                 value={environment}
                 onChange={(val) => setEnvironment(val as 'production' | 'staging')}
                 options={envOptions}
-                disabled={dangLuu}
-              >
-              </OChon>
-            </Truong>
+                disabled={saving}
+              />
+            </FormField>
 
-            <Truong nhan={t('settings.wordpress.form.seoPlugin')}>
-              <OChon
+            <FormField label={t('settings.wordpress.form.seoPlugin')}>
+              <SelectInput
                 value={seoPlugin}
                 onChange={(val) => setSeoPlugin(val as '' | 'yoast' | 'rankmath')}
                 options={seoOptions}
-                disabled={dangLuu}
-              >
-              </OChon>
-            </Truong>
+                disabled={saving}
+              />
+            </FormField>
           </div>
 
-          <Truong nhan={t('settings.wordpress.form.browserChannel')}>
-            <OChon
+          <FormField label={t('settings.wordpress.form.browserChannel')}>
+            <SelectInput
               value={browserChannelId}
               onChange={setBrowserChannelId}
               options={browserOptions}
-              disabled={dangLuu}
-            >
-            </OChon>
-          </Truong>
+              disabled={saving}
+            />
+          </FormField>
         </div>
-      </HopThoai>
+      </Dialog>
 
-      {/* Revoke confirmation HopThoaiXacNhan */}
-      <HopThoaiXacNhan
-        mo={Boolean(siteChoXoa)}
-        tieuDe={t('settings.wordpress.revoke.title')}
-        moTa={
-          siteChoXoa
-            ? t('settings.wordpress.revoke.message', { name: siteChoXoa.name })
+      {/* Revoke confirmation dialog */}
+      <ConfirmDialog
+        open={Boolean(siteToRevoke)}
+        title={t('settings.wordpress.revoke.title')}
+        description={
+          siteToRevoke
+            ? t('settings.wordpress.revoke.message', { name: siteToRevoke.name })
             : ''
         }
-        nhanXacNhan={t('settings.wordpress.revoke.confirm')}
-        nguyHiem
-        dangXuLy={dangXoa}
-        onXacNhan={() => void xacNhanXoa()}
-        onHuy={() => setSiteChoXoa(null)}
+        confirmLabel={t('settings.wordpress.revoke.confirm')}
+        danger
+        busy={revoking}
+        onConfirm={() => void handleConfirmRevoke()}
+        onCancel={() => setSiteToRevoke(null)}
       />
     </Card>
   )

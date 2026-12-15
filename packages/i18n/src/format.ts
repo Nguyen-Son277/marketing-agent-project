@@ -1,16 +1,10 @@
 /**
- * Định dạng ngày và số theo ngôn ngữ.
- *
- * Vì sao gom vào một chỗ: giao diện từng hard-code `vi-VN` rải rác, nên khi thêm tiếng
- * Anh thì mỗi chỗ là một dịp để quên. Các hàm ở đây là điểm duy nhất biết về `Intl`,
- * nên đổi cách hiển thị chỉ phải sửa một nơi.
- *
- * Dùng `Intl` của nền tảng thay vì thư viện: Node 22 và mọi trình duyệt mục tiêu đều
- * có sẵn dữ liệu ngôn ngữ, nên thêm thư viện chỉ làm bundle phình ra mà không thêm gì.
+ * Locale-aware date, number, and USD currency formatting helpers built on the
+ * standard `Intl` APIs so UI components never hardcode a single locale tag.
  */
 import { intlTagFor, type Locale } from './locale.ts'
 
-/** Ngày dạng ngắn: `10/10/2026` (vi) hoặc `10/10/2026` (en-US). */
+/** Short calendar date formatted according to `locale`. */
 export function formatDate(value: Date | string | number, locale: Locale): string {
   const date = toDate(value)
   if (!date) return '—'
@@ -21,7 +15,7 @@ export function formatDate(value: Date | string | number, locale: Locale): strin
   }).format(date)
 }
 
-/** Ngày kèm giờ, dùng cho log hoạt động và danh sách công việc. */
+/** Calendar date with hours and minutes for activity logs and task metadata. */
 export function formatDateTime(value: Date | string | number, locale: Locale): string {
   const date = toDate(value)
   if (!date) return '—'
@@ -34,18 +28,17 @@ export function formatDateTime(value: Date | string | number, locale: Locale): s
   }).format(date)
 }
 
-/** Số có phân tách hàng nghìn theo ngôn ngữ. */
+/** Number formatted with locale-specific grouping and decimal separators. */
 export function formatNumber(value: number, locale: Locale, options: Intl.NumberFormatOptions = {}): string {
   if (!Number.isFinite(value)) return '—'
   return new Intl.NumberFormat(intlTagFor(locale), options).format(value)
 }
 
 /**
- * Số tiền USD.
+ * Format a USD amount using locale-appropriate currency conventions.
  *
- * Vì sao luôn là USD: chi phí model đến từ nhà cung cấp và được lưu bằng USD, nên quy
- * đổi sang tiền bản địa sẽ là một con số sai trừ khi có tỉ giá — và một tỉ giá cứng
- * trong mã nguồn là thông tin sai theo thời gian. Hiển thị đúng đơn vị thật.
+ * Always renders in USD because provider costs are billed and stored in USD,
+ * avoiding stale hardcoded exchange-rate conversions.
  */
 export function formatCurrencyUsd(value: number, locale: Locale): string {
   if (!Number.isFinite(value)) return '—'
@@ -56,7 +49,7 @@ export function formatCurrencyUsd(value: number, locale: Locale): string {
   }).format(value)
 }
 
-/** Chuyển đầu vào về `Date`, trả `undefined` nếu không hợp lệ thay vì `Invalid Date`. */
+/** Parse input into a valid `Date`, returning `undefined` instead of `Invalid Date`. */
 function toDate(value: Date | string | number): Date | undefined {
   const date = value instanceof Date ? value : new Date(value)
   return Number.isNaN(date.getTime()) ? undefined : date

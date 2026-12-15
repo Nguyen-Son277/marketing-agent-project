@@ -1,12 +1,8 @@
-# docker-compose cho bản tự host một máy.
+# Single-host Docker Compose stack for Marketing Agent (Rust backend + React SPA).
 #
-# Vì sao một service duy nhất: SQLite ở chế độ WAL chỉ dùng được bởi một tiến trình
-# ghi. Tách server và worker ra hai container sẽ tạo hai writer trên cùng một file
-# và làm hỏng dữ liệu. Xem docs/kien-truc.md mục 2.2 và mục 7 (ngưỡng nâng cấp).
-#
-# Vì sao không có service database: cơ sở dữ liệu là một file trên volume. Đổi lại
-# được vận hành cực đơn giản — một file, một lệnh backup — với giá là không scale
-# ngang được.
+# SQLite runs in WAL mode with a single writer process inside the `app` container.
+# Persistent application state (SQLite DB, Markdown KB, and uploads) lives on the
+# `marketing-data` volume mounted at `/data`.
 name: marketing-agent
 
 services:
@@ -17,10 +13,6 @@ services:
     image: marketing-agent:local
     restart: unless-stopped
 
-    # Biến môi trường đọc từ .env cùng thư mục (xem .env.example).
-    # `required: false` để `docker compose config` vẫn chạy được khi chưa tạo .env
-    # (ví dụ trên máy CI); lúc chạy thật, entrypoint sẽ tự từ chối nếu thiếu
-    # APP_SECRET kèm thông báo rõ ràng.
     env_file:
       - path: .env
         required: false
@@ -29,35 +21,28 @@ services:
       HOST: 0.0.0.0
       PORT: "3000"
       DATABASE_PATH: /data/marketing.db
-      COMPANIES_ROOT: /data/companies
-      # Nhà cung cấp LLM (URL + API key + model) khai trong giao diện Cài đặt và lưu
-      # trong volume /data, không đọc từ biến môi trường.
+      KB_ROOT: /data/companies
+      COMPANIES_ROOT: /data/company-files
+      WEB_DIST: /app/apps/web/dist
 
-    # Gateway LLM chạy trên máy host (ví dụ http://localhost:20128). Cách này cho
-    # container gọi được nó mà không cần --network host.
+    # Allows reaching an LLM gateway running on the Docker host (e.g. localhost:20128).
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
     ports:
-      # Chỉ bind vào loopback: đặt sau reverse proxy mới mở ra Internet.
+      # Bind only to loopback; place behind a TLS-terminating reverse proxy for public access.
       - "127.0.0.1:${APP_PORT:-3000}:3000"
 
     volumes:
-      # Toàn bộ dữ liệu nghiệp vụ nằm ở đây: SQLite + kho kiến thức Markdown.
-      # Mất volume này là mất dữ liệu, nên hãy backup theo docs/van-hanh.md.
       - marketing-data:/data
-      # Model embedding tải về được cache lại để không tải lại mỗi lần restart.
-      - marketing-models:/app/data/models
 
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/readyz"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      start_period: 25s
 
-    # SQLite ghi ra đĩa; cho container thêm thời gian kết thúc lượt chạy đang dở
-    # trước khi bị SIGKILL. Server đã bắt SIGTERM để đóng listener rồi đóng DB.
     stop_grace_period: 30s
 
     security_opt:
@@ -71,4 +56,3 @@ services:
 
 volumes:
   marketing-data:
-  marketing-models:

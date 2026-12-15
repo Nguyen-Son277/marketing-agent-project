@@ -1,0 +1,69 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/ma-core",
+  "crates/ma-db",
+  "crates/ma-llm",
+  "crates/ma-kb",
+  "crates/ma-tools",
+  "crates/ma-runtime",
+  "crates/ma-orchestrator",
+  "crates/ma-seed",
+  "crates/ma-server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+ma-core = { path = "crates/ma-core" }
+ma-db = { path = "crates/ma-db" }
+ma-llm = { path = "crates/ma-llm" }
+ma-kb = { path = "crates/ma-kb" }
+ma-tools = { path = "crates/ma-tools" }
+ma-runtime = { path = "crates/ma-runtime" }
+ma-orchestrator = { path = "crates/ma-orchestrator" }
+ma-seed = { path = "crates/ma-seed" }
+
+aes-gcm = "0.10.3"
+anyhow = "1.0"
+axum = { version = "0.8", features = ["multipart"] }
+base64 = "0.22"
+bytes = "1.12"
+chrono = { version = "0.4", features = ["serde"] }
+futures-util = "0.3"
+hex = "0.4"
+hmac = "0.12"
+http = "1.5"
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system"] }
+mime = "0.3"
+parking_lot = "0.12"
+pdf-extract = "0.7"
+percent-encoding = "2.3"
+quick-xml = "0.37"
+rand = "0.8"
+regex = "1.13"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+rustls = "0.23"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_urlencoded = "0.7"
+sha2 = "0.10"
+subtle = "2.6"
+thiserror = "2.0"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = "0.26"
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = "0.7"
+tower = "0.5"
+tower-http = { version = "0.6", features = ["trace", "limit"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = "2.5"
+uuid = { version = "1", features = ["v4"] }
+webpki-roots = "1.0"
+zip = { version = "2.6", default-features = false, features = ["deflate"] }

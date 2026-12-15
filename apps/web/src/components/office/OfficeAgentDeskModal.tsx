@@ -174,7 +174,7 @@ function OfficeAgentDeskContent({
 
           {data && (
             <>
-              {/* Thẻ thông số cấu hình AI Model */}
+              {/* AI model configuration summary */}
               <div
                 style={{
                   display: 'grid',
@@ -217,7 +217,7 @@ function OfficeAgentDeskContent({
                 </div>
               </div>
 
-              {/* Kỹ năng & Công cụ */}
+              {/* Skills and tools */}
               <div>
                 <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 700 }}>
                   🛠️ {t('office.desk.tools')} & {t('office.desk.skills')}
@@ -256,7 +256,7 @@ function OfficeAgentDeskContent({
                 </div>
               </div>
 
-              {/* Sản phẩm gần nhất */}
+              {/* Latest deliverables */}
               <div>
                 <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 700 }}>
                   📦 {t('office.desk.recentArtifacts')}
@@ -288,7 +288,7 @@ function OfficeAgentDeskContent({
                 )}
               </div>
 
-              {/* Phạm vi kho kiến thức được cấp */}
+              {/* Assigned knowledge base scope */}
               {data.knowledge.length > 0 && (
                 <div>
                   <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 700 }}>
@@ -316,7 +316,7 @@ function OfficeAgentDeskContent({
                 </div>
               )}
 
-              {/* Nhật ký trao đổi gần nhất */}
+              {/* Recent conversation log */}
               <div>
                 <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 700 }}>
                   💬 {t('office.desk.recentMessages')}

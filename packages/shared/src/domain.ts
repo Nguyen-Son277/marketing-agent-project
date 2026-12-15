@@ -60,39 +60,39 @@ export type ArtifactKind = (typeof ARTIFACT_KINDS)[number]
 export const CONVERSATION_PHASES = ['intake', 'clarify', 'brief', 'plan', 'assign', 'execute', 'review', 'report', 'closed'] as const
 export type ConversationPhase = (typeof CONVERSATION_PHASES)[number]
 
-/* ------------------------------------------------------- việc cho nhân viên */
+/* ------------------------------------------------------- employee workforce tasks */
 
 /**
- * Vòng đời việc giao cho nhân viên (designer).
+ * Lifecycle for human employee (designer) tasks.
  *
- * Cố ý KHÁC `TASK_STATUSES` của agent: việc nhân viên do con người giao và con
- * người duyệt, không có `failed`/`blocked` vì agent không chạy nó. `review` nghĩa
- * là "nhân viên báo xong, chờ quản lý duyệt" — chỉ quản lý mới đưa được sang `done`.
- * `cancelled` là trạng thái cuối, giữ lại để không xoá lịch sử.
+ * Intentionally distinct from agent `TASK_STATUSES`: employee tasks are assigned
+ * and reviewed by humans, so `failed`/`blocked` do not apply. `review` means the
+ * employee submitted work awaiting manager approval — only a manager can transition
+ * it to `done`. `cancelled` is terminal and preserves audit history.
  */
 export const EMPLOYEE_TASK_STATUSES = ['draft', 'assigned', 'in_progress', 'review', 'done', 'cancelled'] as const
 export type EmployeeTaskStatus = (typeof EMPLOYEE_TASK_STATUSES)[number]
 
-/** Trạng thái còn phải theo dõi. */
+/** Statuses that still require active follow-up. */
 export const OPEN_EMPLOYEE_TASK_STATUSES: readonly EmployeeTaskStatus[] = ['assigned', 'in_progress', 'review']
 
-/** Loại đầu ra, dùng cho bộ lọc và biểu tượng trên lịch. */
+/** Deliverable kind used for filtering and calendar badges. */
 export const EMPLOYEE_TASK_KINDS = ['image', 'video', 'other'] as const
 export type EmployeeTaskKind = (typeof EMPLOYEE_TASK_KINDS)[number]
 
-/** Nguồn tạo việc: người quản lý tự nhập hay agent đề xuất rồi quản lý xác nhận. */
+/** Origin of the task: created directly by a manager or proposed by an agent and confirmed by a manager. */
 export const EMPLOYEE_TASK_SOURCES = ['manager', 'agent'] as const
 export type EmployeeTaskSource = (typeof EMPLOYEE_TASK_SOURCES)[number]
 
-/** Chức danh nhân viên. Đợt đầu chỉ có designer nhưng khoá vẫn đặt để mở rộng. */
+/** Employee role codes. Starts with `designer`, structured for future expansion. */
 export const EMPLOYEE_ROLES = ['designer'] as const
 export type EmployeeRole = (typeof EMPLOYEE_ROLES)[number]
 
-/** Loại tài khoản: tài khoản quản lý bình thường hay tài khoản nhân viên. */
+/** Account type distinguishing standard manager accounts from employee accounts. */
 export const ACCOUNT_TYPES = ['user', 'employee'] as const
 export type AccountType = (typeof ACCOUNT_TYPES)[number]
 
-/** Báo cáo của nhân viên: tiến độ thường, vướng mắc, hay gửi duyệt hoàn thành. */
+/** Employee report types: routine progress update, blocker report, or submission for approval. */
 export const EMPLOYEE_REPORT_KINDS = ['progress', 'blocker', 'submit'] as const
 export type EmployeeReportKind = (typeof EMPLOYEE_REPORT_KINDS)[number]
 

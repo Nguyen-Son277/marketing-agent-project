@@ -1,9 +1,8 @@
 /**
- * Provider chế độ sáng/tối.
+ * Light/dark theme React context provider.
  *
- * Vì sao cần một provider thay vì đọc theme trong từng component: nút chuyển phải hiện
- * trạng thái đang dùng, và mọi nút trên mọi màn phải đổi cùng lúc. Một nguồn sự thật
- * duy nhất cũng tránh việc hai nút ở hai màn hiện hai trạng thái khác nhau.
+ * Centralizes theme state so every switcher across the application stays
+ * synchronized with `<html>` attributes, OS changes, and cross-tab updates.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
@@ -16,26 +15,22 @@ import {
   type ThemeMode,
 } from './theme-store.ts'
 
+/** Active theme state and mutator exposed via {@link useTheme}. */
 export interface ThemeState {
   readonly theme: ThemeMode
-  /** Người dùng đã chọn thủ công chưa; chưa chọn thì đang theo hệ điều hành. */
+  /** True while tracking OS preference instead of an explicit user override. */
   readonly followsSystem: boolean
   setTheme(theme: ThemeMode): void
 }
 
 const ThemeContext = createContext<ThemeState | undefined>(undefined)
 
+/** Provides reactive light/dark theme state to the application tree. */
 export function ThemeProvider({ children }: { children: ReactNode }): ReactNode {
   const [theme, setThemeState] = useState<ThemeMode>(() => readTheme())
   const [followsSystem, setFollowsSystem] = useState<boolean>(() => !hasStoredTheme())
 
-  /**
-   * Áp theme lên `<html>` ở MỌI lần theme đổi.
-   *
-   * `index.html` đã đặt trước khi vẽ, nhưng vẫn phải áp lại ở đây: sau khi React mount,
-   * nguồn sự thật là state này, và một lần lệch giữa hai nơi sẽ khiến nút chuyển hiện
-   * sai trạng thái so với màu thật của trang.
-   */
+  // Keep `<html data-theme>` synchronized with React state after initial bootstrap.
   useEffect(() => {
     applyDocumentTheme(theme)
   }, [theme])
@@ -47,7 +42,7 @@ export function ThemeProvider({ children }: { children: ReactNode }): ReactNode 
   }, [])
 
   useEffect(() => {
-    // Tab khác đổi theme: áp ngay và cập nhật nút, nhưng KHÔNG ghi lại storage.
+    // Apply cross-tab updates immediately without re-writing storage.
     const offStored = onStoredThemeChange((next) => {
       setThemeState(next)
       setFollowsSystem(!hasStoredTheme())
@@ -56,7 +51,7 @@ export function ThemeProvider({ children }: { children: ReactNode }): ReactNode 
   }, [])
 
   useEffect(() => {
-    // Chỉ theo hệ điều hành khi người dùng chưa tự chọn.
+    // Follow OS theme only until the user picks a theme explicitly.
     if (!followsSystem) return
     return onSystemThemeChange(setThemeState)
   }, [followsSystem])
@@ -69,8 +64,9 @@ export function ThemeProvider({ children }: { children: ReactNode }): ReactNode 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
 
+/** Read current theme state; must be used inside `<ThemeProvider>`. */
 export function useTheme(): ThemeState {
   const context = useContext(ThemeContext)
-  if (!context) throw new Error('useTheme phải dùng bên trong <ThemeProvider>')
+  if (!context) throw new Error('useTheme must be used inside <ThemeProvider>')
   return context
 }

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 const source = (name: string): string => readFileSync(new URL(`../src/components/${name}.tsx`, import.meta.url), 'utf8')
 const knowledge = source('KnowledgeModelSettings')
-const dialog = source('HopThoaiChonModel')
+const dialog = source('ModelPickerDialog')
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (...args: string[]) => (...args: unknown[]) => Promise<void>
 
 function handler(text: string, name: string, context: Record<string, unknown>): () => Promise<void> {
@@ -18,8 +18,8 @@ function setup() {
     begin, companyId: 'company-a', activeCompany: { current: 'company-a' },
     changed: true, draft: { mode: 'custom', modelFk: 'model-a', fallbackModelFks: [] },
     setSaving: vi.fn(), setTesting: vi.fn(), setSaved: vi.fn(), setDraft: vi.fn(), setIssues: vi.fn(),
-    providerIdChon: 'provider-a', keyId: '', daChon: ['model-a'], tatCaModel: [{ modelId: 'model-a', label: 'Model A' }],
-    setDangFetch: vi.fn(), setDangNhap: vi.fn(), setDaChon: vi.fn(), setKetQuaFetch: vi.fn(), onDaNhap: vi.fn(),
+    selectedProviderId: 'provider-a', keyId: '', selectedIds: ['model-a'], allModels: [{ modelId: 'model-a', label: 'Model A' }],
+    setFetching: vi.fn(), setImporting: vi.fn(), setSelectedIds: vi.fn(), setFetchResult: vi.fn(), onImported: vi.fn(),
     api: {
       saveClassificationModelSettings: vi.fn().mockResolvedValue({ settings: {}, issues: [] }),
       testClassificationModelSettings: vi.fn().mockResolvedValue({ ok: true, message: 'secret provider response' }),
@@ -34,8 +34,8 @@ describe('model settings action outcomes', () => {
   for (const [text, name, operation, apiName] of [
     [knowledge, 'save', 'knowledgeModel.save', 'saveClassificationModelSettings'],
     [knowledge, 'test', 'knowledgeModel.test', 'testClassificationModelSettings'],
-    [dialog, 'layDanhSach', 'model.fetch', 'fetchProviderModels'],
-    [dialog, 'nhapDaChon', 'model.save', 'importProviderModels'],
+    [dialog, 'fetchModels', 'model.fetch', 'fetchProviderModels'],
+    [dialog, 'importSelected', 'model.save', 'importProviderModels'],
   ] as const) {
     it(`${operation} captures scope before the request and finishes once on success`, async () => {
       const { context, begin, finish } = setup()
@@ -53,7 +53,7 @@ describe('model settings action outcomes', () => {
       await handler(text, name, context)()
       expect(finish).toHaveBeenCalledExactlyOnceWith('error')
       expect(context.setDraft).not.toHaveBeenCalled()
-      if (name === 'nhapDaChon') expect(context.setDaChon).not.toHaveBeenCalled()
+      if (name === 'importSelected') expect(context.setSelectedIds).not.toHaveBeenCalled()
     })
   }
 
@@ -61,17 +61,17 @@ describe('model settings action outcomes', () => {
     const { context, begin } = setup()
     context.draft.modelFk = ''
     await handler(knowledge, 'save', context)()
-    context.daChon = []
-    await handler(dialog, 'nhapDaChon', context)()
-    context.providerIdChon = ''
-    await handler(dialog, 'layDanhSach', context)()
+    context.selectedIds = []
+    await handler(dialog, 'importSelected', context)()
+    context.selectedProviderId = ''
+    await handler(dialog, 'fetchModels', context)()
     expect(begin).not.toHaveBeenCalled()
   })
 
   it('reports unsuccessful test/fetch results without forwarding provider messages', async () => {
     for (const [text, name, apiName] of [
       [knowledge, 'test', 'testClassificationModelSettings'],
-      [dialog, 'layDanhSach', 'fetchProviderModels'],
+      [dialog, 'fetchModels', 'fetchProviderModels'],
     ] as const) {
       const { context, finish } = setup()
       context.api[apiName].mockResolvedValueOnce({ ok: false, message: 'secret', models: [] })
@@ -86,7 +86,7 @@ describe('model settings action outcomes', () => {
     await handler(knowledge, 'save', context)()
     expect(finish).toHaveBeenLastCalledWith('warning')
     context.api.importProviderModels.mockResolvedValueOnce({ created: [], skipped: ['existing'] })
-    await handler(dialog, 'nhapDaChon', context)()
+    await handler(dialog, 'importSelected', context)()
     expect(finish).toHaveBeenLastCalledWith('warning')
   })
 
@@ -94,14 +94,14 @@ describe('model settings action outcomes', () => {
     for (const text of [knowledge, dialog]) {
       expect(text).toContain('useSettingsNotifications(companyId)')
       expect(text).toContain("t('common.retry')")
-      expect(text).not.toContain('loai="thanh-cong"')
+      expect(text).not.toContain('tone="success"')
     }
     expect(knowledge).toContain('{error}')
     expect(knowledge).toContain('issues.map')
-    expect(dialog).toContain('{loiProvider}')
+    expect(dialog).toContain('{providerError}')
     expect(dialog).toContain("t('settings.models.fetch.noProviders')")
-    expect(dialog).not.toContain('ketQuaFetch.message')
-    expect(dialog).not.toContain('setLoiNhap')
+    expect(dialog).not.toContain('fetchResult.message')
+    expect(dialog).not.toContain('setImportError')
     expect(knowledge).not.toContain('result.message')
   })
 })

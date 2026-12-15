@@ -4,8 +4,8 @@ import { api, ApiError } from '../lib/api.ts'
 import { parseModelPricing } from '../lib/model-pricing.ts'
 import { useI18n } from '../lib/i18n.tsx'
 import { useSettingsNotifications } from '../lib/settings-notifications.ts'
-import { HopThoai, HopThoaiXacNhan } from './HopThoai.tsx'
-import { Nut, ThongBao } from './ui.tsx'
+import { ConfirmDialog, Dialog } from './Dialog.tsx'
+import { Alert, Button } from './ui.tsx'
 
 export function ModelPricingDialog({ companyId, model, onClose, onSaved }: {
   companyId: string
@@ -49,16 +49,16 @@ export function ModelPricingDialog({ companyId, model, onClose, onSaved }: {
   }
 
   return <>
-    <HopThoai mo tieuDe={t('settings.models.pricing.title')} onDong={() => { if (!lock.current) onClose() }}
-      chanDung={<>
-        <Nut nho bien="nguy-hiem" disabled={busy} onClick={() => setConfirmReset(true)}>{t('settings.models.pricing.reset')}</Nut>
-        <Nut nho bien="phu" disabled={busy} onClick={onClose}>{t('common.cancel')}</Nut>
-        <Nut nho dangTai={busy} onClick={() => void save(false)}>{t('settings.models.pricing.save')}</Nut>
+    <Dialog open title={t('settings.models.pricing.title')} onClose={() => { if (!lock.current) onClose() }}
+      footer={<>
+        <Button small variant="danger" disabled={busy} onClick={() => setConfirmReset(true)}>{t('settings.models.pricing.reset')}</Button>
+        <Button small variant="secondary" disabled={busy} onClick={onClose}>{t('common.cancel')}</Button>
+        <Button small loading={busy} onClick={() => void save(false)}>{t('settings.models.pricing.save')}</Button>
       </>}>
       <div className="cot" style={{ gap: 12 }}>
         <strong>{model.label} · {model.providerName}</strong>
         <p className="card__phu">{t('settings.models.pricing.hint')}</p>
-        {error ? <ThongBao loai="loi">{error}</ThongBao> : null}
+        {error ? <Alert tone="error">{error}</Alert> : null}
         <label className="cot">{t('settings.models.pricing.input')}
           <input className="o-nhap" inputMode="decimal" value={input} disabled={busy} onChange={e => setInput(e.target.value)} />
         </label>
@@ -66,10 +66,10 @@ export function ModelPricingDialog({ companyId, model, onClose, onSaved }: {
           <input className="o-nhap" inputMode="decimal" value={output} disabled={busy} onChange={e => setOutput(e.target.value)} />
         </label>
       </div>
-    </HopThoai>
-    <HopThoaiXacNhan mo={confirmReset} tieuDe={t('settings.models.pricing.reset')}
-      moTa={t('settings.models.pricing.resetConfirm', { name: model.label })}
-      nhanXacNhan={t('settings.models.pricing.reset')} dangXuLy={busy}
-      onHuy={() => { if (!lock.current) setConfirmReset(false) }} onXacNhan={() => void save(true)} />
+    </Dialog>
+    <ConfirmDialog open={confirmReset} title={t('settings.models.pricing.reset')}
+      description={t('settings.models.pricing.resetConfirm', { name: model.label })}
+      confirmLabel={t('settings.models.pricing.reset')} busy={busy}
+      onCancel={() => { if (!lock.current) setConfirmReset(false) }} onConfirm={() => void save(true)} />
   </>
 }

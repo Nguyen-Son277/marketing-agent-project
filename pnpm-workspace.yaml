@@ -1,9 +1,5 @@
 packages:
   - 'packages/*'
   - 'apps/*'
-  - 'seed'
 allowBuilds:
-  better-sqlite3: true
   esbuild: true
-minimumReleaseAgeExclude:
-  - '@modelcontextprotocol/sdk@1.32.2'

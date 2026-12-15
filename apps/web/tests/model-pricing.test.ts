@@ -21,10 +21,10 @@ describe('model pricing', () => {
   it('uses a separate dialog, price-only API and an explicit reset confirmation', () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
     const dialog = read('../src/components/ModelPricingDialog.tsx')
-    const screen = read('../src/screens/CaiDat.tsx')
+    const screen = read('../src/screens/SettingsScreen.tsx')
     expect(screen).toContain('<ModelPricingDialog')
-    expect(screen).toContain('suaGia?.companyId === companyId')
-    expect(dialog).toContain('<HopThoaiXacNhan')
+    expect(screen).toContain('pricingTarget?.companyId === companyId')
+    expect(dialog).toContain('<ConfirmDialog')
     expect(dialog).toContain('costInPerMtok: 0, costOutPerMtok: 0')
     expect(dialog).toContain('api.updateModelPricing(companyId, model.id, prices)')
     expect(dialog).toContain('if (lock.current) return')

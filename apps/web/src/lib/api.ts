@@ -1,10 +1,9 @@
 /**
- * HTTP client cho giao diện.
+ * Typed HTTP client for the web application.
  *
- * Vì sao có tầng này thay vì gọi `fetch` rải rác: mọi lời gọi đều phải xử lý ba
- * việc giống nhau — gửi kèm cookie phiên, biến lỗi JSON của server thành ngoại lệ
- * có `code` đọc được, và dịch 401 thành tín hiệu "cần đăng nhập". Làm một chỗ thì
- * không có màn hình nào lỡ quên.
+ * Centralizes session cookie forwarding, `Accept-Language` propagation, JSON
+ * error envelope parsing into {@link ApiError}, and 401 unauthorized handling
+ * so individual screens never duplicate transport boilerplate.
  */
 import { readLocale } from "./locale-store.ts";
 import type {
@@ -77,15 +76,14 @@ export class ApiError extends Error {
   readonly code: string;
   readonly details: unknown;
   /**
-   * Khoá dịch của lỗi, nếu backend cung cấp.
+   * Optional i18n message key returned by the backend.
    *
-   * Vì sao giữ lại: `message` đã được backend dịch theo `Accept-Language` lúc gọi, nhưng
-   * người dùng có thể đổi ngôn ngữ SAU đó. Có khoá thì giao diện dịch lại theo ngôn ngữ
-   * đang chọn, nên thông báo lỗi luôn khớp với phần còn lại của màn hình.
+   * Retained alongside `fallbackMessage` so the client can re-translate errors
+   * if the user changes UI language after the request completes.
    */
   readonly messageKey: string | undefined;
   readonly messageParams: Record<string, string | number> | undefined;
-  /** Câu gốc từ backend, giữ để hiển thị khi chưa có khoá hoặc chưa có bản dịch. */
+  /** Original message text from the backend used when no catalog translation exists. */
   readonly fallbackMessage: string;
 
   constructor(
@@ -108,17 +106,17 @@ export class ApiError extends Error {
     this.messageParams = extras.messageParams;
   }
 
-  /** Chưa đăng nhập hoặc phiên hết hạn. */
+  /** Unauthenticated or expired session. */
   get isUnauthorized(): boolean {
     return this.status === 401;
   }
 
-  /** Thiếu cấu hình, ví dụ chưa kết nối một tích hợp. */
+  /** Missing prerequisite configuration (e.g., an unconnected integration). */
   get needsConfiguration(): boolean {
     return this.code === "needs_configuration";
   }
 
-  /** Bị chặn quyền. */
+  /** Access denied for the current user or role. */
   get isForbidden(): boolean {
     return this.status === 403;
   }
@@ -132,11 +130,11 @@ interface RequestOptions {
   readonly method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   readonly body?: unknown;
   readonly signal?: AbortSignal;
-  /** Cho phép caller tự xử lý 401 (ví dụ màn hình đăng nhập). */
+  /** Allow the caller to handle 401 responses directly (e.g., login screen). */
   readonly allowUnauthorized?: boolean;
 }
 
-/** Được gọi khi server trả 401, để app chuyển về màn hình đăng nhập. */
+/** Invoked on HTTP 401 responses so the app can return to the login screen. */
 type UnauthorizedHandler = () => void;
 let onUnauthorized: UnauthorizedHandler | undefined;
 export function setUnauthorizedHandler(
@@ -149,9 +147,8 @@ export async function request<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
-  // `Accept-Language` gửi theo ngôn ngữ đang chọn để backend dịch thông báo lỗi ngay
-  // trong phản hồi. Giao diện vẫn dịch lại theo `messageKey` nếu có, nên thông báo
-  // đúng ngôn ngữ kể cả khi người dùng đổi ngôn ngữ sau lúc gọi.
+  // Send the active locale via `Accept-Language` so backend errors are localized;
+  // the UI also re-translates using `messageKey` when available.
   const baseHeaders = {
     Accept: "application/json",
     "Accept-Language": readLocale(),
@@ -182,18 +179,18 @@ export async function request<T>(
   try {
     payload = text.length > 0 ? JSON.parse(text) : undefined;
   } catch {
-    // Một phản hồi không phải JSON thường là trang lỗi của proxy.
+    // A non-JSON response typically indicates a reverse-proxy error page.
     if (!response.ok) {
       throw new ApiError(
         response.status,
         "invalid_response",
-        text.slice(0, 300) || "Phản hồi không hợp lệ",
+        text.slice(0, 300) || "Invalid server response",
       );
     }
     throw new ApiError(
       response.status,
       "invalid_response",
-      "Máy chủ trả về dữ liệu không phải JSON",
+      "Server returned non-JSON data",
     );
   }
 
@@ -205,7 +202,7 @@ export async function request<T>(
     throw new ApiError(
       response.status,
       error?.code ?? "unknown",
-      error?.message ?? `Yêu cầu thất bại (HTTP ${response.status})`,
+      error?.message ?? `Request failed (HTTP ${response.status})`,
       error?.details,
       {
         ...(error?.messageKey ? { messageKey: error.messageKey } : {}),
@@ -271,9 +268,9 @@ export interface KnowledgeDocumentDetailResponse {
   sections?: KnowledgeSectionView[];
 }
 
-/** Client có kiểu cho từng endpoint. */
+/** Typed API client covering every backend endpoint. */
 export const api = {
-  /* ------------------------------------------------------------- xác thực */
+  /* ------------------------------------------------------ authentication */
 
   async register(input: {
     email: string;
@@ -327,7 +324,7 @@ export const api = {
     });
   },
 
-  /* -------------------------------------------------------------- công ty */
+  /* ----------------------------------------------------------- companies */
 
   async listCompanies(): Promise<{ companies: CompanySummary[] }> {
     return request<{ companies: CompanySummary[] }>("/api/companies");
@@ -340,12 +337,9 @@ export const api = {
   },
 
   /**
-   * Đổi tên hiển thị công ty.
-   *
-   * Slug giữ nguyên có chủ đích: nó là tên thư mục kho kiến thức trên đĩa và là khoá tra
-   * cứu tài liệu đã index. Xem `UpdateCompanyBody` trong shared.
-   *
-   * Trả kèm `role` để nơi gọi không phải tra lại quyền của mình ở công ty đó.
+   * Rename a company's display name while preserving its immutable slug
+   * (used for the on-disk knowledge directory and search index keys).
+   * Returns the caller's role to avoid an extra lookup.
    */
   async renameCompany(
     companyId: string,
@@ -470,7 +464,7 @@ export const api = {
     );
   },
 
-  /* ------------------------------------------------------------------ đội */
+  /* ---------------------------------------------------------------- team */
 
   async team(companyId: string): Promise<TeamResponse> {
     return request(`/api/companies/${companyId}/team`);
@@ -487,7 +481,7 @@ export const api = {
     });
   },
 
-  /* -------------------------------------------------------- kho kiến thức */
+  /* ------------------------------------------------------ knowledge base */
 
   async knowledge(
     companyId: string,
@@ -669,7 +663,7 @@ export const api = {
     });
   },
 
-  /* ------------------------------------------------------------ trao đổi */
+  /* ------------------------------------------------------- conversations */
 
   async conversations(
     companyId: string,
@@ -689,10 +683,9 @@ export const api = {
   },
 
   /**
-   * Tạo cuộc trao đổi mới.
+   * Create a new conversation.
    *
-   * Ngôn ngữ mặc định lấy từ ngôn ngữ giao diện đang chọn, nên phiên mới đã đúng ngôn
-   * ngữ ngay mà nơi gọi không phải truyền. Truyền tường minh khi cần khác (ví dụ tạo hộ).
+   * Defaults `language` to the active UI locale unless explicitly overridden.
    */
   async createConversation(
     companyId: string,
@@ -795,7 +788,7 @@ export const api = {
     });
   },
 
-  /* ---------------------------------------------------------- công việc */
+  /* --------------------------------------------------------------- tasks */
 
   async tasks(companyId: string): Promise<TaskListResponse> {
     return request(`/api/companies/${companyId}/tasks`);
@@ -834,7 +827,7 @@ export const api = {
     return request(`/api/companies/${companyId}/artifacts${suffix}`);
   },
 
-  /* ------------------------------------------------------------- cài đặt */
+  /* ------------------------------------------------------------ settings */
 
   async providers(companyId: string): Promise<ProvidersResponse> {
     return request(`/api/companies/${companyId}/providers`);
@@ -1252,7 +1245,7 @@ export const api = {
     );
   },
 
-  /** Route theo tier hiện có: agent nào dùng model nào cho mức năng lực nào. */
+  /** Active tier routes mapping capability tiers to primary and fallback models. */
   async routes(companyId: string): Promise<{ routes: ModelRouteView[] }> {
     return request(`/api/companies/${companyId}/routes`);
   },
@@ -1268,7 +1261,7 @@ export const api = {
     });
   },
 
-  /* --------------------------------------------------------------- chi phí */
+  /* --------------------------------------------------------------- costs */
 
   async costs(
     companyId: string,
@@ -1289,13 +1282,13 @@ export const api = {
     return request(`/api/companies/${companyId}/audit`);
   },
 
-  /* ----------------------------------------------------------------- sơ đồ */
+  /* ------------------------------------------------------------- diagram */
 
   async diagram(companyId: string): Promise<DiagramResponse> {
     return request(`/api/companies/${companyId}/diagram`);
   },
 
-  /* ----------------------------------------------------------- văn phòng ai 3D */
+  /* -------------------------------------------------------- 3D AI office */
 
   async officeOverview(companyId: string): Promise<OfficeOverviewResponse> {
     return request(`/api/companies/${companyId}/office/overview`);
@@ -1340,7 +1333,7 @@ export const api = {
 
 
 /**
- * Một sự kiện SSE đã parse. `type` khớp `StreamEventType`; `data` là JSON tuỳ loại.
+ * Parsed SSE event. `type` matches `StreamEventType`; `data` carries event payload.
  */
 export interface StreamEvent {
   readonly type: string;
@@ -1351,9 +1344,9 @@ export interface StreamEvent {
 }
 
 /**
- * Mở luồng sự kiện của một cuộc trao đổi.
- * EventSource gửi cookie cùng origin và tự reconnect. Server không replay lịch sử;
- * caller cần tải snapshot khi kết nối mở lại. Disposer đóng luồng khi unmount.
+ * Open an EventSource stream for a conversation.
+ * EventSource sends same-origin cookies and reconnects automatically; callers
+ * should reload snapshot state on reconnect. Returns a disposer that closes the stream.
  */
 export function openConversationStream(
   conversationId: string,
@@ -1398,7 +1391,7 @@ export function openConversationStream(
     }
   };
 
-  // Đăng ký các loại đã biết, và cả message mặc định cho loại server thêm sau.
+  // Subscribe to all known event types plus default `message` for forward compatibility.
   for (const type of [
     "leader.thinking",
     "leader.replied",

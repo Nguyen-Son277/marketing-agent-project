@@ -1,3 +1,7 @@
+/**
+ * Skills library screen — browse, filter, import, create, and edit versioned
+ * agent skills for the active company.
+ */
 import { useEffect, useState } from 'react'
 import type { SkillDetail, SkillDraft, SkillLibrary } from '@marketing-agent/shared'
 import { request } from '../lib/api.ts'

@@ -1,81 +1,76 @@
 /**
- * Bất biến mã nguồn của tính năng "Cấu hình nhanh model".
+ * Source invariants for the Quick Model Configuration feature.
  *
- * Vì sao đọc file thay vì render: đây là các yêu cầu về cấu trúc (nút nằm ở đúng màn, dùng
- * hộp thoại dùng chung, không quay lại hộp thoại của trình duyệt, khoá dịch có đủ ở cả hai
- * ngôn ngữ). `tsc` và `vite build` không nói gì về chúng, và một lần sửa vô ý là chúng quay
- * lại. Cách kiểm này giống `settings-dialog.test.ts`.
+ * Ensures the trigger button sits on AgentTeamScreen, uses the shared Dialog
+ * instead of browser dialogs, delegates model-draft logic to pure lib helpers,
+ * and keeps all i18n keys present in both locales.
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-const doc = (duongDan: string): string =>
-  readFileSync(fileURLToPath(new URL(duongDan, import.meta.url)), 'utf8')
+const read = (path: string): string =>
+  readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 
-const doiAgent = doc('../src/screens/DoiAgent.tsx')
-const hopThoaiNhanh = doc('../src/components/HopThoaiCauHinhNhanhModel.tsx')
-const helper = doc('../src/lib/team-quick-model.ts')
-const viTeam = doc('../../../packages/i18n/src/catalogs/vi/team.ts')
-const enTeam = doc('../../../packages/i18n/src/catalogs/en/team.ts')
+const teamScreen = read('../src/screens/AgentTeamScreen.tsx')
+const quickDialog = read('../src/components/QuickModelConfigDialog.tsx')
+const helper = read('../src/lib/team-quick-model.ts')
+const viTeam = read('../../../packages/i18n/src/catalogs/vi/team.ts')
+const enTeam = read('../../../packages/i18n/src/catalogs/en/team.ts')
 
-describe('màn Đội agent có nút cấu hình nhanh', () => {
-  it('dùng nút mở hộp thoại và render hộp thoại dùng chung', () => {
-    expect(doiAgent).toMatch(/from '\.\.\/components\/HopThoaiCauHinhNhanhModel\.tsx'/)
-    expect(doiAgent).toMatch(/<HopThoaiCauHinhNhanhModel/)
-    expect(doiAgent).toContain("t('team.quickOpen')")
+describe('AgentTeamScreen exposes Quick Model Configuration', () => {
+  it('wires the trigger button and renders QuickModelConfigDialog', () => {
+    expect(teamScreen).toMatch(/from '\.\.\/components\/QuickModelConfigDialog\.tsx'/)
+    expect(teamScreen).toMatch(/<QuickModelConfigDialog/)
+    expect(teamScreen).toContain("t('team.quickOpen')")
   })
 
-  it('lưu xong thì tải lại dữ liệu để bảng phản ánh trạng thái thật', () => {
-    // `onKetThuc` phải gọi `taiLai()`: một phần lưu có thể lỗi, và người dùng cần thấy đúng
-    // agent nào đã nhận model mới.
-    const khoi = doiAgent.slice(doiAgent.indexOf('<HopThoaiCauHinhNhanhModel'))
-    expect(khoi).toContain('taiLai()')
+  it('reloads team data after saving so the table reflects actual server state', () => {
+    const block = teamScreen.slice(teamScreen.indexOf('<QuickModelConfigDialog'))
+    expect(block).toContain('reload()')
   })
 })
 
-describe('hộp thoại cấu hình nhanh', () => {
-  it('dùng HopThoai dùng chung, không dùng hộp thoại trình duyệt', () => {
-    expect(hopThoaiNhanh).toMatch(/from '\.\/HopThoai\.tsx'/)
-    expect(hopThoaiNhanh).toMatch(/<HopThoai/)
-    expect(hopThoaiNhanh).not.toContain('window.confirm(')
-    expect(hopThoaiNhanh).not.toContain('window.alert(')
+describe('QuickModelConfigDialog', () => {
+  it('uses shared Dialog and never calls native browser dialogs', () => {
+    expect(quickDialog).toMatch(/from '\.\/Dialog\.tsx'/)
+    expect(quickDialog).toMatch(/<Dialog/)
+    expect(quickDialog).not.toContain('window.confirm(')
+    expect(quickDialog).not.toContain('window.alert(')
   })
 
-  it('dùng hàm thuần ở lib thay vì tự tính trong JSX', () => {
-    expect(hopThoaiNhanh).toMatch(/from '\.\.\/lib\/team-quick-model\.ts'/)
-    expect(hopThoaiNhanh).toContain('thanhCapNhat(')
-    expect(hopThoaiNhanh).toContain('ganModelChinhTheoTier(')
+  it('delegates draft transformations to pure lib helpers', () => {
+    expect(quickDialog).toMatch(/from '\.\.\/lib\/team-quick-model\.ts'/)
+    expect(quickDialog).toContain('buildQuickModelUpdates(')
+    expect(quickDialog).toContain('assignPrimaryModelByTier(')
   })
 
-  it('gửi song song và không để một agent lỗi chặn các agent khác', () => {
-    expect(hopThoaiNhanh).toContain('Promise.allSettled')
-  })
-})
-
-describe('quy tắc lưu chỉ đụng tới trường model', () => {
-  it('payload không chứa kỹ năng, tool, quyền kiến thức hay bật/tắt', () => {
-    // Bất biến quan trọng nhất của tệp helper: cấu hình nhanh không được ghi đè cấu hình
-    // riêng mà người dùng đã chỉnh trong từng thẻ agent.
-    const khoi = helper.slice(helper.indexOf('export function thanhCapNhat'))
-    expect(khoi).not.toContain('skills')
-    expect(khoi).not.toContain('tools')
-    expect(khoi).not.toContain('knowledge')
-    expect(khoi).not.toContain('enabled')
+  it('dispatches updates concurrently so one failed agent does not block others', () => {
+    expect(quickDialog).toContain('Promise.allSettled')
   })
 })
 
-describe('khoá dịch của cấu hình nhanh', () => {
-  it('mọi khoá team.quick* dùng trong component đều có ở cả vi và en', () => {
-    const khoa = [...new Set(hopThoaiNhanh.match(/team\.quick[A-Za-z]+/g) ?? [])]
-    expect(khoa.length).toBeGreaterThan(10)
-    for (const key of khoa) {
-      expect(viTeam, `thiếu ở vi: ${key}`).toContain(`'${key}':`)
-      expect(enTeam, `thiếu ở en: ${key}`).toContain(`'${key}':`)
+describe('quick update payload only touches model fields', () => {
+  it('excludes skills, tools, knowledge ACLs, and enabled flags', () => {
+    const block = helper.slice(helper.indexOf('export function buildQuickModelUpdates'))
+    expect(block).not.toContain('skills')
+    expect(block).not.toContain('tools')
+    expect(block).not.toContain('knowledge')
+    expect(block).not.toContain('enabled')
+  })
+})
+
+describe('quick model configuration translation keys', () => {
+  it('defines every team.quick* key used by the dialog in both vi and en', () => {
+    const keys = [...new Set(quickDialog.match(/team\.quick[A-Za-z]+/g) ?? [])]
+    expect(keys.length).toBeGreaterThan(10)
+    for (const key of keys) {
+      expect(viTeam, `missing in vi: ${key}`).toContain(`'${key}':`)
+      expect(enTeam, `missing in en: ${key}`).toContain(`'${key}':`)
     }
   })
 
-  it('khoá nút mở ở màn Đội agent cũng có đủ hai ngôn ngữ', () => {
+  it('defines the quick-open button key in both locales', () => {
     expect(viTeam).toContain("'team.quickOpen':")
     expect(enTeam).toContain("'team.quickOpen':")
   })

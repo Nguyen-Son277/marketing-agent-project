@@ -34,18 +34,17 @@ skill-scoping theo scope; `agent_messages` tương ứng mailbox của agent-tea
 thuộc vào một runtime nặng, và kiểm soát hoàn toàn schema đa tenant — thứ mà một
 runtime dùng chung session khó đáp ứng.
 
-### 2.2 Một tiến trình Node, SQLite trên volume
+### 2.2 Một binary Rust, SQLite trên volume
 
-`better-sqlite3` là **đồng bộ, một writer**. Điều này định hình cả hệ thống:
+Backend được viết hoàn toàn bằng **Rust** (`Axum 0.8` + `Tokio` + `rusqlite` bundled SQLite ở chế độ WAL). SQLite vẫn là **một writer**:
 
-- Transaction phải **ngắn** và **không bao giờ** bắc qua một `await`.
-- Orchestrator chạy async **ngoài** transaction, chỉ commit kết quả.
-- Ghi được tuần tự hoá bởi event loop — không cần lock nghiệp vụ.
+- Transaction phải **ngắn** và **không bao giờ** giữ mutex/lock bắc qua một `await`.
+- Orchestrator chạy async **ngoài** transaction, chỉ commit kết quả qua lớp repo.
 - **Không scale ngang.** Triển khai là một instance + một volume bền vững.
 
 *Vì sao chấp nhận:* quy mô mục tiêu là một nhóm người dùng trên mỗi công ty, tải
-ghi thấp. Đổi lại được vận hành cực đơn giản: một file, một lệnh backup, không có
-service phụ. Khi vượt ngưỡng, `packages/db` là tầng duy nhất phải thay.
+ghi thấp. Đổi lại được hiệu năng cao, bộ nhớ thấp, đóng gói thành một binary duy nhất,
+một file DB, một lệnh backup. Khi vượt ngưỡng, `crates/ma-db` là tầng duy nhất phải thay.
 
 ### 2.3 Phân quyền ở tầng truy vấn, không ở prompt
 
@@ -86,39 +85,39 @@ flowchart TB
         V5["Kho kiến thức"] ~~~ V6["Cài đặt"] ~~~ V7["Chi phí"] ~~~ V8["Sơ đồ"]
     end
 
-    subgraph SV["apps/server — node:http, không framework"]
+    subgraph SV["crates/ma-server — Rust · Axum 0.8 + Tokio"]
         direction LR
         S1["session · tenancy · role middleware"] ~~~ S2["REST + SSE"] ~~~ S3["phục vụ SPA"]
     end
 
-    subgraph ORC["packages/orchestrator"]
+    subgraph ORC["crates/ma-orchestrator"]
         direction LR
         O1["Leader"] ~~~ O2["Planner + DAG"] ~~~ O3["Dispatcher"] ~~~ O4["ReviewGate"] ~~~ O5["Reporter"]
     end
 
-    subgraph RT["packages/agent-runtime"]
+    subgraph RT["crates/ma-runtime"]
         direction LR
         R1["vòng lặp tool"] ~~~ R2["compaction"] ~~~ R3["budget guard"]
     end
 
-    subgraph LLM["packages/llm"]
+    subgraph LLM["crates/ma-llm"]
         direction LR
         L1["ProviderAdapter"] ~~~ L2["ModelRouter"] ~~~ L3["CostMeter"]
     end
 
-    subgraph KB["packages/kb"]
+    subgraph KB["crates/ma-kb"]
         direction LR
         K1["chunker"] ~~~ K2["EmbeddingProvider"] ~~~ K3["Retriever (RRF)"] ~~~ K4["indexer"]
     end
 
-    subgraph TOOLS["packages/tools"]
+    subgraph TOOLS["crates/ma-tools"]
         direction LR
         T1["ToolRegistry"] ~~~ T2["Firecrawl"] ~~~ T3["GSC"] ~~~ T4["GA4"] ~~~ T5["Meta"] ~~~ T6["LinkedIn"]
     end
 
-    subgraph DATA["packages/db"]
+    subgraph DATA["crates/ma-db"]
         direction LR
-        D1["migrations"] ~~~ D2["repos (companyId bắt buộc)"] ~~~ D3["SecretBox"] ~~~ D4["vector"]
+        D1["migrations (0001..0031)"] ~~~ D2["repos (companyId bắt buộc)"] ~~~ D3["SecretBox"] ~~~ D4["vector"]
     end
 
     SQL[("SQLite (WAL)<br/>+ FTS5")]

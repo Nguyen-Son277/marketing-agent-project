@@ -1,21 +1,15 @@
 /**
- * Xác định ngôn ngữ từ yêu cầu HTTP.
+ * Resolve effective locale from HTTP request inputs.
  *
- * Vì sao cần lớp này thay vì tin vào một giá trị: ngôn ngữ đến từ ba nguồn với độ tin
- * cậy khác nhau — lựa chọn của người dùng trong trình duyệt, thẻ `Accept-Language` do
- * trình duyệt gửi tự động, và giá trị mặc định. Hàm ở đây gộp chúng theo thứ tự ưu
- * tiên đó, và quan trọng hơn: nó KHÔNG BAO GIỜ trả về ngôn ngữ không được hỗ trợ, nên
- * phần còn lại của hệ thống không phải phòng thủ.
+ * Combines explicit user preference, `Accept-Language` header, and system
+ * default in priority order while guaranteeing a valid supported {@link Locale}.
  */
 import { DEFAULT_LOCALE, normalizeLocaleTag, type Locale } from './locale.ts'
 
 /**
- * Phân tích thẻ `Accept-Language` theo chất lượng (`q`).
- *
- * Định dạng thật gặp trong thực tế: `vi`, `vi-VN,vi;q=0.9,en;q=0.8`,
- * `en-US,en;q=0.9`, `*`, và cả chuỗi rác. Tham số chất lượng quyết định thứ tự ưu
- * tiên; mặc định là 1 khi không ghi. Thẻ `*` bị bỏ qua vì nó nghĩa là "ngôn ngữ nào
- * cũng được", và ta đã có mặc định riêng.
+ * Parse an HTTP `Accept-Language` header sorted by descending quality (`q`)
+ * factor (default `1`), ignoring wildcards (`*`), zero-quality rejections
+ * (`q=0`), and unsupported or malformed tags.
  */
 export function parseAcceptLanguage(header: string | undefined | null): Locale[] {
   if (!header || header.trim().length === 0) return []
@@ -31,7 +25,7 @@ export function parseAcceptLanguage(header: string | undefined | null): Locale[]
     const tag = (rawTag ?? '').trim()
     if (tag.length === 0 || tag === '*') continue
 
-    // `q=0` nghĩa là người dùng TỪ CHỐI ngôn ngữ đó, nên phải loại chứ không chỉ hạ ưu tiên.
+    // `q=0` explicitly rejects the language rather than merely lowering its weight.
     let quality = 1
     for (const parameter of parameters) {
       const match = /^\s*q\s*=\s*([0-9.]+)\s*$/i.exec(parameter)
@@ -46,8 +40,7 @@ export function parseAcceptLanguage(header: string | undefined | null): Locale[]
     if (locale) scored.push({ locale, quality, order: index })
   }
 
-  // Sắp theo chất lượng giảm dần; cùng chất lượng thì giữ thứ tự xuất hiện trong thẻ,
-  // vì thứ tự đó chính là ý định của người dùng.
+  // Sort by quality descending; preserve original header order on ties.
   scored.sort((a, b) => (b.quality - a.quality) || (a.order - b.order))
 
   const seen = new Set<Locale>()
@@ -61,16 +54,13 @@ export function parseAcceptLanguage(header: string | undefined | null): Locale[]
 }
 
 /**
- * Chọn ngôn ngữ hiệu lực từ các nguồn theo thứ tự ưu tiên.
- *
- * Thứ tự: lựa chọn tường minh của người dùng → thẻ `Accept-Language` → mặc định. Lựa
- * chọn tường minh đứng trước vì đó là điều người dùng đã chủ động nói; `Accept-Language`
- * chỉ là suy đoán của trình duyệt.
+ * Resolve the active locale in strict priority order:
+ * explicit user preference -> `Accept-Language` header -> {@link DEFAULT_LOCALE}.
  */
 export function resolveLocale(input: {
-  /** Ngôn ngữ người dùng đã chọn, ví dụ từ cột `language` của phiên. */
+  /** Explicit locale chosen by the user (e.g., conversation `language` column). */
   readonly preferred?: string | undefined
-  /** Giá trị thô của header `Accept-Language`. */
+  /** Raw HTTP `Accept-Language` header value. */
   readonly acceptLanguage?: string | undefined
 }): Locale {
   const explicit = input.preferred ? normalizeLocaleTag(input.preferred) : undefined

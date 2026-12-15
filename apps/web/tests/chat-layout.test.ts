@@ -205,199 +205,170 @@ describe('CSS thẻ chọn phương án', () => {
 })
 
 /**
- * Bất biến cấu trúc JSX của màn Trao đổi.
+ * Structural JSX invariants for the Chat screen.
  *
- * Vì sao kiểm cả mã nguồn chứ không chỉ CSS: CSS chỉ đúng khi cây phần tử đúng. Một lần
- * sửa bố cục vô ý lồng `.chat` vào trong một `div` khác, hoặc chuyển phần đầu vào cùng
- * thẻ với khung chat, là đủ để khung nhập bị đẩy khỏi màn hình trở lại — mà `tsc` và
- * `vite build` đều không nói gì.
+ * CSS alone only works when the DOM hierarchy matches. Accidentally nesting
+ * `.chat` inside an extra wrapper or placing the header inside the chat card
+ * pushes the composer off-screen without tripping `tsc` or `vite build`.
  */
-const traoDoi = readFileSync(fileURLToPath(new URL('../src/screens/TraoDoi.tsx', import.meta.url)), 'utf8')
+const chatScreen = readFileSync(fileURLToPath(new URL('../src/screens/ChatScreen.tsx', import.meta.url)), 'utf8')
 
-describe('kế hoạch mở theo yêu cầu', () => {
-  it('chuyển bảng cố định vào hộp thoại rộng', () => {
-    expect(traoDoi).toContain("from '../components/HopThoai.tsx'")
-    expect(traoDoi).not.toContain("maxHeight: 'min(35vh, 320px)'")
-    const dialog = traoDoi.slice(traoDoi.indexOf('<HopThoai'), traoDoi.indexOf('</HopThoai>'))
-    expect(dialog).toContain('rong')
+describe('on-demand plan dialog', () => {
+  it('moves the fixed plan table into a wide dialog', () => {
+    expect(chatScreen).toContain("from '../components/Dialog.tsx'")
+    expect(chatScreen).not.toContain("maxHeight: 'min(35vh, 320px)'")
+    const dialog = chatScreen.slice(chatScreen.indexOf('<Dialog'), chatScreen.indexOf('</Dialog>'))
+    expect(dialog).toContain('wide')
     expect(dialog).toContain('<table')
-    expect(dialog).toContain('chiTiet.tasks.map')
-    expect(dialog).toContain('onDong={() => setKeHoachDangMo(null)}')
+    expect(dialog).toContain('detail.tasks.map')
+    expect(dialog).toContain('onClose={() => setPlanModalScope(null)}')
   })
 
-  it('nút xem riêng không thực thi kế hoạch và chỉ hiện dữ liệu đúng cuộc', () => {
-    const toolbar = traoDoi.slice(traoDoi.indexOf('className="chat__thanh"'))
-    expect(toolbar).toContain("t('chat.viewPlan', { count: chiTiet.tasks.length })")
-    expect(toolbar).toContain('onClick={() => setKeHoachDangMo(')
-    expect(toolbar).toContain('chiTiet.conversation.id === dangChon')
+  it('keeps the plan preview button non-executing and scoped to the active conversation', () => {
+    const toolbar = chatScreen.slice(chatScreen.indexOf('className="chat__thanh"'))
+    expect(toolbar).toContain("t('chat.viewPlan', { count: detail.tasks.length })")
+    expect(toolbar).toContain('onClick={() => setPlanModalScope(')
+    expect(toolbar).toContain('detail.conversation.id === selectedConversationId')
   })
 
-  it('mặc định đóng, reset theo công ty/cuộc và không mở theo SSE', () => {
-    expect(traoDoi).toContain('conversationId: string } | null>(null)')
-    expect(traoDoi).toMatch(/setKeHoachDangMo\(null\)[\s\S]*?\}, \[companyId, dangChon\]\)/)
-    expect(traoDoi).toContain('keHoachDangMo?.companyId === companyId')
-    expect(traoDoi).toContain('keHoachDangMo.conversationId === dangChon')
-    expect(traoDoi.match(/setKeHoachDangMo\(\{/g)).toHaveLength(1)
+  it('starts closed, resets on company/conversation change, and never auto-opens on SSE', () => {
+    expect(chatScreen).toContain('conversationId: string } | null>(null)')
+    expect(chatScreen).toMatch(/setPlanModalScope\(null\)[\s\S]*?\}, \[companyId, selectedConversationId\]\)/)
+    expect(chatScreen).toContain('planModalScope?.companyId === companyId')
+    expect(chatScreen).toContain('planModalScope.conversationId === selectedConversationId')
+    expect(chatScreen.match(/setPlanModalScope\(\{/g)).toHaveLength(1)
   })
 })
 
-describe('cấu trúc màn Trao đổi', () => {
-  it('đặt nút hamburger danh sách trước ô chọn chế độ và giữ nhãn trợ năng', () => {
-    const thanh = /<div className="chat__thanh">([\s\S]*?)<\/div>/.exec(traoDoi)?.[1] ?? ''
-    expect(thanh).toContain('className="chat__nut-menu"')
-    expect(thanh).toContain("ariaLabel={t('chat.listConversations')}")
-    expect(thanh).toContain('ariaExpanded={moDanhSach}')
-    expect(thanh).toContain('ariaControls="ds-phien"')
-    expect(thanh).toContain('<svg viewBox="0 0 24 24" aria-hidden="true"')
-    expect(thanh.indexOf('className="chat__nut-menu"')).toBeLessThan(thanh.indexOf('className="o-chon"'))
-    expect(thanh).not.toMatch(/^\s*\{t\('chat\.listConversations'\)\}\s*$/m)
+describe('chat screen structure', () => {
+  it('places the conversation list hamburger button before the mode selector with accessible labels', () => {
+    const toolbar = /<div className="chat__thanh">([\s\S]*?)<\/div>/.exec(chatScreen)?.[1] ?? ''
+    expect(toolbar).toContain('className="chat__nut-menu"')
+    expect(toolbar).toContain("ariaLabel={t('chat.listConversations')}")
+    expect(toolbar).toContain('ariaExpanded={listOpen}')
+    expect(toolbar).toContain('ariaControls="ds-phien"')
+    expect(toolbar).toContain('<svg viewBox="0 0 24 24" aria-hidden="true"')
+    expect(toolbar.indexOf('className="chat__nut-menu"')).toBeLessThan(toolbar.indexOf('className="o-chon"'))
+    expect(toolbar).not.toMatch(/^\s*\{t\('chat\.listConversations'\)\}\s*$/m)
   })
 
-  it('dùng chế độ cao đầy đủ', () => {
-    expect(traoDoi).toMatch(/<Trang[^>]*caoDay/)
+  it('uses full-height page mode', () => {
+    expect(chatScreen).toMatch(/<PageContainer[^>]*fullHeight/)
   })
 
-  it('khung chat nằm trong thẻ chat, và thẻ chat là .card con trực tiếp', () => {
-    // Thẻ chat phải là `.card` và chứa `.chat`; thứ tự xuất hiện trong file chứng minh
-    // điều đó vì JSX lồng nhau theo thứ tự.
-    const cardIndex = traoDoi.indexOf('<div className="card"')
-    const thanIndex = traoDoi.indexOf('className="chat__than"')
-    const chatIndex = traoDoi.indexOf('className="chat"')
-    const khungIndex = traoDoi.indexOf('className="chat__khung"')
-    const nhapIndex = traoDoi.indexOf('<ChatComposer')
+  it('places the chat body inside the direct .card child', () => {
+    const cardIndex = chatScreen.indexOf('<div className="card"')
+    const bodyIndex = chatScreen.indexOf('className="chat__than"')
+    const chatIndex = chatScreen.indexOf('className="chat"')
+    const messagesIndex = chatScreen.indexOf('className="chat__khung"')
+    const composerIndex = chatScreen.indexOf('<ChatComposer')
     expect(cardIndex).toBeGreaterThan(-1)
-    // `.chat__than` là lớp bọc mới; nếu nó biến mất thì `min-height: 0` của nó cũng mất và
-    // khung chat sẽ cao theo nội dung, đẩy khung nhập ra ngoài màn hình.
-    expect(thanIndex).toBeGreaterThan(cardIndex)
-    expect(chatIndex).toBeGreaterThan(thanIndex)
-    expect(khungIndex).toBeGreaterThan(chatIndex)
-    expect(nhapIndex).toBeGreaterThan(khungIndex)
+    expect(bodyIndex).toBeGreaterThan(cardIndex)
+    expect(chatIndex).toBeGreaterThan(bodyIndex)
+    expect(messagesIndex).toBeGreaterThan(chatIndex)
+    expect(composerIndex).toBeGreaterThan(messagesIndex)
   })
 
-  it('phần đầu màn hình KHÔNG nằm trong thẻ chứa khung chat', () => {
-    // Ba nút điều khiển phải ở phần đầu. Nếu chúng nằm trong cùng `.card` với `.chat` thì
-    // thẻ đó cao theo phần đầu và khung nhập lại bị đẩy xuống dưới.
-    const cardIndex = traoDoi.indexOf('<div className="card"')
-    const planButton = traoDoi.indexOf("chayBuoc('plan')")
+  it('keeps the overview header outside the chat card', () => {
+    const cardIndex = chatScreen.indexOf('<div className="card"')
+    const planButton = chatScreen.indexOf("runWorkflowStep('plan')")
     expect(planButton).toBeGreaterThan(-1)
     expect(planButton).toBeLessThan(cardIndex)
   })
 
-  it('giữ cuộn thông minh: chỉ theo dõi khi người dùng ở gần đáy', () => {
-    // Phải có theo dõi sự kiện cuộn và một ngưỡng khoảng cách, nếu không khung nhìn sẽ bị
-    // kéo xuống trong lúc agent đang chạy và người dùng không đọc được tin cũ.
-    expect(traoDoi).toMatch(/onScroll=/)
-    expect(traoDoi).toMatch(/scrollHeight/)
+  it('maintains smart auto-scroll only when near the bottom', () => {
+    expect(chatScreen).toMatch(/onScroll=/)
+    expect(chatScreen).toMatch(/scrollHeight/)
   })
 
-  it('thẻ chọn phương án được vẽ theo tin nhắn có clarify', () => {
-    expect(traoDoi).toMatch(/message\.clarify/)
-    expect(traoDoi).toMatch(/<TheChonPhuongAn/)
+  it('renders the clarification card when a message has clarify metadata', () => {
+    expect(chatScreen).toMatch(/message\.clarify/)
+    expect(chatScreen).toMatch(/<ClarificationCard/)
   })
 
-  it('gửi câu trả lời có cấu trúc kèm nội dung đọc được', () => {
-    // Server điền brief bằng `answers` (tất định); `content` để lịch sử chat đọc được.
-    expect(traoDoi).toMatch(/answers/)
-    expect(traoDoi).toMatch(/api\.sendMessage/)
+  it('submits structured clarification answers alongside readable message content', () => {
+    expect(chatScreen).toMatch(/answers/)
+    expect(chatScreen).toMatch(/api\.sendMessage/)
   })
 })
 
 /**
- * Bất biến của thanh công cụ và bảng danh sách cuộc trao đổi.
- *
- * Vì sao kiểm bằng cách đọc mã nguồn: đây là những yêu cầu về BỐ CỤC và về việc đóng/mở —
- * `tsc` và `vite build` đều không nói gì nếu cột danh sách cũ quay lại, hay nếu bảng quên
- * đóng khi bấm ra ngoài.
+ * Invariants for the toolbar and on-demand conversation list overlay.
  */
-describe('danh sách cuộc trao đổi mở theo yêu cầu', () => {
-  it('không còn cột danh sách cố định bên trái', () => {
-    // Bố cục cũ: `.card` đặt `flexDirection: 'row'` với một cột `flex: '0 0 250px'` luôn hiện.
-    expect(traoDoi).not.toContain("flex: '0 0 250px'")
-    expect(traoDoi).not.toMatch(/<div className="card" style=\{\{ flexDirection: 'row'/)
+describe('on-demand conversation list overlay', () => {
+  it('does not render a fixed left sidebar column', () => {
+    expect(chatScreen).not.toContain("flex: '0 0 250px'")
+    expect(chatScreen).not.toMatch(/<div className="card" style=\{\{ flexDirection: 'row'/)
   })
 
-  it('có hai nút: mở danh sách và tạo cuộc mới', () => {
-    expect(traoDoi).toMatch(/t\('chat\.listConversations'\)/)
-    expect(traoDoi).toMatch(/t\('chat\.newConversation'\)/)
-    // Cả hai nút phải nằm trong thanh công cụ.
-    const thanh = traoDoi.indexOf('className="chat__thanh"')
-    expect(thanh).toBeGreaterThan(-1)
-    expect(traoDoi.indexOf("t('chat.listConversations')")).toBeGreaterThan(thanh)
-    expect(traoDoi.indexOf("t('chat.newConversation')")).toBeGreaterThan(thanh)
+  it('provides buttons to open the list and create a new conversation', () => {
+    expect(chatScreen).toMatch(/t\('chat\.listConversations'\)/)
+    expect(chatScreen).toMatch(/t\('chat\.newConversation'\)/)
+    const toolbar = chatScreen.indexOf('className="chat__thanh"')
+    expect(toolbar).toBeGreaterThan(-1)
+    expect(chatScreen.indexOf("t('chat.listConversations')")).toBeGreaterThan(toolbar)
+    expect(chatScreen.indexOf("t('chat.newConversation')")).toBeGreaterThan(toolbar)
   })
 
-  it('bảng danh sách là lớp phủ, chỉ render khi mở', () => {
-    // Nếu render vô điều kiện thì nó luôn chiếm chỗ — đúng thứ cần bỏ.
-    expect(traoDoi).toMatch(/moDanhSach \? \(/)
-    expect(traoDoi).toMatch(/className="ds-phien"/)
+  it('renders the conversation list as an overlay only when open', () => {
+    expect(chatScreen).toMatch(/listOpen \? \(/)
+    expect(chatScreen).toMatch(/className="ds-phien"/)
   })
 
-  it('đóng được bằng Esc và bằng bấm ra ngoài', () => {
-    // Gắn listener khi mở, và phải gỡ khi đóng để không rò rỉ theo mỗi lần mở.
-    expect(traoDoi).toMatch(/addEventListener\('keydown'/)
-    expect(traoDoi).toMatch(/addEventListener\('pointerdown'/)
-    expect(traoDoi).toMatch(/removeEventListener\('keydown'/)
-    expect(traoDoi).toMatch(/removeEventListener\('pointerdown'/)
-    expect(traoDoi).toMatch(/event\.key === 'Escape'/)
+  it('closes on Escape and outside pointer clicks', () => {
+    expect(chatScreen).toMatch(/addEventListener\('keydown'/)
+    expect(chatScreen).toMatch(/addEventListener\('pointerdown'/)
+    expect(chatScreen).toMatch(/removeEventListener\('keydown'/)
+    expect(chatScreen).toMatch(/removeEventListener\('pointerdown'/)
+    expect(chatScreen).toMatch(/event\.key === 'Escape'/)
   })
 
-  it('bấm ra ngoài không tính cú bấm trên nút mở', () => {
-    // Thiếu hai phép loại trừ này thì chính cú bấm mở bảng cũng bị coi là "bấm ra ngoài" và
-    // bảng đóng ngay sau khi mở.
-    expect(traoDoi).toMatch(/bangRef\.current\?\.contains/)
-    expect(traoDoi).toMatch(/nutDanhSachRef\.current\?\.contains/)
+  it('excludes clicks on the panel and toggle button from outside clicks', () => {
+    expect(chatScreen).toMatch(/listPanelRef\.current\?\.contains/)
+    expect(chatScreen).toMatch(/listButtonRef\.current\?\.contains/)
   })
 
-  it('chọn một cuộc thì đóng bảng', () => {
-    const onChon = traoDoi.indexOf('setDangChon(cuoc.id)')
-    expect(onChon).toBeGreaterThan(-1)
-    // Ngay sau khi chọn phải đóng bảng; chọn xong mà để mở tiếp thì nó che khung chat.
-    expect(traoDoi.slice(onChon, onChon + 200)).toMatch(/setMoDanhSach\(false\)/)
+  it('closes the overlay immediately upon selecting a conversation', () => {
+    const onSelect = chatScreen.indexOf('setSelectedConversationId(item.id)')
+    expect(onSelect).toBeGreaterThan(-1)
+    expect(chatScreen.slice(onSelect, onSelect + 200)).toMatch(/setListOpen\(false\)/)
   })
 
-  it('CSS giữ được bất biến khung nhập nằm trong tầm nhìn', () => {
-    // Đây là dòng quan trọng nhất của khối CSS mới: thiếu `min-height: 0` ở lớp bọc thì `.chat`
-    // bên trong cao theo nội dung và khung nhập bị đẩy khỏi màn hình trở lại.
-    const than = declarations('.chat__than')
-    expect(than).toMatch(/flex:\s*1/)
-    expect(than).toMatch(/min-height:\s*0/)
-    expect(than).toMatch(/position:\s*relative/)
-    // Thanh công cụ không được giành chỗ của khung tin nhắn.
+  it('preserves CSS invariants keeping the composer visible', () => {
+    const body = declarations('.chat__than')
+    expect(body).toMatch(/flex:\s*1/)
+    expect(body).toMatch(/min-height:\s*0/)
+    expect(body).toMatch(/position:\s*relative/)
     expect(declarations('.chat__thanh')).toMatch(/flex:\s*0\s+0\s+auto/)
   })
 
-  it('bảng danh sách bị giới hạn trong khung chat', () => {
-    const bang = declarations('.ds-phien')
-    expect(bang).toMatch(/position:\s*absolute/)
-    // Có trần cả hai chiều, nếu không danh sách dài sẽ tràn khỏi khung.
-    expect(bang).toMatch(/max-height:/)
-    expect(bang).toMatch(/width:\s*min\(/)
+  it('constrains the conversation list overlay within the chat frame', () => {
+    const panel = declarations('.ds-phien')
+    expect(panel).toMatch(/position:\s*absolute/)
+    expect(panel).toMatch(/max-height:/)
+    expect(panel).toMatch(/width:\s*min\(/)
   })
 
-  it('câu chữ trạng thái rỗng nhắc đúng nút đang có', () => {
-    // Bất biến chống câu chữ lệch khỏi giao diện: câu cũ nói "Bấm +" trong khi nút "+" đã bị
-    // thay bằng nút "Tạo cuộc trao đổi mới" — hướng dẫn sai chỗ thì người dùng đi tìm một
-    // thứ không tồn tại.
+  it('keeps empty-state copy aligned with the current toolbar buttons', () => {
     const viChat = readFileSync(fileURLToPath(new URL('../../../packages/i18n/src/catalogs/vi/chat.ts', import.meta.url)), 'utf8')
     const enChat = readFileSync(fileURLToPath(new URL('../../../packages/i18n/src/catalogs/en/chat.ts', import.meta.url)), 'utf8')
     expect(viChat).toMatch(/'chat\.emptyList'/)
     expect(enChat).toMatch(/'chat\.emptyList'/)
     expect(viChat).not.toMatch(/'chat\.emptyList':[^\n]*Bấm \+/)
     expect(enChat).not.toMatch(/'chat\.emptyList':[^\n]*Press \+/)
-    // Và các khoá của thanh công cụ, sửa và xoá phải có ở cả hai ngôn ngữ.
-    for (const khoa of ['chat.listConversations', 'chat.closeList', 'chat.rename', 'chat.renameTitle', 'chat.delete', 'chat.deleteTitle', 'chat.deleteConfirm', 'chat.deleteTasksOption', 'chat.deleteTasksOptionHint']) {
-      expect(viChat, `vi thiếu ${khoa}`).toMatch(new RegExp(`'${khoa.replace('.', '\\.')}'`))
-      expect(enChat, `en thiếu ${khoa}`).toMatch(new RegExp(`'${khoa.replace('.', '\\.')}'`))
+    for (const key of ['chat.listConversations', 'chat.closeList', 'chat.rename', 'chat.renameTitle', 'chat.delete', 'chat.deleteTitle', 'chat.deleteConfirm', 'chat.deleteTasksOption', 'chat.deleteTasksOptionHint']) {
+      expect(viChat, `vi missing ${key}`).toMatch(new RegExp(`'${key.replace('.', '\\.')}'`))
+      expect(enChat, `en missing ${key}`).toMatch(new RegExp(`'${key.replace('.', '\\.')}'`))
     }
   })
 
-  it('hỗ trợ sửa tên và xoá cuộc trao đổi có hộp thoại xác nhận', () => {
-    expect(traoDoi).toMatch(/t\('chat\.rename'\)/)
-    expect(traoDoi).toMatch(/t\('chat\.delete'\)/)
-    expect(traoDoi).toMatch(/t\('chat\.renameTitle'\)/)
-    expect(traoDoi).toMatch(/t\('chat\.deleteTitle'\)/)
-    expect(traoDoi).toMatch(/t\('chat\.deleteTasksOption'\)/)
-    expect(traoDoi).toMatch(/api\.updateConversation/)
-    expect(traoDoi).toMatch(/api\.deleteConversation/)
+  it('supports renaming and deleting conversations with confirmation dialogs', () => {
+    expect(chatScreen).toMatch(/t\('chat\.rename'\)/)
+    expect(chatScreen).toMatch(/t\('chat\.delete'\)/)
+    expect(chatScreen).toMatch(/t\('chat\.renameTitle'\)/)
+    expect(chatScreen).toMatch(/t\('chat\.deleteTitle'\)/)
+    expect(chatScreen).toMatch(/t\('chat\.deleteTasksOption'\)/)
+    expect(chatScreen).toMatch(/api\.updateConversation/)
+    expect(chatScreen).toMatch(/api\.deleteConversation/)
   })
 })

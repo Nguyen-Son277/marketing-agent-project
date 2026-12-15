@@ -5,14 +5,14 @@ import { describe, expect, it } from 'vitest'
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 
 describe('knowledge file-first uploads', () => {
-  const screen = read('../src/screens/KhoKienThuc.tsx')
+  const screen = read('../src/screens/KnowledgeBaseScreen.tsx')
   const api = read('../src/lib/api.ts')
 
   it('limits queue, accepted extensions and per-file size, with sequential retryable status', () => {
     expect(screen).toContain('MAX_UPLOAD_FILES = 10')
     expect(screen).toContain('MAX_UPLOAD_BYTES = 10 * 1024 * 1024')
     expect(screen).toContain("new Set(['pdf', 'docx', 'txt', 'md'])")
-    expect(screen).toContain('for (const item of tepCho)')
+    expect(screen).toContain('for (const item of uploadQueue)')
     expect(screen).toContain("status: 'error'")
     expect(screen).toContain('retryUpload(item.id)')
     expect(screen).toContain('onDrop=')
@@ -32,17 +32,17 @@ describe('knowledge file-first uploads', () => {
 
   it('uses a prominent real button to open the native file picker', () => {
     const css = read('../src/styles.css')
-    expect(screen).toContain('<Nut className="knowledge__choose-files"')
+    expect(screen).toContain('<Button className="knowledge__choose-files"')
     expect(screen).toContain('onClick={() => fileInputRef.current?.click()}')
-    expect(screen).toContain('ref={fileInputRef} type="file"')
+    expect(screen).toMatch(/ref=\{fileInputRef\}\s+type="file"/)
     expect(screen).not.toContain('className="nut nut--phu"')
     expect(css).toContain('.knowledge__choose-files:focus-visible')
     expect(css).toContain('min-height: 52px')
   })
 
   it('keeps uploaded body read-only while metadata can be saved', () => {
-    expect(screen).toContain('value={noiDungTaiLen ?? \'\'} readOnly')
-    expect(screen).toContain('luuMetadata()')
+    expect(screen).toContain("value={uploadedContent ?? ''} readOnly")
+    expect(screen).toContain('saveMetadata()')
     expect(screen).toContain('selectionEpoch.current')
   })
 

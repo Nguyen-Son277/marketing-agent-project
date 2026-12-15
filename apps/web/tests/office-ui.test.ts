@@ -8,18 +8,18 @@ import { OFFICE_FILTER_STATUSES, ROLE_ICONS } from '../src/components/office/off
 
 const read = (path: string): string => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 const shell = read('../src/Shell.tsx')
-const officeScreen = read('../src/screens/VanPhongAI.tsx')
+const officeScreen = read('../src/screens/AiOfficeScreen.tsx')
 const officeCss = read('../src/components/office/office.css')
 const sceneCss = read('../src/components/office/office-scene.css')
 const apiCode = read('../src/lib/api.ts')
 
-describe('Kiểm thử giao diện Văn phòng AI 3D (#/van-phong)', () => {
-  it('đăng ký đúng route van-phong trong Shell và liên kết màn hình VanPhongAI', () => {
+describe('3D AI Office UI (#/van-phong)', () => {
+  it('registers the van-phong route in Shell and renders AiOfficeScreen', () => {
     expect(shell).toContain("id: 'van-phong'")
-    expect(shell).toContain("nhan: 'nav.office'")
-    expect(shell).toContain("bieuTuong: '🏢'")
+    expect(shell).toContain("label: 'nav.office'")
+    expect(shell).toContain("icon: '🏢'")
     expect(shell).toContain("case 'van-phong':")
-    expect(shell).toContain("<VanPhongAI")
+    expect(shell).toContain('<AiOfficeScreen')
   })
 
   it('định nghĩa đầy đủ 11 phòng ban tương ứng 11 vai trò Agent trong dự án', () => {
@@ -113,7 +113,7 @@ describe('Kiểm thử giao diện Văn phòng AI 3D (#/van-phong)', () => {
     expect(apiCode).toContain('officePing(')
   })
 
-  it('màn hình VanPhongAI tích hợp thời gian thực, điều khiển góc nhìn và các modal', () => {
+  it('integrates real-time updates, viewport controls, and modals in AiOfficeScreen', () => {
     expect(officeScreen).toContain('useOfficeRealtime')
     expect(officeScreen).toContain('OfficeCampusCanvas')
     expect(officeScreen).toContain('OfficePersonnelDock')

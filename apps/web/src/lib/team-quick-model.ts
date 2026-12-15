@@ -1,30 +1,29 @@
 /**
- * Quy tắc của hộp thoại "Cấu hình nhanh model".
+ * Pure state-transition helpers for the "Quick model configuration" dialog.
  *
- * Vì sao tách thành hàm thuần thay vì viết thẳng trong component: đây là chỗ dễ làm mất
- * cấu hình của người dùng nhất — "gán theo tier" mà for-each nhầm thì một cú bấm sẽ XOÁ
- * model của những agent thuộc tier để trống, còn "lưu" mà không so sánh thì gọi API cho cả
- * 10 agent mỗi lần bấm. Hàm thuần thì khoá được từng quy tắc bằng test, không cần dựng
- * giao diện.
+ * Extracted from the dialog component so bulk assignment invariants (for
+ * example, leaving a tier blank preserves existing primary models, and saving
+ * only patches modified agents' model fields) are covered by unit tests.
  *
- * Nguyên tắc chung: mọi hàm đều KHÔNG sửa tham số đầu vào, trả về bản mới (hoặc chính đối
- * tượng cũ khi không có gì đổi), để React so sánh tham chiếu mà bỏ qua render thừa.
+ * All functions treat inputs as immutable and return either a new object or the
+ * exact original reference when nothing changed.
  */
 import type { ModelTier, TeamMemberView } from '@marketing-agent/shared'
 
-/** Bản nháp nhanh của một agent: chỉ hai trường model, không đụng kỹ năng/tool/quyền. */
-export interface BanNhapNhanh {
+/** Draft model fields for a single agent; excludes skills, tools, and knowledge settings. */
+export interface QuickAgentModelDraft {
   readonly modelFk: string
   readonly fallbackModelFks: readonly string[]
 }
 
-export type BanNhapNhanhTheoVaiTro = Readonly<Record<string, BanNhapNhanh>>
+/** Map of agent role to its quick-configuration model draft. */
+export type QuickModelDraftByRole = Readonly<Record<string, QuickAgentModelDraft>>
 
-/** Số model dự phòng tối đa mỗi agent, khớp ràng buộc `updateTeamMemberSchema` ở server. */
-export const TOI_DA_DU_PHONG = 5
+/** Maximum fallback models per agent, matching server `updateTeamMemberSchema`. */
+export const MAX_FALLBACK_MODELS = 5
 
-/** Hai danh sách cùng nội dung và cùng thứ tự; dùng để phát hiện "có thay đổi". */
-export function cungDanhSach(a: readonly string[], b: readonly string[]): boolean {
+/** Check whether two string arrays have identical elements in identical order. */
+export function areStringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i += 1) {
     if (a[i] !== b[i]) return false
@@ -33,13 +32,13 @@ export function cungDanhSach(a: readonly string[], b: readonly string[]): boolea
 }
 
 /**
- * Bản nháp ban đầu, lấy đúng dữ liệu server trả về.
+ * Build initial quick-configuration drafts from server team member records.
  *
- * `modelFk` null của server đổi thành `''` vì `<select>` chỉ làm việc với chuỗi; `''` mang
- * nghĩa "chưa chọn model chính" và khi lưu sẽ được đổi ngược lại thành `null`.
+ * Server `null` primary models map to `''` for `<select>` controls and are
+ * converted back to `null` when building save payloads.
  */
-export function taoBanNhapNhanh(members: readonly TeamMemberView[]): BanNhapNhanhTheoVaiTro {
-  const map: Record<string, BanNhapNhanh> = {}
+export function createQuickModelDrafts(members: readonly TeamMemberView[]): QuickModelDraftByRole {
+  const map: Record<string, QuickAgentModelDraft> = {}
   for (const member of members) {
     map[member.role] = {
       modelFk: member.modelFk ?? '',
@@ -49,115 +48,112 @@ export function taoBanNhapNhanh(members: readonly TeamMemberView[]): BanNhapNhan
   return map
 }
 
-/** Gán một model chính cho MỌI agent. Model rỗng là thao tác vô nghĩa nên trả nguyên trạng. */
-export function ganModelChinhTatCa(
-  banNhap: BanNhapNhanhTheoVaiTro,
+/** Assign a single primary model to every agent. Empty `modelFk` is a no-op. */
+export function assignPrimaryModelToAll(
+  drafts: QuickModelDraftByRole,
   modelFk: string,
-): BanNhapNhanhTheoVaiTro {
-  if (modelFk.length === 0) return banNhap
-  const next: Record<string, BanNhapNhanh> = {}
-  for (const [role, entry] of Object.entries(banNhap)) next[role] = { ...entry, modelFk }
+): QuickModelDraftByRole {
+  if (modelFk.length === 0) return drafts
+  const next: Record<string, QuickAgentModelDraft> = {}
+  for (const [role, entry] of Object.entries(drafts)) next[role] = { ...entry, modelFk }
   return next
 }
 
 /**
- * Gán model chính theo tier của từng agent.
+ * Assign primary models according to each agent's tier.
  *
- * BẤT BIẾN: tier có giá trị rỗng thì BỎ QUA, không xoá model của các agent thuộc tier đó.
- * Người dùng thường chỉ muốn đổi một tier và giữ nguyên hai tier còn lại; coi rỗng là "xoá"
- * sẽ khiến họ mất cấu hình vừa chọn mà không có cảnh báo nào.
+ * Invariant: tiers left empty (`''`) are skipped so existing assignments in
+ * untouched tiers are preserved instead of cleared.
  */
-export function ganModelChinhTheoTier(
+export function assignPrimaryModelByTier(
   members: readonly TeamMemberView[],
-  banNhap: BanNhapNhanhTheoVaiTro,
-  theoTTier: Readonly<Record<ModelTier, string>>,
-): BanNhapNhanhTheoVaiTro {
-  const next: Record<string, BanNhapNhanh> = { ...banNhap }
-  let coDoi = false
+  drafts: QuickModelDraftByRole,
+  modelByTier: Readonly<Record<ModelTier, string>>,
+): QuickModelDraftByRole {
+  const next: Record<string, QuickAgentModelDraft> = { ...drafts }
+  let changed = false
   for (const member of members) {
-    const chon = theoTTier[member.tier]
-    if (!chon || chon.length === 0) continue
+    const chosen = modelByTier[member.tier]
+    if (!chosen || chosen.length === 0) continue
     const entry = next[member.role]
-    if (!entry || entry.modelFk === chon) continue
-    next[member.role] = { ...entry, modelFk: chon }
-    coDoi = true
+    if (!entry || entry.modelFk === chosen) continue
+    next[member.role] = { ...entry, modelFk: chosen }
+    changed = true
   }
-  return coDoi ? next : banNhap
+  return changed ? next : drafts
 }
 
 /**
- * Thêm một model vào CUỐI danh sách dự phòng của mọi agent.
+ * Append a fallback model to the end of every agent's fallback list.
  *
- * Vì sao là "thêm" chứ không phải "đặt": người dùng có thể đã cấu hình dự phòng riêng cho
- * từng agent; thay thế cả danh sách bằng một cú bấm sẽ xoá công đó. Bỏ qua agent đã có model
- * này hoặc đã đủ `toiDa` để không tạo dữ liệu vượt ràng buộc server.
+ * Appends rather than replacing so agent-specific fallbacks remain intact.
+ * Agents that already include the model or have reached `maxFallbacks` are skipped.
  */
-export function themDuPhongTatCa(
-  banNhap: BanNhapNhanhTheoVaiTro,
+export function appendFallbackModelToAll(
+  drafts: QuickModelDraftByRole,
   modelFk: string,
-  toiDa: number = TOI_DA_DU_PHONG,
-): BanNhapNhanhTheoVaiTro {
-  if (modelFk.length === 0) return banNhap
-  let coDoi = false
-  const next: Record<string, BanNhapNhanh> = {}
-  for (const [role, entry] of Object.entries(banNhap)) {
-    if (entry.fallbackModelFks.includes(modelFk) || entry.fallbackModelFks.length >= toiDa) {
+  maxFallbacks: number = MAX_FALLBACK_MODELS,
+): QuickModelDraftByRole {
+  if (modelFk.length === 0) return drafts
+  let changed = false
+  const next: Record<string, QuickAgentModelDraft> = {}
+  for (const [role, entry] of Object.entries(drafts)) {
+    if (entry.fallbackModelFks.includes(modelFk) || entry.fallbackModelFks.length >= maxFallbacks) {
       next[role] = entry
       continue
     }
     next[role] = { ...entry, fallbackModelFks: [...entry.fallbackModelFks, modelFk] }
-    coDoi = true
+    changed = true
   }
-  return coDoi ? next : banNhap
+  return changed ? next : drafts
 }
 
-/** Vai trò có thay đổi so với dữ liệu server: model chính hoặc danh sách dự phòng. */
-export function dsVaiTroThayDoi(
+/** Return the roles whose primary or fallback models differ from server state. */
+export function getChangedAgentRoles(
   members: readonly TeamMemberView[],
-  banNhap: BanNhapNhanhTheoVaiTro,
+  drafts: QuickModelDraftByRole,
 ): readonly string[] {
   const out: string[] = []
   for (const member of members) {
-    const entry = banNhap[member.role]
+    const entry = drafts[member.role]
     if (!entry) continue
     if (entry.modelFk !== (member.modelFk ?? '')) {
       out.push(member.role)
       continue
     }
-    if (!cungDanhSach(entry.fallbackModelFks, member.fallbackModelFks)) out.push(member.role)
+    if (!areStringArraysEqual(entry.fallbackModelFks, member.fallbackModelFks)) out.push(member.role)
   }
   return out
 }
 
-export interface CapNhatNhanh {
+/** Minimal patch payload sent when saving quick model configuration changes. */
+export interface QuickModelUpdate {
   readonly role: string
-  /** `null` nghĩa là bỏ model chính, để agent dùng route theo tier. */
+  /** `null` clears the primary model override so the agent falls back to its tier route. */
   readonly modelFk: string | null
-  /** Chỉ có mặt khi danh sách dự phòng thật sự đổi. */
+  /** Present only when the agent's fallback model list actually changed. */
   readonly fallbackModelFks?: readonly string[]
 }
 
 /**
- * Payload để lưu: CHỈ những agent thay đổi, và CHỈ trường model.
- *
- * Không bao giờ gửi `skills`/`tools`/`knowledge`/`enabled`: cấu hình nhanh không được phép
- * ghi đè những phần mà người dùng đã chỉnh riêng ở từng thẻ agent.
+ * Build API update payloads strictly for changed agents and strictly for model
+ * fields, never overwriting per-agent skills, tools, knowledge, or enabled flags.
  */
-export function thanhCapNhat(
+export function buildQuickModelUpdates(
   members: readonly TeamMemberView[],
-  banNhap: BanNhapNhanhTheoVaiTro,
-): readonly CapNhatNhanh[] {
-  const updates: CapNhatNhanh[] = []
+  drafts: QuickModelDraftByRole,
+): readonly QuickModelUpdate[] {
+  const updates: QuickModelUpdate[] = []
   for (const member of members) {
-    const entry = banNhap[member.role]
+    const entry = drafts[member.role]
     if (!entry) continue
-    const doiModel = entry.modelFk !== (member.modelFk ?? '')
-    const doiDuPhong = !cungDanhSach(entry.fallbackModelFks, member.fallbackModelFks)
-    if (!doiModel && !doiDuPhong) continue
+    const modelChanged = entry.modelFk !== (member.modelFk ?? '')
+    const fallbacksChanged = !areStringArraysEqual(entry.fallbackModelFks, member.fallbackModelFks)
+    if (!modelChanged && !fallbacksChanged) continue
     updates.push({
       role: member.role,
       modelFk: entry.modelFk.length > 0 ? entry.modelFk : null,
-      ...(doiDuPhong ? { fallbackModelFks: [...entry.fallbackModelFks] } : {}),
+      ...(fallbacksChanged ? { fallbackModelFks: [...entry.fallbackModelFks] } : {}),
     })
   }
   return updates

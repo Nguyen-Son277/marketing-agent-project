@@ -1,0 +1,41 @@
+[package]
+name = "ma-server"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "marketing-agent"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+futures-util.workspace = true
+http.workspace = true
+ma-core.workspace = true
+ma-db.workspace = true
+ma-kb.workspace = true
+ma-llm.workspace = true
+ma-orchestrator.workspace = true
+ma-runtime.workspace = true
+ma-seed.workspace = true
+ma-tools.workspace = true
+mime.workspace = true
+parking_lot.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_urlencoded.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+zip.workspace = true

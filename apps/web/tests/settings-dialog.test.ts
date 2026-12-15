@@ -1,106 +1,96 @@
 /**
- * Bất biến mã nguồn của màn Cài đặt sau khi tối ưu giao diện.
+ * Source invariants for the Settings screen and shared modal dialogs.
  *
- * Vì sao test đọc file thay vì render: đây là những yêu cầu về "giao diện đã gọn chưa" và
- * "còn hộp thoại mặc định của trình duyệt không" — `tsc` và `vite build` đều không nói gì
- * về chúng, và một lần sửa vô ý là chúng quay lại. Kiểm bằng cách đọc mã là cách duy nhất
- * bắt được mà không cần trình duyệt thật.
+ * Ensures native browser dialogs (`window.confirm`/`window.alert`) never creep
+ * back in, modal forms remain hidden until explicitly opened, and key-usage
+ * mode wiring stays consistent with i18n catalogs.
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
-const doc = (duongDan: string): string =>
-  readFileSync(fileURLToPath(new URL(duongDan, import.meta.url)), 'utf8')
+const read = (path: string): string =>
+  readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
 
-const caiDat = doc('../src/screens/CaiDat.tsx')
-const ui = doc('../src/components/ui.tsx')
-const hopThoai = doc('../src/components/HopThoai.tsx')
-/** Catalog i18n của mục Cài đặt, đọc một lần ở cấp module cho mọi khối test dùng chung. */
-const vi = doc('../../../packages/i18n/src/catalogs/vi/settings.ts')
-const en = doc('../../../packages/i18n/src/catalogs/en/settings.ts')
+const settings = read('../src/screens/SettingsScreen.tsx')
+const ui = read('../src/components/ui.tsx')
+const dialogSource = read('../src/components/Dialog.tsx')
+/** Settings i18n catalogs loaded once for shared catalog assertions. */
+const vi = read('../../../packages/i18n/src/catalogs/vi/settings.ts')
+const en = read('../../../packages/i18n/src/catalogs/en/settings.ts')
 
-describe('màn Cài đặt dùng hộp thoại thay hộp thoại trình duyệt', () => {
-  it('không còn window.confirm hay window.alert', () => {
-    // Hộp thoại của trình duyệt khoá cả tab, không style được, không dịch được theo ngôn ngữ
-    // giao diện, và chặn mọi thứ khác đang chạy. Đã thay bằng HopThoaiXacNhan.
-    expect(caiDat).not.toContain('window.confirm(')
-    expect(caiDat).not.toContain('window.alert(')
+describe('Settings screen uses shared dialogs instead of browser dialogs', () => {
+  it('never calls window.confirm or window.alert', () => {
+    expect(settings).not.toContain('window.confirm(')
+    expect(settings).not.toContain('window.alert(')
   })
 
-  it('có dùng component hộp thoại dùng chung', () => {
-    expect(caiDat).toMatch(/from ["']\.\.\/components\/HopThoai\.tsx["']/)
-    expect(caiDat).toMatch(/<HopThoai/)
+  it('uses the shared Dialog component', () => {
+    expect(settings).toMatch(/from ["']\.\.\/components\/Dialog\.tsx["']/)
+    expect(settings).toMatch(/<Dialog/)
   })
 })
 
-describe('hộp thoại dùng chung', () => {
-  it('dùng <dialog> gốc để có sẵn Esc, lớp phủ và bẫy tiêu điểm', () => {
-    expect(hopThoai).toMatch(/<dialog/)
+describe('shared Dialog component', () => {
+  it('uses the native <dialog> element for Esc, backdrop, and focus trapping', () => {
+    expect(dialogSource).toMatch(/<dialog/)
   })
 
-  it('kiểm tra dialog.open trước khi gọi showModal', () => {
-    // Gọi `showModal()` trên hộp thoại đã mở là lỗi runtime, không phải cảnh báo. Đây là
-    // chi tiết dễ sai nhất khi bọc `<dialog>` trong React.
-    expect(hopThoai).toMatch(/!dialog\.open\)\s*dialog\.showModal\(\)/)
+  it('checks dialog.open before calling showModal', () => {
+    expect(dialogSource).toMatch(/!dialog\.open\)\s*dialog\.showModal\(\)/)
   })
 
-  it('khoá cuộn trang khi mở và khôi phục khi đóng', () => {
-    // `<dialog>` chặn tương tác nhưng KHÔNG chặn cuộn trang nền.
-    expect(hopThoai).toMatch(/document\.body\.style\.overflow\s*=\s*'hidden'/)
-    expect(hopThoai).toMatch(/document\.body\.style\.overflow\s*=\s*truoc/)
+  it('locks background body scroll while open and restores it on close', () => {
+    expect(dialogSource).toMatch(/document\.body\.style\.overflow\s*=\s*'hidden'/)
+    expect(dialogSource).toMatch(/document\.body\.style\.overflow\s*=\s*previousOverflow/)
   })
 
-  it('gắn tiêu đề với hộp thoại để trình đọc màn hình đọc đúng', () => {
-    expect(hopThoai).toMatch(/aria-labelledby=\{titleId\}/)
-    expect(hopThoai).toMatch(/id=\{titleId\}/)
+  it('connects the heading to the dialog via aria-labelledby', () => {
+    expect(dialogSource).toMatch(/aria-labelledby=\{titleId\}/)
+    expect(dialogSource).toMatch(/id=\{titleId\}/)
   })
 
-  it('lắng nghe sự kiện close để bắt cả trường hợp Esc', () => {
-    expect(hopThoai).toMatch(/onClose=\{onDong\}/)
+  it('listens to the native close event to handle Esc dismissal', () => {
+    expect(dialogSource).toMatch(/onClose=\{onClose\}/)
   })
 })
 
-describe('không còn helper định dạng cứng tiếng Việt', () => {
-  it('ui.tsx đã bỏ tienUsd / soNguyen / thoiDiem', () => {
-    // Ba hàm này hard-code `toLocaleString('vi-VN')`, đã được thay bằng `formatCurrencyUsd`,
-    // `formatNumber`, `formatDateTime` theo ngôn ngữ đang chọn trong `useI18n`.
-    for (const ten of ['tienUsd', 'soNguyen', 'thoiDiem']) {
-      expect(ui, `ui.tsx còn ${ten}`).not.toContain(ten)
+describe('no hardcoded Vietnamese formatting helpers remain', () => {
+  it('ui.tsx does not contain tienUsd / soNguyen / thoiDiem', () => {
+    for (const name of ['tienUsd', 'soNguyen', 'thoiDiem']) {
+      expect(ui, `ui.tsx still contains ${name}`).not.toContain(name)
     }
   })
 })
 
-describe('bố cục mục Nhà cung cấp', () => {
-  it('form không còn luôn hiện: nó nằm trong hộp thoại', () => {
-    // Trước đây khối form là con trực tiếp của Card nên luôn hiện, làm màn nặng và rối.
-    // Bất biến: trong mục Nhà cung cấp phải có một HopThoai chứa phần nhập liệu.
-    const phanNhaCungCap = caiDat.slice(
-      caiDat.indexOf('function PhanNhaCungCap'),
-      caiDat.indexOf('function PhanKhoaProvider'),
+describe('Providers section layout', () => {
+  it('keeps the provider form inside a Dialog instead of rendering it inline', () => {
+    const providersSection = settings.slice(
+      settings.indexOf('function ProvidersSection'),
+      settings.indexOf('function ProviderKeysSection'),
     )
-    expect(phanNhaCungCap.length).toBeGreaterThan(0)
-    expect(phanNhaCungCap).toMatch(/<HopThoai/)
-    expect(phanNhaCungCap).toMatch(/xuLyDong|onDong/)
+    expect(providersSection.length).toBeGreaterThan(0)
+    expect(providersSection).toMatch(/<Dialog/)
+    expect(providersSection).toMatch(/closeDialog|onClose/)
   })
 })
 
-describe('chế độ dùng khoá của nhà cung cấp', () => {
-  const providers = caiDat.slice(caiDat.indexOf('function PhanNhaCungCap'), caiDat.indexOf('function PhanKhoaProvider'))
-  const keys = caiDat.slice(caiDat.indexOf('function PhanKhoaProvider'), caiDat.indexOf('function PhanModel'))
+describe('provider API key usage mode', () => {
+  const providers = settings.slice(settings.indexOf('function ProvidersSection'), settings.indexOf('function ProviderKeysSection'))
+  const keys = settings.slice(settings.indexOf('function ProviderKeysSection'), settings.indexOf('function ModelsSection'))
 
-  it('mặc định dự phòng, nạp chế độ khi sửa và đặt lại khi xoá nháp', () => {
+  it('defaults to failover, loads existing mode on edit, and resets on clear', () => {
     expect(providers).toContain('keyUsageMode')
-    expect(providers).toContain('"failover"')
-    const load = providers.slice(providers.indexOf('function napVaoBieuMau'), providers.indexOf('function moTaoMoi'))
+    expect(providers).toContain("'failover'")
+    const load = providers.slice(providers.indexOf('function openEdit'), providers.indexOf('function openCreate'))
     expect(load).toContain('setKeyUsageMode(provider.keyUsageMode)')
-    const reset = providers.slice(providers.indexOf('function xoaBieuMau'), providers.indexOf('function dongHopThoai'))
-    expect(reset).toContain('setKeyUsageMode("failover")')
+    const reset = providers.slice(providers.indexOf('function resetForm'), providers.indexOf('function closeDialog'))
+    expect(reset).toContain("setKeyUsageMode('failover')")
   })
 
-  it('select có nhãn và hai chế độ nằm trong hộp thoại tạo/sửa', () => {
-    const start = providers.indexOf('<HopThoai\n')
-    const end = providers.indexOf('</HopThoai>', start)
+  it('renders a labeled select with both modes inside the create/edit dialog', () => {
+    const start = providers.indexOf('<Dialog\n')
+    const end = providers.indexOf('</Dialog>', start)
     const select = providers.indexOf('value={keyUsageMode}')
     expect(select).toBeGreaterThan(start)
     expect(select).toBeLessThan(end)
@@ -108,26 +98,26 @@ describe('chế độ dùng khoá của nhà cung cấp', () => {
     expect(dialog).toMatch(/t\(["']settings\.providers\.keyUsageMode\.label["']\)/)
     expect(dialog).toContain('failover')
     expect(dialog).toContain('round_robin')
-    expect(dialog).toContain('setKeyUsageMode(giaTri)')
+    expect(dialog).toContain('setKeyUsageMode(value)')
   })
 
-  it('gửi chế độ trong cả yêu cầu tạo mới và cập nhật', () => {
-    const save = providers.slice(providers.indexOf('async function luu'), providers.indexOf('async function test'))
+  it('sends keyUsageMode in both create and update requests', () => {
+    const save = providers.slice(providers.indexOf('async function save'), providers.indexOf('async function testProvider'))
     const update = save.slice(save.indexOf('await api.updateProvider'), save.indexOf('await api.createProvider'))
-    const create = save.slice(save.indexOf('await api.createProvider'), save.indexOf('dongHopThoai()'))
+    const create = save.slice(save.indexOf('await api.createProvider'), save.indexOf('closeDialog()'))
     expect(update).toMatch(/\n\s*keyUsageMode,/)
     expect(create).toMatch(/\n\s*keyUsageMode,/)
   })
 
-  it('bảng quản lý khoá hiện chế độ, chu kỳ cố định và cảnh báo giới hạn', () => {
-    expect(keys).toContain('t(NHAN_KEY_USAGE_MODE[provider.keyUsageMode])')
+  it('displays key usage mode, rotation cycle, and rate-limit guidance in the keys panel', () => {
+    expect(keys).toContain('t(KEY_USAGE_MODE_LABEL[provider.keyUsageMode])')
     for (const key of ['label', 'hint', 'rateLimitNote']) {
       expect(keys).toMatch(new RegExp(`t\\(["']settings\\.providers\\.keyUsageMode\\.${key}["']\\)`))
       expect(providers).toMatch(new RegExp(`t\\(["']settings\\.providers\\.keyUsageMode\\.${key}["']\\)`))
     }
   })
 
-  it('dịch đủ hai ngôn ngữ và không còn hướng dẫn chỉ mô tả dự phòng', () => {
+  it('translates both locales and removes outdated failover-only guidance', () => {
     for (const catalog of [vi, en]) {
       for (const key of ['label', 'failover', 'roundRobin', 'hint', 'rateLimitNote']) {
         expect(catalog).toContain(`'settings.providers.keyUsageMode.${key}'`)
@@ -146,140 +136,118 @@ describe('chế độ dùng khoá của nhà cung cấp', () => {
   })
 })
 
-describe('catalog không còn khoá chết', () => {
-  /**
-   * Vì sao kiểm cả catalog: khi khối fetch model cũ trong bảng khoá bị thay bằng hộp thoại,
-   * 13 khoá `settings.providers.fetch.*` trở nên không còn nơi dùng. Khoá chết không gây lỗi
-   * biên dịch (union khoá chỉ lớn hơn), nên chúng nằm lại rất lâu và làm người sửa sau tưởng
-   * còn hai nơi làm cùng một việc.
-   */
-  it('không còn khoá settings.providers.fetch.*', () => {
-    // Chỉ còn lại trong comment giải thích; khẳng định không có khai báo khoá thật.
+describe('no dead fetch-model catalog keys remain', () => {
+  it('has no settings.providers.fetch.* entries', () => {
     expect(vi).not.toMatch(/^\s*'settings\.providers\.fetch\./m)
     expect(en).not.toMatch(/^\s*'settings\.providers\.fetch\./m)
   })
 
-  it('có đúng một bộ khoá cho việc lấy model', () => {
+  it('uses a single key set for fetching models', () => {
     expect(vi).toMatch(/'settings\.models\.fetch\.open'/)
     expect(en).toMatch(/'settings\.models\.fetch\.open'/)
   })
 })
 
-describe('mục Kết nối dùng OAuth và biểu mẫu chuyên dụng', () => {
-  const ketNoi = caiDat.slice(caiDat.indexOf('function PhanKetNoi'), caiDat.indexOf('function PhanGioiHan'))
+describe('Integrations section uses OAuth and structured forms', () => {
+  const integrations = settings.slice(settings.indexOf('function IntegrationsSection'), settings.indexOf('function LimitsSection'))
 
-  it('mặc định đóng và có nút mở', () => {
-    expect(ketNoi).toContain('[moThemKetNoi, setMoThemKetNoi] = useState(false)')
-    expect(ketNoi).toContain('setMoThemKetNoi(true)')
-    expect(ketNoi).toMatch(/t\(["']settings\.integrations\.add["']\)/)
+  it('starts closed and exposes an add button', () => {
+    expect(integrations).toContain('[addModalOpen, setAddModalOpen] = useState(false)')
+    expect(integrations).toContain('setAddModalOpen(true)')
+    expect(integrations).toMatch(/t\(["']settings\.integrations\.add["']\)/)
   })
 
-  it('các trường nhập nằm trong HopThoai và không còn JSON', () => {
-    const start = ketNoi.indexOf('<HopThoai\n')
-    const end = ketNoi.indexOf('</HopThoai>', start)
+  it('renders structured fields inside Dialog with no raw JSON input', () => {
+    const start = integrations.indexOf('<Dialog\n')
+    const end = integrations.indexOf('</Dialog>', start)
     expect(start).toBeGreaterThan(-1)
     expect(end).toBeGreaterThan(start)
-    for (const field of ['value={kind}', 'value={ten}', 'value={firecrawlKey}', 'value={clientId}']) {
-      const position = ketNoi.indexOf(field)
+    for (const field of ['value={kind}', 'value={name}', 'value={firecrawlKey}', 'value={clientId}']) {
+      const position = integrations.indexOf(field)
       expect(position, field).toBeGreaterThan(start)
       expect(position, field).toBeLessThan(end)
     }
-    expect(ketNoi).not.toContain('configJson')
+    expect(integrations).not.toContain('configJson')
   })
 
-  it('đóng và mở đều đặt lại dữ liệu bí mật', () => {
-    const reset = ketNoi.slice(ketNoi.indexOf('function reset'), ketNoi.indexOf('function close'))
-    expect(reset).toContain('setKind("firecrawl")')
-    expect(reset).toContain('setTen("")')
-    expect(reset).toContain('setFirecrawlKey("")')
-    expect(reset).toContain('setFirecrawlUrl("")')
-    expect(reset).toContain('setLoiLuu(null)')
-    expect(ketNoi.slice(ketNoi.indexOf('function close'), ketNoi.indexOf('function changeKind'))).toContain('reset()')
+  it('clears secret fields on reset and close', () => {
+    const reset = integrations.slice(integrations.indexOf('function reset'), integrations.indexOf('function close'))
+    expect(reset).toContain("setKind('firecrawl')")
+    expect(reset).toContain("setName('')")
+    expect(reset).toContain("setFirecrawlKey('')")
+    expect(reset).toContain("setFirecrawlUrl('')")
+    expect(reset).toContain('setSaveError(null)')
+    expect(integrations.slice(integrations.indexOf('function close'), integrations.indexOf('function changeKind'))).toContain('reset()')
   })
 
-  it('Firecrawl, SMTP và OAuth đều có nhánh chuyên dụng', () => {
-    expect(ketNoi).toContain('kind === "firecrawl" ? (')
-    expect(ketNoi).toContain('kind === "email-smtp"')
-    expect(ketNoi).toContain('oauthAppName')
-    expect(ketNoi).toContain('buildFirecrawlConfig')
+  it('provides dedicated branches for Firecrawl, SMTP, and OAuth', () => {
+    expect(integrations).toContain("kind === 'firecrawl' ? (")
+    expect(integrations).toContain("kind === 'email-smtp'")
+    expect(integrations).toContain('oauthAppName')
+    expect(integrations).toContain('buildFirecrawlConfig')
   })
 
-  it('lưu OAuth/form và kết nối lại qua API', () => {
-    const save = ketNoi.slice(ketNoi.indexOf('async function save'), ketNoi.indexOf('async function test'))
+  it('saves OAuth/form integrations and supports testing connections', () => {
+    const save = integrations.slice(integrations.indexOf('async function save'), integrations.indexOf('async function test'))
     expect(save).toContain('saveOAuthApp')
     expect(save).toContain('await persist')
-    expect(ketNoi).toContain('await api.testIntegration(companyId, integration.id)')
-    expect(ketNoi).toMatch(/t\(["']settings\.integrations\.test["']\)/)
+    expect(integrations).toContain('await api.testIntegration(companyId, integration.id)')
+    expect(integrations).toMatch(/t\(["']settings\.integrations\.test["']\)/)
   })
 
-  it('xoá kết nối qua hộp thoại xác nhận chung', () => {
-    expect(ketNoi).toContain('<HopThoaiXacNhan')
-    expect(ketNoi).not.toContain('window.confirm')
+  it('deletes integrations via the shared ConfirmDialog', () => {
+    expect(integrations).toContain('<ConfirmDialog')
+    expect(integrations).not.toContain('window.confirm')
   })
 })
 
-describe('mục Model: biểu mẫu nhập tay nằm trong hộp thoại', () => {
-  /**
-   * Vì sao kiểm bằng cách đọc mã: yêu cầu là "biểu mẫu chỉ hiện sau khi bấm nút". `tsc` và
-   * `vite build` đều không nói gì về việc một khối JSX quay lại vị trí tĩnh, và một lần sửa
-   * vô ý là biểu mẫu lại luôn hiện — đúng thứ người dùng vừa yêu cầu bỏ đi.
-   */
-  const phanModel = caiDat.slice(caiDat.indexOf('function PhanModel'))
+describe('Models section: manual creation form lives inside a Dialog', () => {
+  const modelsSection = settings.slice(settings.indexOf('function ModelsSection'))
 
-  it('biểu mẫu nằm giữa cặp thẻ HopThoai, không phải ở vị trí tĩnh', () => {
-    // Mốc văn bản thay vì regex nhiều dòng: regex tham lam đã gây hỏng file nhiều lần trong
-    // dự án này, nên ở đây chỉ so sánh thứ tự chỉ số.
-    const moDau = phanModel.indexOf('<HopThoai\n')
-    expect(moDau, 'thiếu HopThoai bao biểu mẫu').toBeGreaterThan(-1)
+  it('places the form between <Dialog> tags rather than inline', () => {
+    const openIdx = modelsSection.indexOf('<Dialog\n')
+    expect(openIdx, 'missing <Dialog> wrapping the manual model form').toBeGreaterThan(-1)
 
-    const viTriNhapModel = phanModel.indexOf('settings.models.form.modelIdPlaceholder')
-    expect(viTriNhapModel, 'thiếu ô nhập mã model').toBeGreaterThan(moDau)
+    const modelIdInputIdx = modelsSection.indexOf('settings.models.form.modelIdPlaceholder')
+    expect(modelIdInputIdx, 'missing model ID input').toBeGreaterThan(openIdx)
 
-    // Thẻ đóng của hộp thoại phải nằm SAU ô nhập — nếu không, biểu mẫu đã bị đẩy ra ngoài.
-    const dongThe = phanModel.indexOf('</HopThoai>', moDau)
-    expect(dongThe).toBeGreaterThan(viTriNhapModel)
+    const closeIdx = modelsSection.indexOf('</Dialog>', openIdx)
+    expect(closeIdx).toBeGreaterThan(modelIdInputIdx)
   })
 
-  it('có nút mở hộp thoại dùng khoá riêng của nút', () => {
-    // Nhãn nút tách khỏi tiêu đề hộp thoại, cùng lý do đã tách cho nhà cung cấp.
-    expect(caiDat).toMatch(/t\(["']settings\.models\.add["']\)/)
-    expect(caiDat).toMatch(/["']settings\.models\.add["']/)
+  it('provides a dedicated button translation key for opening the add-model dialog', () => {
+    expect(settings).toMatch(/t\(["']settings\.models\.add["']\)/)
+    expect(settings).toMatch(/["']settings\.models\.add["']/)
     expect(vi).toMatch(/'settings\.models\.add'/)
     expect(en).toMatch(/'settings\.models\.add'/)
   })
 
-  it('mở và đóng hộp thoại đều đi qua hàm xoá biểu mẫu', () => {
-    // Mở mà không xoá thì hiện dữ liệu lần trước; đóng mà không xoá thì lần sau bấm nút
-    // người dùng thấy nguyên biểu mẫu cũ và rất dễ gửi nhầm.
-    expect(phanModel).toMatch(/function moThemModelMoi\(\): void \{/)
-    expect(phanModel).toMatch(/function dongHopThoaiModel\(\): void \{/)
-    const thanDong = phanModel.slice(
-      phanModel.indexOf('function dongHopThoaiModel'),
-      phanModel.indexOf('function moThemModelMoi'),
+  it('resets the model form on both open and close', () => {
+    expect(modelsSection).toMatch(/function openAddModelDialog\(\): void \{/)
+    expect(modelsSection).toMatch(/function closeAddModelDialog\(\): void \{/)
+    const closeBody = modelsSection.slice(
+      modelsSection.indexOf('function closeAddModelDialog'),
+      modelsSection.indexOf('function openAddModelDialog'),
     )
-    expect(thanDong).toMatch(/xoaBieuMauModel\(\)/)
-    const thanMo = phanModel.slice(phanModel.indexOf('function moThemModelMoi'))
-    expect(thanMo.slice(0, 200)).toMatch(/xoaBieuMauModel\(\)/)
+    expect(closeBody).toMatch(/resetModelForm\(\)/)
+    const openBody = modelsSection.slice(modelsSection.indexOf('function openAddModelDialog'))
+    expect(openBody.slice(0, 200)).toMatch(/resetModelForm\(\)/)
   })
 
-  it('lưu thành công thì đóng hộp thoại', () => {
-    const thanLuu = phanModel.slice(phanModel.indexOf('async function luu()'), phanModel.indexOf('async function xoaModel()'))
-    expect(thanLuu).toMatch(/dongHopThoaiModel\(\)/)
+  it('closes the dialog after saving successfully', () => {
+    const saveBody = modelsSection.slice(modelsSection.indexOf('async function saveModel()'), modelsSection.indexOf('async function deleteModel()'))
+    expect(saveBody).toMatch(/closeAddModelDialog\(\)/)
   })
 
-  it('lỗi của biểu mẫu hiện trong hộp thoại, lỗi xoá hiện ở đầu mục', () => {
-    // Hai loại lỗi khác ngữ cảnh nên phải hiện ở hai chỗ: để lỗi biểu mẫu ở đầu mục thì bị
-    // lớp phủ che khi hộp thoại mở; để lỗi xoá trong hộp thoại thì không ai thấy vì hộp thoại
-    // đã đóng. Đoạn "đầu mục" là phần JSX TRƯỚC hộp thoại đầu tiên.
-    const viTriHopThoaiDauTien = phanModel.indexOf('<HopThoai')
-    expect(viTriHopThoaiDauTien).toBeGreaterThan(-1)
-    const phanDauMuc = phanModel.slice(0, viTriHopThoaiDauTien)
+  it('shows form validation errors inside the dialog and reports delete errors via notifications', () => {
+    const firstDialogIdx = modelsSection.indexOf('<Dialog')
+    expect(firstDialogIdx).toBeGreaterThan(-1)
+    const headerArea = modelsSection.slice(0, firstDialogIdx)
 
-    expect(phanDauMuc).not.toMatch(/\{loiXoa \? \(/)
-    expect(phanModel).toMatch(/begin\(["']model\.delete["']\)/)
-    expect(phanModel).toMatch(/finish\(["']error["']\)/)
-    expect(phanDauMuc).not.toMatch(/\{loiLuu \? \(/)
-    // Và lỗi biểu mẫu phải nằm trong hộp thoại.
-    expect(phanModel).toMatch(/\{loiLuu \? <ThongBao loai="loi">/)
+    expect(headerArea).not.toMatch(/\{deleteError \? \(/)
+    expect(modelsSection).toMatch(/begin\(["']model\.delete["']\)/)
+    expect(modelsSection).toMatch(/finish\(["']error["']\)/)
+    expect(headerArea).not.toMatch(/\{saveError \? \(/)
+    expect(modelsSection).toMatch(/\{saveError \? <Alert tone="error">/)
   })
 })

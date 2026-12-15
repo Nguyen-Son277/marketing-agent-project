@@ -178,23 +178,23 @@ describe('theme phải áp dụng ở mọi khung màn hình', () => {
     expect(html.indexOf('data-theme')).toBeLessThan(html.indexOf('type="module"'))
   })
 
-  it('mọi khung màn hình đều có nút chuyển', () => {
+  it('exposes ThemeSwitcher on every top-level screen frame', () => {
     for (const file of [
       '../src/Shell.tsx',
-      '../src/screens/AdminDuyetTaiKhoan.tsx',
-      '../src/screens/GiaoViecNhanVien.tsx',
-      '../src/screens/DangNhap.tsx',
-      '../src/screens/ChoDuyet.tsx',
-      '../src/screens/DoiMatKhau.tsx',
-      '../src/screens/ChonCongTy.tsx',
+      '../src/screens/AdminApprovalScreen.tsx',
+      '../src/screens/WorkforceScreen.tsx',
+      '../src/screens/LoginScreen.tsx',
+      '../src/screens/PendingApprovalScreen.tsx',
+      '../src/screens/ChangePasswordScreen.tsx',
+      '../src/screens/SelectCompanyScreen.tsx',
     ]) {
       const source = read(file)
-      expect(source, file).toContain("ThemeSwitcher")
+      expect(source, file).toContain('ThemeSwitcher')
       expect(source, file).toContain('<ThemeSwitcher')
     }
   })
 
-  it('provider bọc App và nút chuyển không dựa vào mỗi biểu tượng', () => {
+  it('wraps App in ThemeProvider and keeps visible text labels on the switcher', () => {
     const main = read('../src/main.tsx')
     expect(main).toContain('<ThemeProvider>')
     expect(main.indexOf('<ThemeProvider>')).toBeLessThan(main.indexOf('<App />'))
@@ -202,8 +202,7 @@ describe('theme phải áp dụng ở mọi khung màn hình', () => {
     expect(switcher).toContain('type="button"')
     expect(switcher).toContain('aria-pressed={active}')
     expect(switcher).toContain('role="group"')
-    // Nhãn chữ luôn hiện; biểu tượng chỉ là phụ.
-    expect(switcher).toContain('{ten}')
+    expect(switcher).toContain('{label}')
   })
 
   it('cả hai theme đều có bảng màu riêng cho mọi token', () => {

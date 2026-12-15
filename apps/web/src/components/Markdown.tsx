@@ -1,15 +1,13 @@
 /**
- * Hiển thị Markdown an toàn.
+ * Safe Markdown renderer for agent-generated output.
  *
- * Vì sao tự viết thay vì dùng `marked`/`react-markdown`: agent tạo ra Markdown có
- * kiểm soát (bảng, tiêu đề, danh sách, code), nên một bộ chuyển đổi nhỏ là đủ, và
- * quan trọng hơn — tự viết thì kiểm soát được việc escape HTML. Mọi nội dung do
- * model sinh ra đều bị escape TRƯỚC khi ghép thẻ, nên không có đường nào để HTML
- * từ nội dung agent chạy trong trình duyệt của người dùng.
+ * Uses a minimal custom converter instead of a large Markdown dependency so HTML
+ * escaping is guaranteed to run before any tag assembly, preventing agent output
+ * from executing arbitrary markup in the browser.
  */
 import type { ReactNode } from 'react'
 
-/** Escape ký tự HTML; bắt buộc chạy trước mọi bước ghép thẻ. */
+/** Escape HTML metacharacters; must run before any tag interpolation. */
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -20,10 +18,11 @@ export function escapeHtml(text: string): string {
 }
 
 /**
- * Chuyển Markdown thành HTML đã escape.
+ * Convert Markdown into escaped HTML.
  *
- * Xử lý theo khối trước (code fence, bảng, danh sách, trích dẫn) rồi mới tới nội
- * tuyến, vì nếu đảo thứ tự thì dấu `*` bên trong code block sẽ bị hiểu thành in đậm.
+ * Processes block structures (code fences, tables, lists, blockquotes) before
+ * inline formatting so characters like `*` inside code blocks are never parsed
+ * as emphasis.
  */
 export function markdownToHtml(markdown: string): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n')
@@ -33,15 +32,14 @@ export function markdownToHtml(markdown: string): string {
   let listType: 'ul' | 'ol' | null = null
   let tableBuffer: string[] = []
 
-  const dongDanhSach = (type: 'ul' | 'ol' | null): void => {
+  const closeList = (): void => {
     if (listType) {
       html.push(`</${listType}>`)
       listType = null
     }
-    void type
   }
 
-  const ketThucBang = (): void => {
+  const flushTable = (): void => {
     if (tableBuffer.length === 0) return
     html.push(renderTable(tableBuffer))
     tableBuffer = []
@@ -50,15 +48,15 @@ export function markdownToHtml(markdown: string): string {
   for (const rawLine of lines) {
     const line = rawLine
 
-    // Khối code: giữ nguyên nội dung, chỉ escape.
+    // Fenced code blocks: keep literal content, escaped only.
     if (line.trimStart().startsWith('```')) {
       if (inCode) {
         html.push(`<pre><code>${escapeHtml(codeBuffer.join('\n'))}</code></pre>`)
         codeBuffer = []
         inCode = false
       } else {
-        dongDanhSach(null)
-        ketThucBang()
+        closeList()
+        flushTable()
         inCode = true
       }
       continue
@@ -68,36 +66,36 @@ export function markdownToHtml(markdown: string): string {
       continue
     }
 
-    // Bảng: gom các dòng bắt đầu bằng `|` rồi xử lý một lần.
+    // Pipe tables: buffer consecutive `|` rows and render together.
     if (line.trim().startsWith('|')) {
-      dongDanhSach(null)
+      closeList()
       tableBuffer.push(line.trim())
       continue
     }
-    ketThucBang()
+    flushTable()
 
     if (line.trim().length === 0) {
-      dongDanhSach(null)
+      closeList()
       continue
     }
 
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     if (heading) {
-      dongDanhSach(null)
+      closeList()
       const level = Math.min(6, heading[1]?.length ?? 1)
       html.push(`<h${level}>${inline(heading[2] ?? '')}</h${level}>`)
       continue
     }
 
     if (/^\s*([-*_])\s*\1\s*\1[\s-*_]*$/.test(line)) {
-      dongDanhSach(null)
+      closeList()
       html.push('<hr />')
       continue
     }
 
     const quote = /^>\s?(.*)$/.exec(line)
     if (quote) {
-      dongDanhSach(null)
+      closeList()
       html.push(`<blockquote>${inline(quote[1] ?? '')}</blockquote>`)
       continue
     }
@@ -105,7 +103,7 @@ export function markdownToHtml(markdown: string): string {
     const unordered = /^\s*[-*+]\s+(.*)$/.exec(line)
     if (unordered) {
       if (listType !== 'ul') {
-        dongDanhSach(null)
+        closeList()
         html.push('<ul>')
         listType = 'ul'
       }
@@ -116,7 +114,7 @@ export function markdownToHtml(markdown: string): string {
     const ordered = /^\s*\d+[.)]\s+(.*)$/.exec(line)
     if (ordered) {
       if (listType !== 'ol') {
-        dongDanhSach(null)
+        closeList()
         html.push('<ol>')
         listType = 'ol'
       }
@@ -124,17 +122,17 @@ export function markdownToHtml(markdown: string): string {
       continue
     }
 
-    dongDanhSach(null)
+    closeList()
     html.push(`<p>${inline(line)}</p>`)
   }
 
   if (inCode) html.push(`<pre><code>${escapeHtml(codeBuffer.join('\n'))}</code></pre>`)
-  ketThucBang()
-  dongDanhSach(null)
+  flushTable()
+  closeList()
   return html.join('\n')
 }
 
-/** Bảng Markdown: dòng đầu là tiêu đề, dòng thứ hai là phân cách. */
+/** Render a Markdown pipe table with header row and optional separator row. */
 function renderTable(rows: readonly string[]): string {
   const cells = rows.map((row) =>
     row
@@ -156,8 +154,8 @@ function renderTable(rows: readonly string[]): string {
 }
 
 /**
- * Định dạng nội tuyến. Escape trước, rồi mới thay thế bằng thẻ — thứ tự này là
- * điều kiện để HTML trong nội dung không bao giờ được thi hành.
+ * Format inline Markdown. Escapes HTML first so raw markup in content is never
+ * executed.
  */
 function inline(text: string): string {
   let out = escapeHtml(text)
@@ -165,17 +163,17 @@ function inline(text: string): string {
   // escaped above, and restricting the source prevents agent-authored markup
   // from loading arbitrary protocols.
   out = out.replace(/!\[([^\]]*)\]\(((?:https:\/\/|\/api\/)[^\s)]+)\)/g, '<img src="$2" alt="$1" loading="lazy" />')
-  // Code nội tuyến trước, để `*` bên trong code không thành in đậm.
+  // Inline code first so `*` inside code spans is not formatted as emphasis.
   out = out.replace(/`([^`]+)`/g, (_match, code: string) => `<code>${code}</code>`)
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
   out = out.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>')
-  // Liên kết: chỉ chấp nhận http/https, chặn javascript: và data:.
+  // Links: allow only http/https and reject javascript: or data: URIs.
   out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
   out = out.replace(/(^|\s)(https?:\/\/[^\s<]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>')
   return out
 }
 
-/** Bọc markdown đã chuyển thành thành phần React. */
+/** React component rendering sanitized Markdown HTML. */
 export function Markdown({ children }: { children: string }): ReactNode {
   return <div className="md" dangerouslySetInnerHTML={{ __html: markdownToHtml(children) }} />
 }

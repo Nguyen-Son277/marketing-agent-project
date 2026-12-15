@@ -3,7 +3,7 @@ import type { ModelOptionView, ProviderView } from '@marketing-agent/shared'
 import { ApiError, api, type ClassificationModelSettings } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
 import { useSettingsNotifications } from '../lib/settings-notifications.ts'
-import { Card, DangTai, Nut, OChon, ThongBao, Truong } from './ui.tsx'
+import { Alert, Button, Card, FormField, LoadingSpinner, SelectInput } from './ui.tsx'
 import { useSettingsTabActive } from './SettingsTabs.tsx'
 
 const EMPTY_SETTINGS: ClassificationModelSettings = { mode: 'leader', modelFk: null, fallbackModelFks: [] }
@@ -110,37 +110,37 @@ export function KnowledgeModelSettings({ companyId }: { companyId: string }): Re
   }
 
   return (
-    <Card tieuDe={t('settings.knowledgeModel.title')} phu={t('settings.knowledgeModel.subtitle')}>
-      {loading ? <DangTai nhan={t('common.loading')} /> : <>
-        {error ? <><ThongBao loai="loi">{error}</ThongBao><Nut bien="phu" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>{t('common.retry')}</Nut></> : null}
+    <Card title={t('settings.knowledgeModel.title')} subtitle={t('settings.knowledgeModel.subtitle')}>
+      {loading ? <LoadingSpinner label={t('common.loading')} /> : <>
+        {error ? <><Alert tone="error">{error}</Alert><Button variant="secondary" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>{t('common.retry')}</Button></> : null}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-          <Truong nhan={t('settings.knowledgeModel.mode')}>
-            <OChon value={draft.mode} onChange={(value) => { setDraft({ ...draft, mode: value as 'leader' | 'custom' }) }} options={[
+          <FormField label={t('settings.knowledgeModel.mode')}>
+            <SelectInput value={draft.mode} onChange={(value) => { setDraft({ ...draft, mode: value as 'leader' | 'custom' }) }} options={[
               { value: 'leader', label: t('settings.knowledgeModel.modeLeader') },
               { value: 'custom', label: t('settings.knowledgeModel.modeCustom') },
             ]} />
-          </Truong>
+          </FormField>
           {draft.mode === 'custom' ? <>
-            <Truong nhan={t('settings.knowledgeModel.primary')}>
-              <OChon value={draft.modelFk ?? ''} onChange={(value) => { setDraft({ ...draft, modelFk: value || null, fallbackModelFks: draft.fallbackModelFks.filter((id) => id !== value) }) }} options={[
+            <FormField label={t('settings.knowledgeModel.primary')}>
+              <SelectInput value={draft.modelFk ?? ''} onChange={(value) => { setDraft({ ...draft, modelFk: value || null, fallbackModelFks: draft.fallbackModelFks.filter((id) => id !== value) }) }} options={[
                 { value: '', label: t('settings.knowledgeModel.chooseModel') },
                 ...models.filter((model) => !draft.fallbackModelFks.includes(model.id)).map((model) => ({ value: model.id, label: `${model.providerName} · ${model.label} (${model.modelId})` })),
               ]} />
-            </Truong>
-            {draft.fallbackModelFks.map((id, index) => <Truong key={`${index}-${id}`} nhan={t('settings.knowledgeModel.fallback', { number: index + 1 })}>
-              <OChon value={id} onChange={(value) => updateFallback(index, value)} options={[
+            </FormField>
+            {draft.fallbackModelFks.map((id, index) => <FormField key={`${index}-${id}`} label={t('settings.knowledgeModel.fallback', { number: index + 1 })}>
+              <SelectInput value={id} onChange={(value) => updateFallback(index, value)} options={[
                 { value: '', label: t('settings.knowledgeModel.chooseModel') },
                 ...models.filter((model) => model.id === id || (model.id !== draft.modelFk && !draft.fallbackModelFks.some((other, i) => i !== index && other === model.id))).map((model) => ({ value: model.id, label: `${model.providerName} · ${model.label} (${model.modelId})` })),
               ]} />
-            </Truong>)}
-            {draft.fallbackModelFks.length < 3 ? <div style={{ alignSelf: 'end' }}><Nut bien="phu" nho disabled={models.length === 0} onClick={() => { setDraft({ ...draft, fallbackModelFks: [...draft.fallbackModelFks, ''] }) }}>{t('settings.knowledgeModel.addFallback')}</Nut></div> : null}
+            </FormField>)}
+            {draft.fallbackModelFks.length < 3 ? <div style={{ alignSelf: 'end' }}><Button variant="secondary" small disabled={models.length === 0} onClick={() => { setDraft({ ...draft, fallbackModelFks: [...draft.fallbackModelFks, ''] }) }}>{t('settings.knowledgeModel.addFallback')}</Button></div> : null}
           </> : null}
         </div>
         <p className="card__phu" style={{ marginTop: 12 }}>{t('settings.knowledgeModel.costWarning')}</p>
-        {issues.map((issue, index) => <ThongBao key={`${index}-${issue}`} loai="canh-bao">{issue}</ThongBao>)}
+        {issues.map((issue, index) => <Alert key={`${index}-${issue}`} tone="warning">{issue}</Alert>)}
         <div className="hang" style={{ marginTop: 12 }}>
-          <Nut onClick={() => void save()} dangTai={saving} disabled={!changed || (draft.mode === 'custom' && (!draft.modelFk || draft.fallbackModelFks.some((id) => !id)))}>{t('settings.knowledgeModel.save')}</Nut>
-          <Nut bien="phu" onClick={() => void test()} dangTai={testing} disabled={changed}>{t('settings.knowledgeModel.test')}</Nut>
+          <Button onClick={() => void save()} loading={saving} disabled={!changed || (draft.mode === 'custom' && (!draft.modelFk || draft.fallbackModelFks.some((id) => !id)))}>{t('settings.knowledgeModel.save')}</Button>
+          <Button variant="secondary" onClick={() => void test()} loading={testing} disabled={changed}>{t('settings.knowledgeModel.test')}</Button>
         </div>
       </>}
     </Card>

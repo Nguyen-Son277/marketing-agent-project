@@ -1,101 +1,84 @@
 # syntax=docker/dockerfile:1
 #
-# Ảnh production cho hệ thống đội agent marketing.
-#
-# Hai giai đoạn vì lý do kích thước và an toàn: giai đoạn build cần toàn bộ
-# devDependencies và toolchain để biên dịch better-sqlite3 và đóng gói giao diện;
-# giai đoạn runtime chỉ cần node + node_modules production + artefact đã build.
-# Nhờ vậy ảnh cuối không chứa trình biên dịch C++.
-#
-# Lưu ý quan trọng về native module: better-sqlite3 là module native, nên nó phải
-# được build cho đúng nền tảng chạy. Ta build trong đúng ảnh nền
-# (`node:22-bookworm-slim`) rồi copy nguyên node_modules sang, KHÔNG build ở máy
-# host rồi copy vào — làm vậy sẽ hỏng trên kiến trúc khác.
+# Production multi-stage image for the Marketing Agent platform:
+#   Stage 1 (web-builder): builds the React/Vite SPA bundle (`apps/web/dist`).
+#   Stage 2 (rust-builder): compiles the statically linked SQLite Rust backend
+#                           binary (`target/release/marketing-agent`).
+#   Stage 3 (runtime): minimal Debian slim image containing only the binary,
+#                      built static web assets, CA certificates, curl, and tini.
 
-# ---------------------------------------------------------------- giai đoạn build
-FROM node:22-bookworm-slim AS builder
+# ----------------------------------------------------------------- Stage 1: Web
+FROM node:22-bookworm-slim AS web-builder
 
 ENV PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
     CI=true
 
-# python3 + make + g++ là yêu cầu của node-gyp khi build better-sqlite3.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
+ && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && corepack enable
 
 WORKDIR /app
 
-# Copy manifest trước để tận dụng cache layer: chỉ cài lại khi dependency đổi.
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/shared/package.json       packages/shared/
-COPY packages/db/package.json           packages/db/
-COPY packages/llm/package.json          packages/llm/
-COPY packages/agent-runtime/package.json packages/agent-runtime/
-COPY packages/kb/package.json           packages/kb/
-COPY packages/tools/package.json        packages/tools/
-COPY packages/orchestrator/package.json packages/orchestrator/
-COPY apps/server/package.json           apps/server/
-COPY apps/browser-worker/package.json   apps/browser-worker/
-COPY apps/web/package.json              apps/web/
-COPY seed/package.json                  seed/
+COPY package.json pnpm-workspace.yaml tsconfig.json tsconfig.base.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/i18n/package.json   packages/i18n/
+COPY apps/web/package.json        apps/web/
 
-# Store nằm trong image builder; không cần mount hay mạng ở bước sau.
-RUN pnpm install --frozen-lockfile --store-dir /pnpm-store
+RUN pnpm install --filter @marketing-agent/web... --store-dir /pnpm-store
 
-# Copy phần còn lại của mã nguồn.
-COPY . .
+COPY packages/shared packages/shared
+COPY packages/i18n   packages/i18n
+COPY apps/web        apps/web
 
-# Build giao diện (sinh apps/web/dist) rồi bỏ devDependencies của workspace web.
-RUN pnpm --filter @marketing-agent/web build \
- && pnpm prune --prod
+RUN pnpm --filter @marketing-agent/web build
 
-# ------------------------------------------------------------- giai đoạn runtime
-FROM node:22-bookworm-slim AS runtime
+# ---------------------------------------------------------------- Stage 2: Rust
+FROM rust:1-bookworm AS rust-builder
+
+WORKDIR /app
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates crates
+COPY seed/seo-skills seed/seo-skills
+
+RUN cargo build --release -p ma-server
+
+# ------------------------------------------------------------- Stage 3: Runtime
+FROM debian:bookworm-slim AS runtime
 
 ENV NODE_ENV=production \
     PORT=3000 \
     HOST=0.0.0.0 \
     DATABASE_PATH=/data/marketing.db \
-    COMPANIES_ROOT=/data/companies \
-    PNPM_HOME=/pnpm \
-    PATH=/pnpm:$PATH
+    KB_ROOT=/data/companies \
+    COMPANIES_ROOT=/data/company-files \
+    WEB_DIST=/app/apps/web/dist \
+    RUST_LOG=info
 
-# curl cho HEALTHCHECK; tini làm PID 1 để tín hiệu SIGTERM tới được node.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl tini ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
- && corepack enable
+ && useradd --create-home --uid 10001 appuser
 
 WORKDIR /app
 
-# Chỉ copy những gì cần để chạy: mã nguồn TS (chạy bằng tsx), node_modules đã prune,
-# giao diện đã build, seed và cấu hình pnpm để tsx phân giải workspace.
-COPY --from=builder /app/package.json /app/pnpm-workspace.yaml /app/tsconfig.base.json ./
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/packages ./packages
-COPY --from=builder /app/apps ./apps
-COPY --from=builder /app/seed ./seed
-COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY --from=rust-builder /app/target/release/marketing-agent /usr/local/bin/marketing-agent
+COPY --from=web-builder  /app/apps/web/dist                  /app/apps/web/dist
+COPY docker/entrypoint.sh                                    /usr/local/bin/entrypoint.sh
 
-# chmod ở đây là bắt buộc: COPY giữ nguyên mode từ build context, và bit thực thi
-# của tệp trong git không đáng tin trên mọi hệ thống checkout.
-RUN chmod 0755 /usr/local/bin/entrypoint.sh \
- && mkdir -p /data/companies \
- && chown -R node:node /app /data
+RUN chmod 0755 /usr/local/bin/marketing-agent /usr/local/bin/entrypoint.sh \
+ && mkdir -p /data/companies /data/company-files \
+ && chown -R appuser:appuser /app /data
 
-# Chạy bằng user không phải root; volume /data phải ghi được bởi user này.
-USER node
+USER appuser
 
-# Volume bền vững: chứa SQLite + kho kiến thức Markdown của mọi công ty.
-# Mất volume này là mất toàn bộ dữ liệu nghiệp vụ.
 VOLUME ["/data"]
 
 EXPOSE 3000
 
-# readyz kiểm tra catalog đã seed chưa, không chỉ tiến trình còn sống.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD curl -fsS "http://127.0.0.1:${PORT}/readyz" || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]

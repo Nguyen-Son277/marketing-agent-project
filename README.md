@@ -24,13 +24,6 @@ truy vấn, không phải bằng lời dặn trong prompt.
 - Ảnh được truyền thật tới model vision. Trong **Cài đặt → Model**, bật **Hỗ trợ đọc ảnh** cho model có khả năng này, rồi chọn model đó hoặc thêm vào dự phòng cho Leader. Chưa có model phù hợp sẽ báo lỗi và giữ nguyên tệp để thử lại.
 - Lượt phân tích dùng model/ngân sách của công ty; không đòi đủ brief để đọc tài liệu. Bản gốc lưu riêng theo hội thoại trong SQLite, tải lại qua API có kiểm quyền; không tự thêm vào kho kiến thức. Tệp chưa gửi được dọn sau 24 giờ khi công ty tải tệp mới.
 
-**Báo cáo công việc hằng ngày cho lãnh đạo**
-- Nhóm có danh sách thành viên, link nhập không đăng nhập, cho nộp/sửa bất cứ lúc nào bằng cách chọn tên và đánh dấu ngày nghỉ. Lịch tổng hợp thứ Hai–thứ Bảy chốt lúc 16:50 giờ Việt Nam.
-- Lịch chọn ngày hỗ trợ lịch sử và tạo trước ngày tương lai. **Tạo link chia sẻ** cấp hai link riêng để nộp và xem; link xem tự hiển thị bản tổng hợp hoàn tất mới nhất, không cần đăng nhập.
-- Bản chốt bất biến, đánh dấu người chưa nộp đúng hạn, giữ riêng bản nộp muộn và bản cập nhật.
-- Tổng hợp tiếng Anh bằng model công ty, xuất Word DOCX/PDF. Bạn tự gửi link và tài liệu.
-- Thiết lập và giới hạn: [Hướng dẫn báo cáo hằng ngày](docs/bao-cao-hang-ngay.md).
-
 **Cài đặt theo chức năng**
 - Sáu tab: Nhà cung cấp & API key, Model, Phân công model, Phân loại tri thức, Kết nối ngoài, Giới hạn chi phí. Giữ nháp khi đổi tab; URL như `#/cai-dat?tab=models` mở đúng phần cần cấu hình.
 
@@ -65,10 +58,8 @@ truy vấn, không phải bằng lời dặn trong prompt.
   kênh & playbook, dữ liệu & hiệu suất, kết quả & tài sản.
 
 **Vận hành đơn giản**
-- Một tiến trình Node + một file SQLite (WAL). Không service phụ, không message
-  queue. Sao lưu là một lệnh `VACUUM INTO`.
-- Bí mật mã hoá AES-256-GCM, hoặc chỉ tham chiếu tên biến môi trường. API không bao
-  giờ trả key về trình duyệt.
+- Một binary **Rust** (`marketing-agent`, Axum + Tokio + SQLite WAL nhúng sẵn). Không cần runtime Node ở production, không service phụ, không message queue. Sao lưu là một lệnh `VACUUM INTO`.
+- Bí mật mã hoá AES-256-GCM (dẫn xuất khoá scrypt tương thích hoàn toàn với cơ sở dữ liệu cũ), hoặc chỉ tham chiếu tên biến môi trường. API không bao giờ trả key về trình duyệt.
 - Đa người dùng: công ty, membership (owner/admin/member/viewer), phiên cookie
   HttpOnly.
 
@@ -93,28 +84,28 @@ truy vấn, không phải bằng lời dặn trong prompt.
 
 ```mermaid
 flowchart LR
-    WEB["apps/web<br/>React + Vite"] -->|"REST + SSE"| SRV["apps/server<br/>node:http"]
-    SRV --> ORC["orchestrator<br/>Leader · Planner · DAG<br/>Review · Report"]
-    ORC --> RT["agent-runtime<br/>vòng lặp tool · nén · ngân sách"]
-    RT --> LLM["llm<br/>adapter · router · cost"]
-    RT --> TOOL["tools<br/>registry · tích hợp"]
-    ORC --> KB["kb<br/>chunk · embed · retriever"]
-    LLM --> DB["db<br/>SQLite WAL + FTS5"]
+    WEB["apps/web<br/>React + Vite"] -->|"REST + SSE"| SRV["crates/ma-server<br/>Rust · Axum + Tokio"]
+    SRV --> ORC["crates/ma-orchestrator<br/>Leader · Planner · DAG<br/>Review · Report"]
+    ORC --> RT["crates/ma-runtime<br/>tool loop · compaction · budget"]
+    RT --> LLM["crates/ma-llm<br/>adapters · router · cost"]
+    RT --> TOOL["crates/ma-tools<br/>registry · integrations · workers"]
+    ORC --> KB["crates/ma-kb<br/>chunk · embed · RRF retriever"]
+    LLM --> DB["crates/ma-db<br/>SQLite WAL + FTS5"]
     KB --> DB
     TOOL --> DB
     KB --> FILE[("data/companies/&lt;slug&gt;/kb<br/>Markdown")]
 ```
 
-Quy tắc bất biến: **tầng trên chỉ import tầng dưới**. `shared` không phụ thuộc gì
-trong repo; `db` chỉ phụ thuộc `shared`. Nhờ vậy `db` test được mà không cần model,
-và `llm` test được mà không cần HTTP.
+Quy tắc bất biến: **tầng trên chỉ phụ thuộc tầng dưới**. `ma-core` không phụ thuộc crate nào
+khác trong workspace; `ma-db` chỉ phụ thuộc `ma-core`. Nhờ vậy tầng DB test được mà không cần model,
+và tầng LLM test được mà không cần HTTP.
 
 Hai ràng buộc định hình cả hệ thống:
 
-1. `better-sqlite3` là **đồng bộ, một writer** → transaction ngắn, không bao giờ bắc
-   qua `await`, và **không scale ngang**. Triển khai là một instance + một volume.
+1. SQLite (`rusqlite` bundled, WAL mode) là **một writer** → transaction ngắn, không bao giờ giữ
+   lock qua `await`, và **không scale ngang**. Triển khai là một instance + một volume.
 2. Gateway LLM nội bộ **không hỗ trợ embeddings** → embedding là interface cắm rời
-   với ba hiện thực (local ONNX / remote / hash), tự fallback và **ghi log rõ** khi
+   với ba hiện thực (`local` / `remote` / `hash`), tự fallback và **ghi log rõ** khi
    fallback.
 
 Đọc đầy đủ quyết định và đánh đổi tại [docs/kien-truc.md](docs/kien-truc.md).
@@ -123,34 +114,34 @@ Hai ràng buộc định hình cả hệ thống:
 
 ## Quick start
 
-Yêu cầu: **Node.js >= 22** và **pnpm 11**.
+Yêu cầu: **Rust 1.85+ (Cargo)**, **Node.js >= 22** và **pnpm 11**.
 
 ```bash
 # 1. Cấu hình — APP_SECRET là bắt buộc (tối thiểu 16 ký tự; nên >= 32)
 cp .env.example .env
 openssl rand -base64 48          # dán kết quả vào APP_SECRET= trong .env
 
-# 2. Cài phụ thuộc (store nằm trong repo để tránh lỗi quyền thư mục store mặc định)
+# 2. Cài phụ thuộc frontend (store nằm trong repo để tránh lỗi quyền thư mục store mặc định)
 pnpm install --store-dir .pnpm-store
 
 # 3. Cài catalog + công ty đầu tiên kèm tài khoản chủ sở hữu
-pnpm db:seed --company "Công ty Demo" --email owner@congty.vn --password 'doi-mat-khau-2026' --demo
+pnpm db:seed -- --company "Công ty Demo" --email owner@congty.vn --password 'doi-mat-khau-2026' --demo
 
-# 4. Chạy API (terminal 1)
+# 4. Chạy Rust API server (terminal 1)
 pnpm dev:server        # http://127.0.0.1:3000
 
 # 5. Chạy giao diện (terminal 2) — mở http://127.0.0.1:5173
 pnpm dev:web
 ```
 
-Mở **http://127.0.0.1:5173** (không phải cổng 3000). Vite proxy `/api` sang server
+Mở **http://127.0.0.1:5173** (không phải cổng 3000). Vite proxy `/api` sang Rust server
 để cookie phiên cùng origin — nếu mở thẳng cổng 3000 mà chưa `pnpm build:web`, bạn
-sẽ thấy "Chưa có bản dựng giao diện".
+sẽ thấy thông báo chưa có bản dựng giao diện.
 
 Chạy production:
 
 ```bash
-pnpm build:web && NODE_ENV=production pnpm start
+pnpm build && NODE_ENV=production ./target/release/marketing-agent serve
 ```
 
 > Chỉ đặt `NODE_ENV=production` khi đã có HTTPS phía trước: khi đó cookie phiên được
@@ -159,8 +150,8 @@ pnpm build:web && NODE_ENV=production pnpm start
 Đưa nội dung Markdown vào kho kiến thức:
 
 ```bash
-pnpm kb:index --company cong-ty-demo          # đọc data/companies/<slug>/kb
-pnpm kb:index --company cong-ty-demo --watch  # index lại mỗi khi lưu file
+pnpm kb:index -- --company cong-ty-demo        # đọc data/companies/<slug>/kb
+pnpm kb:index -- --all                         # index tất cả công ty trong KB_ROOT
 ```
 
 > `--demo` ở bước 3 chỉ ghi tài liệu mẫu vào **DB**, không tạo file `.md` trên đĩa.
@@ -232,8 +223,10 @@ trong [docs/api.md](docs/api.md):
 ## Kiểm thử
 
 ```bash
-pnpm typecheck    # tsc -b
-pnpm test         # vitest run
+pnpm typecheck    # TypeScript check (shared, i18n, web, browser-worker)
+pnpm test:web     # Vitest (frontend & i18n)
+pnpm test:rust    # cargo test --workspace (Rust backend & API integration)
+pnpm test         # chạy toàn bộ cả web lẫn Rust backend
 ```
 
 Test chạy với provider LLM **giả** (không cần mạng) và embedding `hash` (tất định,

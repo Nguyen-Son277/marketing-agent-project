@@ -38,7 +38,7 @@ export interface UserRecord {
   readonly isAdmin: boolean
   readonly approvalStatus: ApprovalStatus
   readonly accountType: AccountType
-  /** Tài khoản nhân viên do quản lý tạo: bắt buộc đổi mật khẩu trước khi dùng. */
+  /** Manager-provisioned employee accounts must change their password before first use. */
   readonly mustChangePassword: boolean
   readonly approvedAt: string | null
   readonly approvedBy: string | null
@@ -74,12 +74,13 @@ export interface MembershipRecord {
 /* ----------------------------------------------------------------- providers */
 
 /**
- * Một nhà cung cấp = một URL. Khoá API KHÔNG nằm ở đây mà ở `LlmProviderKeyRecord`:
- * một URL có thể có nhiều khoá, và khoá hỏng thì hệ thống tự chuyển sang khoá kế tiếp.
+ * One provider equals one base URL. API keys live in `LlmProviderKeyRecord`
+ * rather than on the provider itself: a URL may hold multiple keys and fail over
+ * automatically when a key fails.
  *
- * Vì sao không còn `apiKeyRef`: khoá qua biến môi trường là nguồn lỗi thật — người dùng
- * cài đặt xong nhưng quên điền `.env`, và mọi lượt chạy đều hỏng. Khoá do người dùng
- * nhập trực tiếp trong giao diện mới là nguồn sự thật.
+ * `apiKeyRef` env-var lookups were removed because missing `.env` entries caused
+ * silent runtime failures; keys entered directly in Settings are the single
+ * source of truth.
  */
 export type ProviderKeyUsageMode = 'failover' | 'round_robin'
 
@@ -95,19 +96,19 @@ export interface LlmProviderRecord {
   readonly createdAt: string
 }
 
-/** Một khoá API của provider. Giá trị gốc chỉ tồn tại lúc ghi, DB chỉ giữ bản mã hoá. */
+/** One API key for a provider. Plaintext exists only on write; the DB stores ciphertext. */
 export interface LlmProviderKeyRecord {
   readonly id: string
   readonly providerId: string
   readonly label: string
-  /** Vài ký tự đầu/cuối của khoá để người dùng nhận ra, không đủ để tái tạo khoá. */
+  /** Leading/trailing characters to help identify the key without revealing the secret. */
   readonly hint: string | null
   readonly priority: number
   readonly enabled: boolean
   readonly createdAt: string
 }
 
-/** Model dự phòng của một agent, theo thứ tự dùng khi model chính lỗi. */
+/** Ordered fallback model entry tried when an agent's primary model fails. */
 export interface ModelFallbackRecord {
   readonly id: string
   readonly companyId: string
@@ -312,10 +313,10 @@ export interface ConversationRecord {
   readonly phase: ConversationPhase
   readonly briefJson: string | null
   /**
-   * Ngôn ngữ agent dùng để trả lời trong phiên này (`'vi'` hoặc `'en'`).
+   * Language agents use to reply in this conversation (`'vi'` or `'en'`).
    *
-   * Gắn ở phiên để báo cáo cũ giữ nguyên ngôn ngữ lúc tạo; xem migration
-   * `0007_conversation_language` để biết vì sao không gắn ở người dùng.
+   * Stored per conversation so historical reports keep the language they were
+   * created in; see migration `0007_conversation_language` for rationale.
    */
   readonly language: string
   readonly createdAt: string
@@ -464,7 +465,7 @@ export type LlmChunk =
 
 /** Context handed to a tool handler; carries tenancy plus the run identity. */
 export interface ToolContext {
-  /** Danh tính từ HTTP, không lấy từ tham số model hay chủ hội thoại. */
+  /** Authenticated actor from the HTTP layer; never sourced from model arguments or thread owner. */
   readonly actorUserId?: string
   readonly requestId?: string
   readonly toolCallId?: string

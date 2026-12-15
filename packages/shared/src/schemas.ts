@@ -55,8 +55,8 @@ export const createProviderSchema = z.object({
   baseUrl: z.string().trim().url('URL không hợp lệ'),
   keyUsageMode: providerKeyUsageModeSchema.default('failover'),
   /**
-   * Khoá đầu tiên, tuỳ chọn. Plaintext chỉ nhận một lần khi ghi rồi mã hoá ngay.
-   * Thêm khoá tiếp theo bằng endpoint `/providers/:id/keys`.
+   * Optional initial API key. Plaintext is accepted once on creation and encrypted
+   * immediately. Add subsequent keys via `/providers/:id/keys`.
    */
   apiKey: z.string().trim().min(1).max(500).optional(),
   apiKeyLabel: z.string().trim().min(1).max(80).optional(),
@@ -66,8 +66,8 @@ export const createProviderSchema = z.object({
 export type CreateProviderInput = z.infer<typeof createProviderSchema>
 
 /**
- * Sửa provider KHÔNG nhận khoá: đổi khoá là thao tác trên từng khoá, để một lần gõ
- * nhầm không âm thầm thay khoá đang chạy và để nhiều khoá cùng tồn tại được.
+ * Updating a provider intentionally excludes API keys: key rotation happens per
+ * key so a typo cannot silently overwrite a live key and multiple keys can coexist.
  */
 export const updateProviderSchema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
@@ -82,7 +82,7 @@ export type UpdateProviderInput = z.infer<typeof updateProviderSchema>
 export const createProviderKeySchema = z.object({
   label: z.string().trim().min(1, 'Cần nhãn cho khoá').max(80),
   apiKey: z.string().trim().min(1).max(500),
-  /** Số nhỏ dùng trước. Khoá đầu tiên nên là 100, khoá dự phòng 200, 300, … */
+  /** Lower numbers run first. Use 100 for the primary key and 200, 300, ... for fallbacks. */
   priority: z.number().int().min(0).max(10_000).default(100),
   enabled: z.boolean().default(true),
 })
@@ -91,7 +91,7 @@ export type CreateProviderKeyInput = z.infer<typeof createProviderKeySchema>
 export const updateProviderKeySchema = createProviderKeySchema.partial()
 export type UpdateProviderKeyInput = z.infer<typeof updateProviderKeySchema>
 
-/** Fetch model: chọn khoá nào để gọi, bỏ trống thì dùng khoá đang bật có priority nhỏ nhất. */
+/** Model fetch options: pick a specific key ID, or omit to use the highest-priority enabled key. */
 export const fetchModelsSchema = z.object({
   keyId: z.string().min(1).optional(),
 })
@@ -146,8 +146,8 @@ export const updateTeamMemberSchema = z.object({
   displayName: z.string().trim().max(120).nullable().optional(),
   modelFk: z.string().min(1).nullable().optional(),
   /**
-   * Danh sách model dự phòng theo thứ tự dùng. Giới hạn 5 để chuỗi thử vẫn ngắn:
-   * mỗi phần tử là một lần gọi model thật, tốn thời gian và tiền.
+   * Ordered list of fallback models. Capped at 5 so retry chains stay bounded —
+   * each entry triggers a real LLM call with latency and token cost.
    */
   fallbackModelFks: z.array(z.string().min(1)).max(5).optional(),
   tier: modelTierSchema.optional(),
@@ -171,10 +171,10 @@ export const updateTeamMemberSchema = z.object({
 export type UpdateTeamMemberInput = z.infer<typeof updateTeamMemberSchema>
 
 /**
- * Đổi tên công ty.
+ * Rename a company.
  *
- * Giới hạn 120 ký tự để tên vừa thanh tiêu đề và ô chọn công ty; cắt khoảng trắng vì
- * tên chỉ có khoảng trắng ở hai đầu là lỗi gõ, không phải tên thật.
+ * Capped at 120 characters so the name fits the header and company switcher;
+ * trimmed so whitespace-only values are rejected.
  */
 export const updateCompanySchema = z.object({
   name: z.string().trim().min(1, 'Cần tên công ty').max(120, 'Tên công ty quá dài'),
@@ -183,12 +183,11 @@ export const updateCompanySchema = z.object({
 export const createConversationSchema = z.object({
   title: z.string().trim().min(1).max(200).default('Cuộc trao đổi mới'),
   /**
-   * Ngôn ngữ agent dùng để trả lời trong phiên này.
+   * Language agents use to respond in this conversation.
    *
-   * Vì sao TỪ CHỐI giá trị lạ thay vì âm thầm đổi thành `'vi'`: nếu im lặng sửa, người
-   * gọi tưởng đã đặt được tiếng Anh và chỉ phát hiện khi đọc báo cáo — sai lệch âm thầm
-   * khó lần ra hơn một lỗi rõ ràng. Danh sách ngôn ngữ khai báo tại đây thay vì import
-   * từ gói i18n, vì `shared` là tầng thấp không phụ thuộc gói i18n.
+   * Unknown values are rejected rather than silently coerced to `'vi'` so callers
+   * get an immediate error instead of discovering the wrong language in a report.
+   * Allowed codes are declared inline because `shared` cannot depend on `i18n`.
    */
   language: z.enum(['vi', 'en']).default('vi'),
 })
@@ -211,11 +210,12 @@ export const sendMessageSchema = z.object({
   /** When true the leader plans and dispatches immediately instead of asking first. */
   autoPlan: z.boolean().default(false),
   /**
-   * Câu trả lời cho thẻ chọn phương án, nếu lượt trước Leader có hỏi lại.
+   * Structured answers to the clarification card if the Leader asked questions on
+   * the previous turn.
    *
-   * Vì sao gửi kèm mã phương án thay vì chỉ gửi `content`: người dùng chọn "Không chạy
-   * TikTok" mà máy lại suy ra `scope` là "chạy TikTok" thì đó là lỗi nguy hiểm. Có mã
-   * phương án, server ánh xạ thẳng vào trường brief, không phải đoán từ câu chữ.
+   * Option IDs are sent alongside `content` so the server can map answers
+   * deterministically onto brief fields instead of inferring intent from prose
+   * (e.g. mistaking "Do not run TikTok" for running TikTok).
    */
   answers: z
     .array(
@@ -255,7 +255,7 @@ export const reviewTaskSchema = z.object({
 })
 export type ReviewTaskInput = z.infer<typeof reviewTaskSchema>
 
-/** Firecrawl cloud chỉ cần key; URL gốc riêng là tuỳ chọn cho self-host/proxy. */
+/** Firecrawl Cloud only requires an API key; custom baseUrl is optional for self-hosted/proxy setups. */
 export const firecrawlConfigSchema = z.object({
   apiKey: z.string().trim().min(1, 'Cần API key Firecrawl').max(2000),
   baseUrl: z.string().trim().url('URL Firecrawl không hợp lệ').refine((value) => {

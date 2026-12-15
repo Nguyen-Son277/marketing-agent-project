@@ -22,10 +22,10 @@ describe('lịch designer và hàng rào giao diện',()=>{
   expect(app.indexOf('if (user.mustChangePassword)')).toBeLessThan(app.indexOf("user.accountType === 'employee'"))
   expect(app.indexOf("user.accountType === 'employee'")).toBeLessThan(app.indexOf('if (!company)'))
  })
- it('board không nhận companyId từ Shell và calendar mobile không tràn 7 cột',()=>{
-  const source=read('../src/screens/GiaoViecNhanVien.tsx'),css=read('../src/styles.css')
+ it('board does not receive companyId from Shell and mobile calendar avoids 7-column overflow',()=>{
+  const source=read('../src/screens/WorkforceScreen.tsx'),css=read('../src/styles.css')
   expect(source).toContain('api.companies()')
-  expect(source).toContain("params.overdue='true'")
+  expect(source).toContain("params.overdue = 'true'")
   expect(source).toContain('editVersion')
   expect(css).toContain('.wf__week { grid-template-columns: minmax(0,1fr); }')
  })

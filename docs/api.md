@@ -208,18 +208,6 @@ Body: `createProviderSchema` `{ name, kind, baseUrl, apiKey?, extraJson?, enable
 trước khi lưu. Mọi phản hồi chỉ trả `apiKeyConfigured` + `apiKeyHint` (4 ký tự đầu
 và cuối). Trường `apiKeyEnc` **không bao giờ** xuất hiện trong API.
 
-### Báo cáo hằng ngày và link chia sẻ
-
-Owner/admin đúng công ty dùng `/api/companies/:companyId/daily-report-groups/:groupId/rounds`:
-
-- `GET`: danh sách 120 đợt gần nhất; `?date=YYYY-MM-DD` lấy đúng ngày, kể cả lịch sử cũ hơn.
-- `POST {date}`: tạo đợt hôm nay/tương lai cho nhóm đang bật, thứ Hai–thứ Bảy, hoặc lấy lại đợt đã có. Trả `DailyRoundCreateResponse` `{round,share:{url,viewUrl,warning}}`, HTTP 201 khi tạo mới, 200 khi đã tồn tại. Lặp lại không đổi token hay danh sách thành viên.
-- `GET /:roundId`: trả `DailyRoundDetailResponse`, gồm dữ liệu gốc/phiên bản và cùng cấu trúc `share`. `url` là link nộp, `viewUrl` là link xem độc lập, có thể null khi chưa tạo.
-
-Công khai: `GET/POST /api/public/daily-reports/:token` phục vụ biểu mẫu nộp/sửa bất cứ lúc nào. `GET /api/public/daily-reports/:token/members/:memberId` trả `{submission:null}` hoặc báo cáo mới nhất kèm `version` để tải khi chọn tên. `POST` nhận `{memberId,work?,blockers?,nextSteps?,isDayOff?,version?}`; chỉnh sửa cần version mới nhất, không cần mã chỉnh sửa. `isDayOff:true` cho phép bỏ trống công việc và ghi nhận ngày nghỉ theo từng revision. Người có link nộp có thể đọc/sửa theo tên trong đợt; chỉ chia sẻ trong nhóm tin cậy.
-
-`GET /api/public/daily-report-views/:token` chỉ trả bản tổng hợp tiếng Anh `ready` mới nhất qua `DailyPublicReport`, hoặc trạng thái `pending` khi chưa có. Mỗi thành viên có `isDayOff` và nội dung `Day off` nếu nghỉ. Token xem không dùng để nộp hay tải bài gốc; phản hồi xem không gồm bài gốc, mã chỉnh sửa, ID nội bộ hoặc cấu hình model. Cả hai link dùng `PUBLIC_BASE_URL`; trang xem là `/#/daily-report-view/:token`. Chi tiết: [Báo cáo hằng ngày](bao-cao-hang-ngay.md).
-
 ### 2.9 Chi phí, lịch sử chạy, kiểm toán
 
 | Method | Path | Quyền | Mô tả | Phản hồi | Trạng thái |

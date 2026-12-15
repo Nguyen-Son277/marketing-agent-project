@@ -56,7 +56,7 @@ export const OfficePersonnelDock = memo(function OfficePersonnelDock({
 
       <div className="office-dock-divider" />
 
-      {/* Nút Giao việc nhanh */}
+      {/* Quick task dispatch button */}
       <button
         type="button"
         className="office-dock-action-btn"

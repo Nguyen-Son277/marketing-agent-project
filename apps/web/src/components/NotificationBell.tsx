@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { NotificationController, safeNotificationLink, type NotificationPreferences, type NotificationState } from '../lib/notifications.ts'
 import { useI18n } from '../lib/i18n.tsx'
-import { HopThoai } from './HopThoai.tsx'
+import { Dialog } from './Dialog.tsx'
 import { SettingsToastView } from './NotificationToast.tsx'
 import { registerSettingsNotificationHost } from '../lib/settings-notifications.ts'
 import { enqueueToast, notificationToast, type WebToast } from '../lib/notification-toasts.ts'
@@ -115,7 +115,7 @@ export function NotificationBell({ companyId, userId }: { companyId: string; use
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
       {state.count > 0 ? <span className="notification-badge" aria-hidden="true">{state.count > 99 ? '99+' : state.count}</span> : null}
     </button>
-    <HopThoai mo={open} tieuDe={t('notifications.title')} onDong={() => setOpen(false)}>
+    <Dialog open={open} title={t('notifications.title')} onClose={() => setOpen(false)}>
       <div className="notification-toolbar">
         <span role="status">{t('notifications.unread', { count: state.count })}</span>
         <button type="button" className="nut nut--phu" disabled={state.loading || state.count === 0 || !state.items.length}
@@ -151,6 +151,6 @@ export function NotificationBell({ companyId, userId }: { companyId: string; use
         {permission === 'denied' ? <p role="status">{t('notifications.browserDenied')}</p> : null}
         {permission === 'unsupported' ? <p>{t('notifications.browserUnsupported')}</p> : null}
       </section>
-    </HopThoai>
+    </Dialog>
   </>
 }

@@ -1,17 +1,15 @@
 /**
- * Hợp đồng API mà giao diện web dựa vào.
+ * API contracts relied on by the web client.
  *
- * Vì sao tệp này tồn tại: tầng route (`apps/server/src/routes`) và giao diện
- * (`apps/web`) được phát triển song song. Hai bên chỉ khớp nhau nếu hình dạng dữ
- * liệu được chốt trước. Đây là bản chốt đó — sửa ở đây là sửa hợp đồng, phải cập
- * nhật cả hai phía.
+ * The HTTP route layer (`apps/server/src/routes`) and the web UI (`apps/web`)
+ * evolve together; keeping payload shapes pinned here ensures both sides agree.
  *
- * Quy ước chung:
- *  - Mọi phản hồi thành công là JSON (trừ SSE và tệp tĩnh).
- *  - Mọi lỗi có dạng `{ error: { code, message, details? } }`, `code` là một trong
- *    các giá trị của `AppErrorCode` trong packages/shared/src/errors.ts.
- *  - `companyId` KHÔNG bao giờ nằm trong body của thao tác ghi; nó đến từ đường dẫn
- *    và được kiểm tra membership trước khi handler chạy.
+ * General conventions:
+ *  - All success responses are JSON (except SSE streams and static assets).
+ *  - All error responses have the shape `{ error: { code, message, details? } }`,
+ *    where `code` is an `AppErrorCode` from `packages/shared/src/errors.ts`.
+ *  - `companyId` never belongs in a write body; it comes from the URL path and
+ *    is checked against company membership before handlers run.
  */
 
 import type {
@@ -33,18 +31,19 @@ import type {
   ExecutionJobStatus,
 } from '@marketing-agent/shared'
 
-/* ------------------------------------------------------------------ chung */
+/* ----------------------------------------------------------------- common */
 
 export interface ErrorEnvelope {
   readonly error: {
     readonly code: string
-    /** Đã dịch theo `Accept-Language` của yêu cầu. */
+    /** Translated using the request's `Accept-Language` header. */
     readonly message: string
     /**
-     * Khoá dịch, để trình duyệt dịch lại theo ngôn ngữ giao diện đang chọn.
+     * Translation key so the browser can re-translate for the active UI locale.
      *
-     * Vì sao cần cả hai: `Accept-Language` chỉ được gửi lúc gọi API, còn người dùng có
-     * thể đổi ngôn ngữ sau đó mà không gọi lại. Có khoá thì giao diện dịch được ngay.
+     * Both `message` and `messageKey` are returned because `Accept-Language` is
+     * only sent when the request fires, while the user may switch UI languages
+     * afterwards without re-fetching.
      */
     readonly messageKey?: string
     readonly messageParams?: Record<string, string | number>
@@ -53,11 +52,12 @@ export interface ErrorEnvelope {
 }
 
 /**
- * Đổi tên hiển thị của công ty.
+ * Rename a company's display name.
  *
- * Cố ý KHÔNG cho đổi `slug`: slug là tên thư mục kho kiến thức trên đĩa
- * (`<kbRoot>/<slug>/kb`) và là khoá tra cứu tài liệu đã index. Đổi slug sẽ làm mồ côi
- * toàn bộ tài liệu đang có, nên tên hiển thị và đường dẫn tách rời nhau có chủ đích.
+ * `slug` is intentionally immutable: it names the on-disk knowledge directory
+ * (`<kbRoot>/<slug>/kb`) and serves as a lookup key for indexed documents.
+ * Changing the slug would orphan existing documents, so display name and path
+ * are kept decoupled.
  */
 export interface UpdateCompanyBody {
   readonly name: string
@@ -98,7 +98,7 @@ export interface AdminUsersResponse {
 
 /* ------------------------------------------------------------------- team */
 
-/** Một agent trong đội, đã ghép định nghĩa + cấu hình riêng của công ty. */
+/** An agent in the company team, combining its definition and company-level preset. */
 export interface TeamMemberView {
   readonly agentDefId: string
   readonly role: AgentRole
@@ -118,8 +118,8 @@ export interface TeamMemberView {
   readonly modelLabel: string | null
   readonly providerName: string | null
   /**
-   * Model dự phòng theo thứ tự dùng khi model chính lỗi. Rỗng nghĩa là không cấu hình;
-   * hệ thống KHÔNG tự chọn hộ.
+   * Ordered fallback models tried when the primary model fails. Empty means no
+   * fallbacks are configured; the system does not pick one automatically.
    */
   readonly fallbackModelFks: readonly string[]
   readonly reasoningEffort: string | null
@@ -133,9 +133,9 @@ export interface TeamMemberView {
 
 export interface TeamResponse {
   readonly members: readonly TeamMemberView[]
-  /** Toàn bộ kỹ năng hệ thống biết, để giao diện cho chọn. */
+  /** All skills known to the system, presented for selection in the UI. */
   readonly availableSkills: readonly { readonly name: string; readonly description: string; readonly category: string }[]
-  /** Tool khả dụng trong bản triển khai này, kèm tool nào cần phê duyệt. */
+  /** Tools available in this deployment, including whether each requires approval. */
   readonly availableTools: readonly { readonly name: string; readonly description: string; readonly requiresApproval: boolean }[]
   readonly models: readonly ModelOptionView[]
 }
@@ -144,7 +144,7 @@ export interface ModelOptionView {
   readonly id: string
   readonly modelId: string
   readonly label: string
-  /** `id` của nhà cung cấp. Nhờ nó giao diện tách được hai model trùng mã khác URL. */
+  /** Provider `id`, allowing the UI to distinguish models that share an ID across URLs. */
   readonly providerId: string
   readonly providerName: string
   readonly enabled: boolean
@@ -153,19 +153,19 @@ export interface ModelOptionView {
   readonly supportsVision?: boolean
   readonly costInPerMtok: number
   readonly costOutPerMtok: number
-  /** Số route/preset/fallback đang tham chiếu model; > 0 thì không xoá được. */
+  /** Number of routes, presets, or fallbacks referencing this model; cannot delete while > 0. */
   readonly usedByAgentCount: number
 }
 
 /**
- * Body cho các thao tác ghi ở màn Cài đặt. Ghi ra đây vì cả hai phía phải dùng
- * đúng tên trường; đây là hợp đồng, không phải chi tiết nội bộ.
+ * Request bodies for Settings write endpoints. Defined here because both client
+ * and server must agree on the exact field names.
  */
 export interface CreateProviderBody {
   readonly name: string
   readonly kind: ProviderKind
   readonly baseUrl: string
-  /** Khoá đầu tiên, tuỳ chọn. Chỉ gửi khi tạo; server không bao giờ trả lại giá trị này. */
+  /** Optional initial API key. Sent only on creation; never returned by the server. */
   readonly apiKey?: string
   readonly apiKeyLabel?: string
   readonly keyUsageMode?: 'failover' | 'round_robin'
@@ -173,7 +173,7 @@ export interface CreateProviderBody {
   readonly enabled?: boolean
 }
 
-/** Sửa provider không nhận khoá: khoá được quản lý riêng, từng khoá một. */
+/** Updating a provider does not accept API keys; keys are managed individually. */
 export interface UpdateProviderBody {
   readonly name?: string
   readonly kind?: ProviderKind
@@ -183,7 +183,7 @@ export interface UpdateProviderBody {
   readonly enabled?: boolean
 }
 
-/** Khoá API như giao diện thấy: có nhãn và gợi ý, không bao giờ có giá trị gốc. */
+/** API key metadata exposed to the UI: label and hint only, never the raw secret. */
 export interface ProviderKeyView {
   readonly id: string
   readonly label: string
@@ -206,11 +206,11 @@ export interface UpdateProviderKeyBody {
   readonly enabled?: boolean
 }
 
-/** Một model đọc được từ `GET {baseUrl}/models`, chưa lưu vào DB. */
+/** A model discovered from `GET {baseUrl}/models` that has not yet been saved. */
 export interface FetchedModelView {
   readonly modelId: string
   readonly label: string
-  /** Đã có trong DB của nhà cung cấp này chưa, để giao diện khoá lựa chọn trùng. */
+  /** Whether this model already exists for the provider, so the UI can disable duplicates. */
   readonly alreadyAdded: boolean
 }
 
@@ -255,7 +255,7 @@ export interface CreateModelBody {
   readonly costOutPerMtok?: number
 }
 
-/** Route theo tier: agent nào dùng model nào cho mức năng lực nào. */
+/** Tier route mapping an agent and capability tier to a specific model. */
 export interface UpsertRouteBody {
   readonly agentDefId: string
   readonly tier: ModelTier
@@ -265,11 +265,11 @@ export interface UpsertRouteBody {
   readonly priority?: number
 }
 
-/** Body cập nhật một agent trong đội; khớp `updateTeamMemberSchema` ở shared. */
+/** Payload for updating a team member; matches `updateTeamMemberSchema` in shared. */
 export interface UpdateTeamMemberBody {
   readonly enabled?: boolean
   readonly modelFk?: string | null
-  /** Danh sách model dự phòng theo thứ tự dùng; gửi `[]` để xoá hết. */
+  /** Ordered list of fallback models; pass `[]` to clear all fallbacks. */
   readonly fallbackModelFks?: readonly string[]
   readonly tier?: ModelTier
   readonly reasoningEffort?: string | null
@@ -284,7 +284,7 @@ export interface UpdateTeamMemberBody {
 export interface UpsertIntegrationBody {
   readonly kind: IntegrationKind
   readonly name: string
-  /** Bí mật của tích hợp; server mã hoá trước khi lưu và không trả lại. */
+  /** Integration secrets; encrypted by the server before storage and never returned. */
   readonly config: Record<string, unknown>
 }
 
@@ -299,7 +299,7 @@ export interface KnowledgeDocumentView {
   readonly version: number
   readonly source: string
   readonly updatedAt: string
-  /** Metadata chỉ có ở tài liệu tải lên; khóa lưu trữ nội bộ không được trả về. */
+  /** Metadata present only for uploaded documents; internal storage keys are never exposed. */
   readonly originalName?: string | null
   readonly mimeType?: string | null
   readonly sizeBytes?: number | null
@@ -314,11 +314,12 @@ export interface KnowledgeDocumentView {
   readonly sectionCount?: number
   readonly chunkCount?: number
   readonly classificationNextAttemptAt?: string | null
-  /** Đã có vector chưa; false nghĩa là tìm kiếm chỉ dùng từ khoá. */
+  /** Whether embeddings exist; false means search falls back to lexical matching only. */
   readonly indexed: boolean
   /**
-   * Nội dung nguồn. Danh sách giữ nội dung tài liệu Markdown cũ để tương thích;
-   * file tải lên trả chuỗi rỗng trong danh sách và lấy nội dung qua endpoint chi tiết.
+   * Source content. List responses retain legacy Markdown document content for
+   * backward compatibility; uploaded files return an empty string in list views
+   * and load full content via the document detail endpoint.
    */
   readonly content: string
 }
@@ -356,7 +357,7 @@ export interface ReindexResponse {
 export interface ConversationView {
   readonly id: string
   readonly title: string
-  /** Ngôn ngữ agent trả lời trong phiên này (`'vi'` hoặc `'en'`). */
+  /** Language agents use to respond in this conversation (`'vi'` or `'en'`). */
   readonly language: string
   readonly phase: ConversationPhase
   readonly briefComplete: boolean
@@ -375,11 +376,12 @@ export interface MessageView {
   readonly attachments?: readonly import('./chat-attachments.ts').ChatAttachmentView[]
   readonly meta: unknown
   /**
-   * Thẻ chọn phương án, nếu tin nhắn này là một câu hỏi làm rõ.
+   * Structured clarification card when this message asks clarifying questions.
    *
-   * Suy ra từ `meta` ở tầng API thay vì để giao diện tự đọc `meta`: `meta` là `unknown`
-   * và đã được dùng cho việc khác, nên giao diện đọc thẳng vào đó sẽ vỡ im lặng mỗi khi
-   * hình dạng đổi. Tầng API là nơi kiểm tra hình dạng và trả `undefined` nếu không khớp.
+   * Derived from `meta` at the API boundary rather than parsed in the UI: `meta`
+   * is typed as `unknown` and shared across other features, so direct UI parsing
+   * would silently break on shape changes. The API validates it and returns
+   * `undefined` when it does not match.
    */
   readonly clarify?: ClarificationRequest
   readonly workforceDraftIds?: readonly string[]
@@ -389,56 +391,56 @@ export interface MessageView {
   readonly createdAt: string
 }
 
-/* ---------------------------------------------- hỏi lại có cấu trúc */
+/* ---------------------------------------------- structured clarification */
 
-/** Cách người dùng trả lời một câu hỏi: chọn một, hay chọn nhiều phương án. */
+/** Selection mode for a clarification question: single choice or multi-select. */
 export type ClarificationInputMode = 'single' | 'multi'
 
 export interface ClarificationOption {
   /**
-   * Mã ổn định để gửi lại khi người dùng chọn.
+   * Stable identifier submitted back when the user selects this option.
    *
-   * Vì sao tách mã khỏi nhãn: nhãn là câu chữ hiển thị và có thể đổi (sửa lỗi chính tả,
-   * đổi ngôn ngữ), còn mã là thứ server dùng để ánh xạ câu trả lời vào đúng trường brief.
-   * Gửi nhãn làm khoá thì một lần sửa chữ sẽ làm hỏng mọi câu trả lời đang chờ.
+   * Separated from `label` because display copy can change (typo fixes, locale
+   * changes) while the server needs a deterministic key to map answers onto
+   * brief fields.
    */
   readonly id: string
-  /** Nhãn hiển thị, ĐÃ Ở NGÔN NGỮ CỦA CUỘC TRAO ĐỔI tại thời điểm hỏi. */
+  /** Display label already rendered in the conversation's language at ask time. */
   readonly label: string
   readonly hint?: string
-  /** Chỉ có nghĩa khi `inputMode` là `multi`: phương án này nói về việc KHÔNG làm. */
+  /** Meaningful only when `inputMode` is `multi`: selecting this option excludes others. */
   readonly exclusive?: boolean
 }
 
 export interface ClarificationQuestion {
-  /** Trường brief mà câu trả lời sẽ điền vào, để server áp tất định. */
+  /** Brief field populated by this answer for deterministic server-side mapping. */
   readonly field: string
   readonly question: string
   readonly helper?: string
   readonly inputMode: ClarificationInputMode
   readonly options: readonly ClarificationOption[]
   /**
-   * Luôn là `true` trong thực tế: người dùng phải luôn còn đường nói ý của mình, kể cả
-   * khi danh sách gợi ý không có phương án nào đúng.
+   * Effectively always `true`: users must always have a way to type their own
+   * answer even when none of the suggested options fit.
    */
   readonly allowCustom: boolean
 }
 
-/** Yêu cầu làm rõ của Leader, đi kèm tin nhắn để giao diện vẽ thẻ chọn. */
+/** Leader's clarification request attached to a message to render the picker card. */
 export interface ClarificationRequest {
   readonly intro: string
   readonly questions: readonly ClarificationQuestion[]
 }
 
-/** Câu trả lời của người dùng cho một câu hỏi. */
+/** User's submitted answer for a single clarification question. */
 export interface ClarificationAnswer {
   readonly field: string
   readonly optionIds: readonly string[]
-  /** Ý kiến riêng, nối thêm vào câu trả lời của câu hỏi này. */
+  /** Optional custom free-text response appended to the selected options. */
   readonly custom?: string
 }
 
-/** Kết quả một lượt gửi tin: câu trả lời của Leader kèm trạng thái brief. */
+/** Result of one chat turn: the Leader's reply along with updated brief state. */
 export interface SendMessageResponse {
   readonly conversation: ConversationView
   readonly reply: MessageView
@@ -446,7 +448,7 @@ export interface SendMessageResponse {
   readonly missingFields: readonly string[]
   readonly phase: ConversationPhase
   readonly costUsd: number
-  /** Câu hỏi làm rõ của lượt này, nếu brief vẫn còn thiếu trường. */
+  /** Clarification questions for this turn when the brief still has missing fields. */
   readonly clarify?: ClarificationRequest
 }
 
@@ -458,7 +460,7 @@ export interface ConversationDetailResponse {
   readonly usage: { readonly tokensIn: number; readonly tokensOut: number; readonly runs: number }
 }
 
-/** Sự kiện đẩy qua SSE. `type` khớp `OrchestratorEventType` trong orchestrator. */
+/** Server-Sent Event pushed on the conversation stream; matches `OrchestratorEventType`. */
 export type StreamEventType =
   | 'leader.thinking'
   | 'leader.replied'
@@ -525,7 +527,7 @@ export interface ArtifactView {
   readonly createdAt: string
 }
 
-/** Phê duyệt hoặc yêu cầu sửa một công việc đang chờ review. */
+/** Approve, request changes on, or cancel a task awaiting review. */
 export interface ReviewTaskResponse {
   readonly task: TaskView
   readonly decision: 'approve' | 'request_changes' | 'cancel'
@@ -543,7 +545,7 @@ export interface ProviderView {
   readonly isGlobal: boolean
   readonly apiKeyConfigured: boolean
   readonly apiKeyHint: string | null
-  /** Toàn bộ khoá của URL này, để giao diện quản lý từng khoá một. */
+  /** All keys configured for this provider URL so the UI can manage them individually. */
   readonly keys: readonly ProviderKeyView[]
   readonly models: readonly ModelOptionView[]
 }
@@ -598,7 +600,7 @@ export interface LimitsView {
   readonly maxPeerRounds: number
   readonly maxRevisionsPerTask: number
   readonly maxParallelTasks: number
-  /** Chi phí đã dùng trong 24 giờ qua, để giao diện vẽ thanh tiến độ. */
+  /** Cost consumed in the past 24 hours, used to render the daily progress bar. */
   readonly usedTodayUsd: number
 }
 
@@ -643,9 +645,9 @@ export interface RunView {
   readonly createdAt: string
 }
 
-/* ----------------------------------------------------------------- sơ đồ */
+/* ---------------------------------------------------------------- diagram */
 
-/** Một nút trong sơ đồ đội agent. */
+/** A single node in the agent team diagram. */
 export interface DiagramNode {
   readonly id: string
   readonly role: AgentRole
@@ -838,8 +840,8 @@ export interface SystemStatusResponse {
 }
 
 /**
- * Tập hợp endpoint. Giao diện dùng hằng số này thay vì ghép chuỗi rải rác, để một
- * thay đổi đường dẫn chỉ phải sửa một chỗ.
+ * Central endpoint path registry. The web client uses these helpers instead of
+ * scattering string templates so path changes only need to happen in one place.
  */
 export const API_ROUTES = {
   register: '/api/auth/register',

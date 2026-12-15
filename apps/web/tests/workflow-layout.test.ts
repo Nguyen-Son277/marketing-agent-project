@@ -5,24 +5,24 @@ import { en_diagram } from '../../../packages/i18n/src/catalogs/en/diagram.ts'
 import { vi_diagram } from '../../../packages/i18n/src/catalogs/vi/diagram.ts'
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8')
-const screen = read('../src/screens/SoDoDoiAgent.tsx')
+const screen = read('../src/screens/AgentDiagramScreen.tsx')
 const realtime = read('../src/components/workflow/WorkflowRealtime.tsx')
 const details = read('../src/components/workflow/WorkflowDetails.tsx')
 const css = read('../src/styles.css')
 
 describe('workflow integration accessibility and privacy boundaries', () => {
   it('preserves the default team and static flow while mounting live monitoring only in the active tab', () => {
-    expect(screen).toContain("useState<'so-do' | 'luong' | 'workflow'>('so-do')")
-    expect(screen).toContain("cheDo === tab && (tab === 'workflow' ? <WorkflowRealtime")
-    expect(screen).toContain('duLieu.workflow.map')
-    expect(screen).not.toContain('if (dangTai)')
-    expect(screen).not.toContain('if (loi)')
-    expect(screen).toContain('setDuLieu(null)')
-    expect(screen).toContain('setLoi(null)')
+    expect(screen).toContain("useState<'team' | 'flow' | 'workflow'>('team')")
+    expect(screen).toMatch(/activeTab === tab && \(\s*tab === 'workflow' \?\s*\(?\s*<WorkflowRealtime/)
+    expect(screen).toContain('data.workflow.map')
+    expect(screen).not.toContain('if (loading)')
+    expect(screen).not.toContain('if (error)')
+    expect(screen).toContain('setData(null)')
+    expect(screen).toContain('setError(null)')
   })
 
   it('uses native roving tabs with linked panels and arrow/Home/End keys', () => {
-    for (const token of ['role="tablist"', 'role="tab"', 'role="tabpanel"', 'aria-selected=', 'aria-controls=', 'aria-labelledby=', 'tabIndex={cheDo === tab ? 0 : -1}', "'ArrowRight'", "'ArrowLeft'", "'Home'", "'End'", '.focus()']) expect(screen).toContain(token)
+    for (const token of ['role="tablist"', 'role="tab"', 'role="tabpanel"', 'aria-selected=', 'aria-controls=', 'aria-labelledby=', 'tabIndex={activeTab === tab ? 0 : -1}', "'ArrowRight'", "'ArrowLeft'", "'Home'", "'End'", '.focus()']) expect(screen).toContain(token)
   })
 
   it('keeps the full list for large graphs and exposes read-only refresh, never execution controls', () => {

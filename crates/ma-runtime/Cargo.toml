@@ -1,0 +1,15 @@
+[package]
+name = "ma-runtime"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+ma-core.workspace = true
+ma-db.workspace = true
+ma-llm.workspace = true
+ma-tools.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
