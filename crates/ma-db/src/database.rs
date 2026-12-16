@@ -103,6 +103,18 @@ impl Database {
         })
     }
 
+    /// Flushes and truncates the SQLite WAL journal into the main database file.
+    ///
+    /// Called during graceful shutdown so container restarts and volume snapshots
+    /// observe a clean, self-contained database file.
+    pub fn checkpoint_truncate(&self) -> AppResult<()> {
+        self.with_conn(|conn| {
+            conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+                .map_err(map_sqlite_err)?;
+            Ok(())
+        })
+    }
+
     /// Applies every unapplied migration from [`MIGRATIONS`] in declaration order.
     fn apply_migrations(&self) -> AppResult<()> {
         let guard = self.conn.lock();
@@ -211,5 +223,17 @@ mod tests {
             Ok(())
         })
         .expect("inspect sqlite_master");
+    }
+
+    #[test]
+    fn checkpoint_truncate_flushes_file_wal_cleanly() {
+        let dir = std::env::temp_dir().join(format!("ma-db-wal-test-{}", ma_core::new_id()));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let db_path = dir.join("test.db");
+        let db = Database::open(db_path.to_str().unwrap()).expect("open file db");
+        db.checkpoint_truncate()
+            .expect("wal_checkpoint(TRUNCATE) should succeed on file WAL database");
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

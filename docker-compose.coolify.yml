@@ -1,0 +1,89 @@
+# Docker Compose stack for self-hosted Coolify VPS with Cloudflare Tunnel
+# targeting `https://marketing.nguyenminhson.me`.
+#
+# Deployment in Coolify:
+#   1. Build Pack: "Docker Compose", Compose File: `docker-compose.coolify.yml`
+#   2. Leave Coolify's "Domains" field empty (Cloudflare Tunnel terminates HTTPS).
+#   3. Set required Environment Variables in Coolify:
+#        APP_SECRET              -> 32+ random chars (`openssl rand -hex 32`)
+#        CLOUDFLARE_TUNNEL_TOKEN -> Tunnel token from Cloudflare Zero Trust dashboard
+#        PUBLIC_BASE_URL         -> https://marketing.nguyenminhson.me
+#        ADMIN_EMAIL             -> your-admin@example.com
+#   4. In Cloudflare Zero Trust -> Networks -> Tunnels -> Public Hostname:
+#        Hostname: marketing.nguyenminhson.me
+#        Service:  HTTP -> marketing-agent:3000
+
+services:
+  marketing-agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 20s
+    expose:
+      - "3000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      TRUST_PROXY_HEADERS: "true"
+      WEB_DIST: /app/web-dist
+      DATABASE_PATH: /data/marketing.db
+      COMPANIES_ROOT: /data/company-files
+      KB_ROOT: /data/companies
+      APP_SECRET: ${APP_SECRET:?Set a random 32+ character APP_SECRET in Coolify}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://marketing.nguyenminhson.me}
+      OAUTH_CALLBACK_BASE_URL: ${OAUTH_CALLBACK_BASE_URL:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      SESSION_TTL_DAYS: ${SESSION_TTL_DAYS:-30}
+      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-2000000}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-hash}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      LLM_ALLOWED_PRIVATE_ORIGINS: ${LLM_ALLOWED_PRIVATE_ORIGINS:-}
+      BROWSER_WORKER_ALLOWED_ORIGINS: ${BROWSER_WORKER_ALLOWED_ORIGINS:-http://browser-worker:4090}
+      RUST_LOG: ${RUST_LOG:-info}
+    volumes:
+      - marketing_agent_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/readyz"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  # Cloudflare Tunnel connector exposing `http://marketing-agent:3000` at
+  # `https://marketing.nguyenminhson.me` without opening VPS ingress ports.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    depends_on:
+      marketing-agent:
+        condition: service_healthy
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Set CLOUDFLARE_TUNNEL_TOKEN from Cloudflare Zero Trust in Coolify}
+
+  # Optional sidecar for Playwright Social Browser automation.
+  # Enable by setting COMPOSE_PROFILES=browser-worker and BROWSER_WORKER_TOKEN (32+ chars).
+  browser-worker:
+    profiles:
+      - browser-worker
+    build:
+      context: .
+      dockerfile: apps/browser-worker/Dockerfile
+    restart: unless-stopped
+    shm_size: "1gb"
+    expose:
+      - "4090"
+    environment:
+      BROWSER_WORKER_HOST: 0.0.0.0
+      BROWSER_WORKER_PORT: 4090
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:-}
+    volumes:
+      - browser_worker_profile:/home/node/profile
+
+volumes:
+  marketing_agent_data:
+  browser_worker_profile:

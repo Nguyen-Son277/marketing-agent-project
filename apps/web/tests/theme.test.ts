@@ -168,14 +168,18 @@ describe('logic chế độ sáng/tối', () => {
 })
 
 describe('theme phải áp dụng ở mọi khung màn hình', () => {
-  it('index.html đặt theme trước khi tải bundle và khai báo color-scheme', () => {
+  it('index.html đặt theme qua script tĩnh tuân thủ CSP trước khi tải bundle và khai báo color-scheme', () => {
     const html = read('../index.html')
+    const initScript = read('../public/theme-init.js')
     expect(html).toContain('color-scheme" content="light dark"')
+    expect(html).toContain('<script src="/theme-init.js"></script>')
+    // Không dùng inline <script> vì CSP production đặt `default-src 'self'` sẽ chặn thực thi.
+    expect(html).not.toMatch(/<script(?:\s[^>]*)?>\s*[^<\s]/i)
+    // Script khởi tạo phải nằm TRƯỚC script module, nếu không nó chạy sau lần vẽ đầu.
+    expect(html.indexOf('/theme-init.js')).toBeLessThan(html.indexOf('type="module"'))
     // Cùng khoá với module; lệch khoá là nháy nền sáng ở lần tải sau.
-    expect(html).toContain(`'${THEME_STORAGE_KEY}'`)
-    expect(html).toContain("setAttribute('data-theme'")
-    // Script phải nằm TRƯỚC script module, nếu không nó chạy sau lần vẽ đầu.
-    expect(html.indexOf('data-theme')).toBeLessThan(html.indexOf('type="module"'))
+    expect(initScript).toContain(`'${THEME_STORAGE_KEY}'`)
+    expect(initScript).toContain("setAttribute('data-theme'")
   })
 
   it('exposes ThemeSwitcher on every top-level screen frame', () => {

@@ -36,7 +36,8 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    // Keep production bundles lean and avoid publishing TypeScript sources unless opted in.
+    sourcemap: process.env.VITE_SOURCEMAP === 'true',
     // A single chunk keeps the self-hosted deployment simple; the app is small.
     chunkSizeWarningLimit: 1_200,
   },

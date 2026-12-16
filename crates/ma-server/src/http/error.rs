@@ -5,10 +5,32 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
 
-use ma_core::{resolve_locale, translate_key, AppError, Locale};
+use ma_core::{resolve_locale, translate_key, AppError, AppErrorCode, Locale};
 
 /// Convenient result alias for Axum handlers returning [`ApiError`].
 pub type ApiResult<T> = Result<T, ApiError>;
+
+/// Response extension attached to `500 InternalError` envelopes so production middleware
+/// can safely mask internal error details per-`AppState` without global mutable flags.
+#[derive(Debug, Clone, Copy)]
+pub struct InternalErrorMarker(pub Locale);
+
+/// Builds a sanitized localized `500 Internal Server Error` JSON response for production mode.
+pub fn masked_internal_error_response(locale: Locale) -> Response {
+    let message = translate_key(locale, "errors.generic.internal", None)
+        .unwrap_or_else(|| "System error. Please try again.".to_string());
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(json!({
+            "error": {
+                "code": AppErrorCode::Internal.as_str(),
+                "message": message,
+                "messageKey": "errors.generic.internal",
+            }
+        })),
+    )
+        .into_response()
+}
 
 /// HTTP error wrapper around [`AppError`] carrying optional request locale for translation.
 ///
@@ -44,6 +66,15 @@ impl ApiError {
         let inner = *self.inner;
         let status = StatusCode::from_u16(inner.code.http_status())
             .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        if status.is_server_error() {
+            tracing::error!(
+                status = status.as_u16(),
+                code = inner.code.as_str(),
+                message = %inner.message,
+                "Internal server error while handling HTTP request"
+            );
+        }
+        let is_internal = inner.code == AppErrorCode::Internal;
         let message = inner
             .message_key
             .as_deref()
@@ -66,7 +97,11 @@ impl ApiError {
             err_obj.insert("details".to_string(), details);
         }
 
-        (status, Json(json!({ "error": err_obj }))).into_response()
+        let mut response = (status, Json(json!({ "error": err_obj }))).into_response();
+        if is_internal {
+            response.extensions_mut().insert(InternalErrorMarker(locale));
+        }
+        response
     }
 }
 

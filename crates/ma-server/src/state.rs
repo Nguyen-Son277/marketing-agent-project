@@ -26,10 +26,36 @@ pub struct AppState {
 
 impl AppState {
     /// Initializes SQLite, runs migrations, seeds the built-in agent/skill catalog,
-    /// wires embedding, tool, and orchestration services, and returns [`AppState`].
+    /// ensures persistent company/KB directories exist, additively syncs default agent
+    /// skills/tools for existing companies, wires services, and returns [`AppState`].
     pub fn build(config: ServerConfig) -> AppResult<Self> {
+        for (label, dir) in [
+            ("COMPANIES_ROOT", &config.companies_root),
+            ("KB_ROOT", &config.kb_root),
+        ] {
+            std::fs::create_dir_all(dir).map_err(|e| {
+                ma_core::AppError::internal(format!(
+                    "Failed to create {label} directory '{}': {e}",
+                    dir.display()
+                ))
+            })?;
+        }
+
         let repos = Repos::open(&config.database_path, &config.app_secret)?;
         ma_seed::seed_catalog(&repos)?;
+        let synced = ma_seed::sync_all_companies_defaults(&repos)?;
+        let total_tools_added: usize = synced.iter().map(|s| s.tools_added).sum();
+        let total_skills_added: usize = synced.iter().map(|s| s.skills_added).sum();
+        let total_presets_added: usize = synced.iter().map(|s| s.presets_created).sum();
+        if total_tools_added > 0 || total_skills_added > 0 || total_presets_added > 0 {
+            tracing::info!(
+                companies = synced.len(),
+                presets_created = total_presets_added,
+                skills_added = total_skills_added,
+                tools_added = total_tools_added,
+                "Synchronized built-in agent defaults for existing companies on startup"
+            );
+        }
 
         let timeout = std::time::Duration::from_secs(90);
         let client = ma_tools::ssrf::build_public_http_client(timeout)?;

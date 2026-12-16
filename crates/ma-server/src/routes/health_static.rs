@@ -90,6 +90,9 @@ pub async fn spa_or_api_not_found(State(state): State<AppState>, uri: Uri) -> Re
     };
 
     let rel = path.trim_start_matches('/');
+    if state.config.is_production && rel.to_ascii_lowercase().ends_with(".map") {
+        return (StatusCode::NOT_FOUND, "Not Found").into_response();
+    }
     if !rel.is_empty() {
         if let Some(candidate) = safe_join(web_dist, rel) {
             if candidate.is_file() {
@@ -155,10 +158,15 @@ fn content_type_for_path(path: &std::path::Path) -> &'static str {
         Some("svg") => "image/svg+xml",
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
         Some("webp") => "image/webp",
         Some("ico") => "image/x-icon",
         Some("woff2") => "font/woff2",
         Some("woff") => "font/woff",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("xml") => "application/xml; charset=utf-8",
+        Some("webmanifest") => "application/manifest+json; charset=utf-8",
+        Some("wasm") => "application/wasm",
         _ => "application/octet-stream",
     }
 }

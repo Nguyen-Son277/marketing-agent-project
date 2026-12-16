@@ -3850,3 +3850,291 @@ async fn gsc_oauth_refresh_multi_project_sync_opportunities_inspect_kb_and_mcp()
     std::env::remove_var("GSC_API_BASE_URL");
     std::env::remove_var("GSC_OAUTH_TOKEN_URL");
 }
+
+#[tokio::test]
+async fn production_proxy_rate_limit_csrf_error_masking_and_static_spa() {
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+    use axum::extract::ConnectInfo;
+    use axum::routing::get;
+
+    let tmp_dir = std::env::temp_dir().join(format!("ma-prod-test-{}", ma_core::new_id()));
+    let web_dist = tmp_dir.join("web-dist");
+    std::fs::create_dir_all(web_dist.join("assets")).unwrap();
+    std::fs::write(
+        web_dist.join("index.html"),
+        "<!doctype html><html><head><script src=\"/theme-init.js\"></script></head><body>ok</body></html>",
+    )
+    .unwrap();
+    std::fs::write(
+        web_dist.join("theme-init.js"),
+        "(function(){document.documentElement.setAttribute('data-theme','dark')})()",
+    )
+    .unwrap();
+    std::fs::write(web_dist.join("assets/app.js.map"), "{\"version\":3}").unwrap();
+
+    // Weak placeholder APP_SECRET must be rejected in production mode.
+    let weak_cfg = ServerConfig::load(ConfigOverrides {
+        is_production: Some(true),
+        app_secret: Some("doi-thanh-mot-chuoi-ngau-nhien-dai-it-nhat-32-ky-tu".to_string()),
+        database_path: Some(":memory:".to_string()),
+        ..Default::default()
+    });
+    assert!(weak_cfg.is_err());
+
+    let cfg = ServerConfig::load(ConfigOverrides {
+        host: Some("0.0.0.0".to_string()),
+        port: Some(0),
+        database_path: Some(tmp_dir.join("prod.db").to_string_lossy().to_string()),
+        companies_root: Some(tmp_dir.join("company-files")),
+        kb_root: Some(tmp_dir.join("companies")),
+        web_dist: Some(Some(web_dist.clone())),
+        app_secret: Some(
+            "9f3a8c1e7b2d4056a1f9c8e2b7d4036e91c4a2f8e7d6b50123456789abcdef01".to_string(),
+        ),
+        is_production: Some(true),
+        trust_proxy_headers: Some(true),
+        public_base_url: Some(Some("https://agent.example.com".to_string())),
+        embedding_provider: Some(EmbeddingProviderKind::Hash),
+        ..Default::default()
+    })
+    .expect("load production config");
+
+    let state = AppState::build(cfg).expect("build production AppState");
+    assert!(tmp_dir.join("company-files").is_dir());
+    assert!(tmp_dir.join("companies").is_dir());
+
+    let app = build_router(state.clone());
+
+    // 1. Static SPA serves index.html + /theme-init.js with CSP & HSTS, and blocks .map in prod.
+    let resp = app
+        .clone()
+        .oneshot(Request::builder().method(Method::GET).uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(resp.headers().contains_key(header::STRICT_TRANSPORT_SECURITY));
+    assert!(resp.headers().contains_key(header::CONTENT_SECURITY_POLICY));
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/theme-init.js")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .contains("javascript"));
+
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/assets/app.js.map")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    // 2. Behind private Traefik peer, CSRF accepts X-Forwarded-Host and sets Secure cookie.
+    let mut reg_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/register")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ORIGIN, "https://agent.example.com")
+        .header(header::HOST, "marketing-agent:3000")
+        .header("x-forwarded-host", "agent.example.com:443")
+        .header("x-forwarded-for", "203.0.113.10")
+        .body(Body::from(
+            json!({
+                "email": "prod-user@example.com",
+                "password": "StrongPassword!2026",
+                "name": "Prod User"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    reg_req.extensions_mut().insert(ConnectInfo(SocketAddr::new(
+        IpAddr::V4(Ipv4Addr::new(172, 18, 0, 2)),
+        51234,
+    )));
+    let resp = app.clone().oneshot(reg_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let set_cookie = resp
+        .headers()
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(set_cookie.contains("; Secure"));
+
+    // Cross-origin attacker is blocked with 403 even with trusted proxy headers.
+    let evil_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ORIGIN, "https://evil.example.com")
+        .header(header::HOST, "agent.example.com:443")
+        .body(Body::from(
+            json!({ "email": "prod-user@example.com", "password": "wrong" }).to_string(),
+        ))
+        .unwrap();
+    let resp = app.clone().oneshot(evil_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // 3. Rate limiter behind Traefik isolates distinct client IPs via X-Forwarded-For.
+    for i in 0..20 {
+        let mut req = Request::builder()
+            .method(Method::POST)
+            .uri("/api/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-forwarded-for", "203.0.113.10")
+            .body(Body::from(
+                json!({ "email": format!("user-{i}@example.com"), "password": "wrong-password-123" })
+                    .to_string(),
+            ))
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo(SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(172, 18, 0, 2)),
+            51235,
+        )));
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    // 21st request from IP A is rate-limited (429).
+    let mut blocked_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-forwarded-for", "203.0.113.10")
+        .body(Body::from(
+            json!({ "email": "another@example.com", "password": "wrong-password-123" }).to_string(),
+        ))
+        .unwrap();
+    blocked_req
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(172, 18, 0, 2)),
+            51236,
+        )));
+    let resp = app.clone().oneshot(blocked_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Different user IP B behind the SAME Traefik IP is NOT blocked (receives 401, not 429).
+    let mut other_ip_req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-forwarded-for", "203.0.113.99")
+        .body(Body::from(
+            json!({ "email": "other@example.com", "password": "wrong-password-123" }).to_string(),
+        ))
+        .unwrap();
+    other_ip_req
+        .extensions_mut()
+        .insert(ConnectInfo(SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(172, 18, 0, 2)),
+            51237,
+        )));
+    let resp = app.clone().oneshot(other_ip_req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // 4. Production security middleware masks internal 500 error details.
+    let boom_router = axum::Router::new()
+        .route(
+            "/boom",
+            get(|| async {
+                Result::<(), ma_server::http::ApiError>::Err(ma_server::http::ApiError::with_locale(
+                    ma_core::AppError::internal("SQLite secret path /data/internal.db failed")
+                        .with_details(json!({ "sql": "SELECT * FROM secrets" })),
+                    ma_core::Locale::En,
+                ))
+            }),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            ma_server::http::middleware::security_headers_middleware,
+        ));
+    let boom_resp = boom_router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/boom")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(boom_resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let boom_body: Value =
+        serde_json::from_slice(&to_bytes(boom_resp.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(boom_body["error"]["code"], json!("internal"));
+    assert_eq!(
+        boom_body["error"]["message"],
+        json!("System error. Please try again.")
+    );
+    assert!(boom_body["error"].get("details").is_none());
+
+    // 4b. Security middleware sets anti-buffering headers on SSE responses for Cloudflare Tunnel.
+    let sse_router = axum::Router::new()
+        .route(
+            "/sse-check",
+            get(|| async {
+                axum::response::sse::Sse::new(futures_util::stream::empty::<
+                    Result<axum::response::sse::Event, std::convert::Infallible>,
+                >())
+            }),
+        )
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            ma_server::http::middleware::security_headers_middleware,
+        ));
+    let sse_resp = sse_router
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/sse-check")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(sse_resp.status(), StatusCode::OK);
+    assert_eq!(
+        sse_resp
+            .headers()
+            .get("x-accel-buffering")
+            .and_then(|v| v.to_str().ok()),
+        Some("no")
+    );
+    assert_eq!(
+        sse_resp
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("no-cache, no-transform")
+    );
+
+    // 5. WAL checkpoint on file-backed DB completes cleanly.
+    state
+        .repos
+        .db
+        .checkpoint_truncate()
+        .expect("checkpoint production db");
+    drop(state);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

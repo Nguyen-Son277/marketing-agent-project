@@ -82,6 +82,10 @@ export const vi = {
   'common.emptySection': 'Chưa có dữ liệu.',
   'common.unexpectedError': 'Đã xảy ra lỗi không mong đợi.',
   'common.sessionChecking': 'Đang kiểm tra phiên đăng nhập…',
+  'common.errorBoundaryTitle': 'Màn hình gặp sự cố hiển thị',
+  'common.errorBoundaryDescription': 'Một thành phần trên giao diện vừa xảy ra lỗi không mong đợi. Dữ liệu công việc trên máy chủ vẫn an toàn.',
+  'common.errorBoundaryReload': 'Tải lại trang',
+  'common.errorBoundaryHome': 'Quay về Tổng quan',
 
   /* -------------------------------------------------------- điều hướng */
   'nav.brand': 'Đội Agent Marketing',

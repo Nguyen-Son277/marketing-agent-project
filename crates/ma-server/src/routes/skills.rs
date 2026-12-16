@@ -1,11 +1,11 @@
 //! Versioned company skill library, ZIP/file import, reference file store, and SSE trial routes.
 
 use std::convert::Infallible;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{Extensions, HeaderMap, StatusCode};
-use axum::response::sse::{Event, Sse};
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::IntoResponse;
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
@@ -279,7 +279,12 @@ async fn upload_skill_file(
             &headers,
         ));
     }
-    let (path, bytes) = entries.into_iter().next().unwrap();
+    let Some((path, bytes)) = entries.into_iter().next() else {
+        return Err(ApiError::from_headers(
+            AppError::validation("Upload exactly one attachment file at a time."),
+            &headers,
+        ));
+    };
     let asset =
         prepare_attachment(&path, &bytes).map_err(|e| ApiError::from_headers(e, &headers))?;
     state
@@ -754,5 +759,6 @@ async fn run_skill_trial(
         }
     });
 
-    Ok(Sse::new(tokio_stream::wrappers::ReceiverStream::new(rx)))
+    Ok(Sse::new(tokio_stream::wrappers::ReceiverStream::new(rx))
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(20)).text("ping")))
 }

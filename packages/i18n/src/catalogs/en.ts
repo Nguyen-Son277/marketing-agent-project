@@ -81,6 +81,10 @@ export const en = {
   'common.emptySection': 'No data yet.',
   'common.unexpectedError': 'Something went wrong.',
   'common.sessionChecking': 'Checking your session…',
+  'common.errorBoundaryTitle': 'Something went wrong on this screen',
+  'common.errorBoundaryDescription': 'An unexpected rendering error occurred. Your workspace data on the server is safe.',
+  'common.errorBoundaryReload': 'Reload page',
+  'common.errorBoundaryHome': 'Return to Dashboard',
 
   /* ---------------------------------------------------------- navigation */
   'nav.brand': 'Marketing Agent Team',

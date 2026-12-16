@@ -13,8 +13,9 @@ use ma_db::repos::auth::CreateUserInput;
 use ma_db::PublicUser;
 
 use crate::http::{
-    assert_same_origin, build_clear_session_cookie, build_session_cookie, extract_session_token,
-    require_auth_user, require_manage, require_membership, ApiError, ApiResult,
+    assert_same_origin_for_config, build_clear_session_cookie, build_session_cookie,
+    extract_client_ip, extract_session_token, require_auth_user, require_manage,
+    require_membership, ApiError, ApiResult,
 };
 use crate::state::AppState;
 
@@ -90,10 +91,7 @@ fn check_auth_limit(
     headers: &HeaderMap,
     email: Option<&str>,
 ) -> ApiResult<()> {
-    let ip = ext
-        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
-        .map(|info| info.0.ip().to_canonical().to_string())
-        .unwrap_or_default();
+    let ip = extract_client_ip(ext, headers, state.config.trust_proxy_headers);
     let limiter = &state.auth_rate_limiter;
     let allowed = match email {
         Some(email) => {
@@ -149,7 +147,11 @@ async fn register(
         Some(&user.email),
         None,
     );
-    let cookie = build_session_cookie(&session.token, &session.expires_at);
+    let cookie = build_session_cookie(
+        &session.token,
+        &session.expires_at,
+        state.config.is_production,
+    );
     let mut resp_headers = HeaderMap::new();
     resp_headers.insert(header::SET_COOKIE, cookie);
     Ok((
@@ -208,7 +210,11 @@ async fn login(
         Vec::new()
     };
 
-    let cookie = build_session_cookie(&session.token, &session.expires_at);
+    let cookie = build_session_cookie(
+        &session.token,
+        &session.expires_at,
+        state.config.is_production,
+    );
     let mut resp_headers = HeaderMap::new();
     resp_headers.insert(header::SET_COOKIE, cookie);
     Ok((
@@ -234,7 +240,7 @@ async fn change_password(
             &headers,
         ));
     }
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     state
         .repos
         .auth
@@ -273,7 +279,11 @@ async fn change_password(
     let mut resp_headers = HeaderMap::new();
     resp_headers.insert(
         header::SET_COOKIE,
-        build_session_cookie(&session.token, &session.expires_at),
+        build_session_cookie(
+            &session.token,
+            &session.expires_at,
+            state.config.is_production,
+        ),
     );
     Ok((
         StatusCode::OK,
@@ -299,7 +309,10 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> impl IntoR
         let _ = state.repos.auth.delete_session_by_token(&tok);
     }
     let mut resp_headers = HeaderMap::new();
-    resp_headers.insert(header::SET_COOKIE, build_clear_session_cookie());
+    resp_headers.insert(
+        header::SET_COOKIE,
+        build_clear_session_cookie(state.config.is_production),
+    );
     (StatusCode::OK, resp_headers, Json(json!({ "ok": true })))
 }
 
@@ -467,7 +480,7 @@ async fn add_member(
     let user = require_auth_user(&ext, &headers)?;
     let caller_role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&caller_role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
 
     let role = body.role.trim();
     if !matches!(role, "owner" | "admin" | "member" | "viewer") {
@@ -557,7 +570,7 @@ async fn update_member_role(
     let user = require_auth_user(&ext, &headers)?;
     let caller_role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&caller_role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
 
     let role = body.role.trim();
     if !matches!(role, "owner" | "admin" | "member" | "viewer") {
@@ -609,7 +622,7 @@ async fn remove_member(
     let user = require_auth_user(&ext, &headers)?;
     let caller_role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&caller_role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
 
     let existing = state
         .repos

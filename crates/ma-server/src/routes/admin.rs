@@ -10,7 +10,9 @@ use serde_json::json;
 
 use ma_core::AppError;
 
-use crate::http::{assert_same_origin, require_system_admin, ApiError, ApiResult};
+use crate::http::{
+    assert_same_origin_for_config, require_system_admin, ApiError, ApiResult,
+};
 use crate::state::AppState;
 
 /// Registers admin approval endpoints.
@@ -73,7 +75,7 @@ async fn approve_user(
     headers: HeaderMap,
 ) -> ApiResult<impl IntoResponse> {
     let admin = require_system_admin(&ext, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let (user, changed) = state
         .repos
         .auth

@@ -35,9 +35,8 @@ index_all_companies() {
 }
 
 case "${1:-start}" in
-  start)
+  start|serve)
     require_env APP_SECRET
-    ensure_catalog_seeded
     log "Starting Marketing Agent server on ${HOST:-0.0.0.0}:${PORT:-3000}"
     exec "${BIN}" serve
     ;;

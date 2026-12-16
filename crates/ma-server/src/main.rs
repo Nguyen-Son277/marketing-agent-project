@@ -61,41 +61,60 @@ fn print_usage() {
 
 async fn run_serve() -> anyhow::Result<()> {
     let config = ServerConfig::load(ConfigOverrides::default())?;
+    if config.is_production && config.public_base_url.is_none() {
+        warn!(
+            "PUBLIC_BASE_URL is not set in production; OAuth/GSC callbacks, MCP setup URLs, and campaign unsubscribe links require an HTTPS PUBLIC_BASE_URL"
+        );
+    }
+    if config.is_production && config.web_dist.is_none() {
+        warn!(
+            "WEB_DIST directory was not found; API routes will still run, but browser requests will receive 404"
+        );
+    }
     let bind_addr: SocketAddr = format!("{}:{}", config.host, config.port).parse()?;
     let state = AppState::build(config)?;
+    let shutdown_repos = state.repos.clone();
 
     // Recover any background jobs interrupted by a previous unclean shutdown.
     let _ = state.repos.social_browser.recover_on_boot();
     let _ = state.repos.wordpress.recover_on_boot();
 
-    // Background hourly expired-session cleanup worker.
+    // Background hourly expired-session cleanup, knowledge classification, WordPress, and CampaignLoop workers.
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let session_repos = state.repos.clone();
-    tokio::spawn(async move {
+    let mut session_shutdown = shutdown_rx.clone();
+    let session_handle = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(3600));
         loop {
-            interval.tick().await;
-            if let Ok(purged) = session_repos.auth.purge_expired_sessions() {
-                if purged > 0 {
-                    info!(purged, "Purged expired authentication sessions");
+            tokio::select! {
+                _ = interval.tick() => {
+                    if let Ok(purged) = session_repos.auth.purge_expired_sessions() {
+                        if purged > 0 {
+                            info!(purged, "Purged expired authentication sessions");
+                        }
+                    }
+                }
+                _ = session_shutdown.changed() => {
+                    if *session_shutdown.borrow() {
+                        break;
+                    }
                 }
             }
         }
     });
 
-    // Background knowledge classification, WordPress execution, and CampaignLoop workers.
-    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let _cls_handle = spawn_classification_worker(
+    let cls_handle = spawn_classification_worker(
         state.repos.clone(),
         state.embeddings.clone(),
         state.llm_client.clone(),
         shutdown_rx.clone(),
     );
-    let _wp_handle = spawn_wordpress_worker(
+    let wp_handle = spawn_wordpress_worker(
         state.repos.clone(),
         state.client.clone(),
         shutdown_rx.clone(),
     );
-    let _camp_handle = spawn_campaign_worker(
+    let camp_handle = spawn_campaign_worker(
         state.repos.clone(),
         state.client.clone(),
         state.config.public_base_url.clone(),
@@ -112,9 +131,26 @@ async fn run_serve() -> anyhow::Result<()> {
     )
     .with_graceful_shutdown(async move {
         shutdown_signal().await;
+        info!("Shutdown signal received; draining HTTP requests and background workers");
         let _ = shutdown_tx.send(true);
     })
     .await?;
+
+    if tokio::time::timeout(Duration::from_secs(10), async {
+        let _ = tokio::join!(cls_handle, wp_handle, camp_handle, session_handle);
+    })
+    .await
+    .is_err()
+    {
+        warn!("Timed out waiting for background workers to exit during shutdown");
+    }
+
+    if let Err(err) = shutdown_repos.db.checkpoint_truncate() {
+        warn!(?err, "SQLite WAL checkpoint failed during shutdown");
+    } else {
+        info!("SQLite WAL checkpoint completed cleanly");
+    }
+
     info!("Marketing Agent server shut down cleanly");
     Ok(())
 }

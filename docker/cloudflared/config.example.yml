@@ -1,0 +1,16 @@
+# Optional reference ingress configuration if you run a locally-managed
+# Cloudflare Tunnel instead of a Cloudflare Dashboard token (`CLOUDFLARE_TUNNEL_TOKEN`).
+#
+# When using `docker-compose.coolify.yml` with `CLOUDFLARE_TUNNEL_TOKEN`, configure
+# the same mapping directly in Cloudflare Zero Trust -> Networks -> Tunnels -> Public Hostname.
+
+tunnel: replace-with-your-tunnel-id
+credentials-file: /etc/cloudflared/credentials.json
+
+ingress:
+  - hostname: marketing.nguyenminhson.me
+    service: http://marketing-agent:3000
+    originRequest:
+      connectTimeout: 30s
+      noHappyEyeballs: true
+  - service: http_status:404

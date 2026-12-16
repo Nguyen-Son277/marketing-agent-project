@@ -334,12 +334,25 @@ async fn mcp_oauth_start(
         .as_ref()
         .and_then(|v| v.get("clientId").and_then(Value::as_str))
         .unwrap_or("");
-    let base = state
+    let base = match state
         .config
-        .public_base_url
+        .oauth_callback_base_url
         .as_deref()
-        .unwrap_or("http://127.0.0.1:3000")
-        .trim_end_matches('/');
+        .or(state.config.public_base_url.as_deref())
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+    {
+        Some(url) => url,
+        None if state.config.is_production => {
+            return Err(ApiError::from_headers(
+                AppError::needs_configuration(
+                    "PUBLIC_BASE_URL or OAUTH_CALLBACK_BASE_URL must be configured for MCP OAuth in production.",
+                ),
+                &headers,
+            ));
+        }
+        None => resolve_public_base(&state, &headers),
+    };
     let redirect_uri = format!("{base}/api/companies/{company_id}/mcp-servers/{server_id}/oauth/callback");
     let verifier = random_token(32);
     let challenge = sha256_base64url(verifier.as_bytes());
@@ -428,7 +441,7 @@ async fn mcp_oauth_callback(
             ("redirect_uri", consumed_redirect_uri.as_str()),
             ("code_verifier", consumed_verifier.as_str()),
         ];
-        ma_tools::assert_public_url(&token_endpoint, false)
+        ma_tools::assert_public_url(&token_endpoint, state.config.is_production)
             .await
             .map_err(|e| ApiError::from_headers(e, &headers))?;
         if let Ok(resp) = state
@@ -481,22 +494,44 @@ fn resolve_public_base(state: &AppState, headers: &HeaderMap) -> String {
             return trimmed.to_string();
         }
     }
+    if state.config.trust_proxy_headers {
+        let proto = headers
+            .get("x-forwarded-proto")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(',').next())
+            .map(str::trim)
+            .filter(|s| matches!(*s, "http" | "https"));
+        let host = headers
+            .get("x-forwarded-host")
+            .or_else(|| headers.get(header::HOST))
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.split(',').next())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if let (Some(proto), Some(host)) = (proto, host) {
+            return format!("{proto}://{host}");
+        }
+    }
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
         let trimmed = origin.trim().trim_end_matches('/');
-        if !trimmed.is_empty() {
+        if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
             return trimmed.to_string();
         }
     }
-    let proto = headers
-        .get("x-forwarded-proto")
+    if let Some(host) = headers
+        .get(header::HOST)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("http");
-    let host = headers
-        .get("x-forwarded-host")
-        .or_else(|| headers.get(header::HOST))
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("127.0.0.1:4010");
-    format!("{proto}://{host}")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let proto = if state.config.is_production {
+            "https"
+        } else {
+            "http"
+        };
+        return format!("{proto}://{host}");
+    }
+    format!("http://{}:{}", state.config.host, state.config.port)
 }
 
 async fn list_access_tokens(

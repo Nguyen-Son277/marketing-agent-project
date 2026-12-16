@@ -1,85 +1,93 @@
-# syntax=docker/dockerfile:1
-#
-# Production multi-stage image for the Marketing Agent platform:
-#   Stage 1 (web-builder): builds the React/Vite SPA bundle (`apps/web/dist`).
-#   Stage 2 (rust-builder): compiles the statically linked SQLite Rust backend
-#                           binary (`target/release/marketing-agent`).
-#   Stage 3 (runtime): minimal Debian slim image containing only the binary,
-#                      built static web assets, CA certificates, curl, and tini.
+# syntax=docker/dockerfile:1.7
 
-# ----------------------------------------------------------------- Stage 1: Web
+# ---------------------------------------------------------------------------
+# Stage 1: Build the React/Vite SPA (`apps/web/dist`)
+# ---------------------------------------------------------------------------
 FROM node:22-bookworm-slim AS web-builder
 
-ENV PNPM_HOME=/pnpm \
-    PATH=/pnpm:$PATH \
-    CI=true
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
- && rm -rf /var/lib/apt/lists/* \
- && corepack enable
+WORKDIR /src
 
-WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@11.28.5 --activate
 
-COPY package.json pnpm-workspace.yaml tsconfig.json tsconfig.base.json ./
-COPY packages/shared/package.json packages/shared/
-COPY packages/i18n/package.json   packages/i18n/
-COPY apps/web/package.json        apps/web/
+# Copy workspace manifests first for deterministic dependency layer caching.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json tsconfig.base.json ./
+COPY packages/shared/package.json ./packages/shared/
+COPY packages/i18n/package.json ./packages/i18n/
+COPY apps/web/package.json ./apps/web/
+COPY apps/browser-worker/package.json ./apps/browser-worker/
 
-RUN pnpm install --filter @marketing-agent/web... --store-dir /pnpm-store
+RUN pnpm install --frozen-lockfile
 
-COPY packages/shared packages/shared
-COPY packages/i18n   packages/i18n
-COPY apps/web        apps/web
+COPY packages ./packages
+COPY apps/web ./apps/web
 
 RUN pnpm --filter @marketing-agent/web build
 
-# ---------------------------------------------------------------- Stage 2: Rust
+# ---------------------------------------------------------------------------
+# Stage 2: Compile the Rust Axum API + CLI binary (`marketing-agent`)
+# ---------------------------------------------------------------------------
 FROM rust:1-bookworm AS rust-builder
 
-WORKDIR /app
+WORKDIR /src
 
 COPY Cargo.toml Cargo.lock ./
-COPY crates crates
-COPY seed/seo-skills seed/seo-skills
+COPY crates ./crates
+# `ma-seed` embeds `seed/seo-skills/*/SKILL.md` and `ma-server` embeds `skills/marketing-agent-mcp/*` at compile time.
+COPY seed ./seed
+COPY skills ./skills
 
-RUN cargo build --release -p ma-server
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --locked -p ma-server --bin marketing-agent \
+    && mkdir -p /out \
+    && cp /src/target/release/marketing-agent /out/marketing-agent \
+    && strip /out/marketing-agent
 
-# ------------------------------------------------------------- Stage 3: Runtime
+# ---------------------------------------------------------------------------
+# Stage 3: Minimal Debian runtime image for Coolify VPS
+# ---------------------------------------------------------------------------
 FROM debian:bookworm-slim AS runtime
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        sqlite3 \
+        tini \
+        tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin app \
+    && mkdir -p /app/web-dist /data/company-files /data/companies \
+    && chown -R 10001:10001 /app /data
+
+COPY --from=rust-builder --chown=10001:10001 /out/marketing-agent /usr/local/bin/marketing-agent
+COPY --from=web-builder --chown=10001:10001 /src/apps/web/dist /app/web-dist
+COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+
 ENV NODE_ENV=production \
-    PORT=3000 \
     HOST=0.0.0.0 \
+    PORT=3000 \
+    TRUST_PROXY_HEADERS=true \
+    WEB_DIST=/app/web-dist \
     DATABASE_PATH=/data/marketing.db \
-    KB_ROOT=/data/companies \
     COMPANIES_ROOT=/data/company-files \
-    WEB_DIST=/app/apps/web/dist \
+    KB_ROOT=/data/companies \
+    EMBEDDING_PROVIDER=hash \
     RUST_LOG=info
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends curl tini ca-certificates \
- && rm -rf /var/lib/apt/lists/* \
- && useradd --create-home --uid 10001 appuser
-
 WORKDIR /app
-
-COPY --from=rust-builder /app/target/release/marketing-agent /usr/local/bin/marketing-agent
-COPY --from=web-builder  /app/apps/web/dist                  /app/apps/web/dist
-COPY docker/entrypoint.sh                                    /usr/local/bin/entrypoint.sh
-
-RUN chmod 0755 /usr/local/bin/marketing-agent /usr/local/bin/entrypoint.sh \
- && mkdir -p /data/companies /data/company-files \
- && chown -R appuser:appuser /app /data
-
-USER appuser
-
-VOLUME ["/data"]
+USER app
 
 EXPOSE 3000
+VOLUME ["/data"]
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD curl -fsS "http://127.0.0.1:${PORT}/readyz" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -fsS "http://127.0.0.1:${PORT:-3000}/readyz" || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
 CMD ["start"]

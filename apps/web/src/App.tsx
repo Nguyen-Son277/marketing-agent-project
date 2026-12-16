@@ -7,6 +7,7 @@ import { useSession } from './lib/session.tsx'
 import { useI18n } from './lib/i18n.tsx'
 import { LoadingSpinner } from './components/ui.tsx'
 import { Logo } from './components/Logo.tsx'
+import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { LoginScreen } from './screens/LoginScreen.tsx'
 import { SelectCompanyScreen } from './screens/SelectCompanyScreen.tsx'
 import { Shell } from './Shell.tsx'
@@ -14,8 +15,7 @@ import { PendingApprovalScreen } from './screens/PendingApprovalScreen.tsx'
 import { AdminApprovalScreen } from './screens/AdminApprovalScreen.tsx'
 import { ChangePasswordScreen } from './screens/ChangePasswordScreen.tsx'
 
-/** Root application view routing users to the appropriate gate or workspace. */
-export function App(): ReactNode {
+function AppContent(): ReactNode {
   const { user, company, ready, loading } = useSession()
   const { t } = useI18n()
 
@@ -38,4 +38,13 @@ export function App(): ReactNode {
   if (!company) return <SelectCompanyScreen />
 
   return <Shell />
+}
+
+/** Root application view routing users to the appropriate gate or workspace. */
+export function App(): ReactNode {
+  return (
+    <ErrorBoundary>
+      <AppContent />
+    </ErrorBoundary>
+  )
 }

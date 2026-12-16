@@ -60,8 +60,12 @@ pub struct ConfigOverrides {
     pub web_dist: Option<Option<PathBuf>>,
     /// Override for `NODE_ENV == "production"`.
     pub is_production: Option<bool>,
+    /// Override for `TRUST_PROXY_HEADERS`.
+    pub trust_proxy_headers: Option<bool>,
     /// Override for `EMBEDDING_PROVIDER`.
     pub embedding_provider: Option<EmbeddingProviderKind>,
+    /// Override for `PUBLIC_BASE_URL`.
+    pub public_base_url: Option<Option<String>>,
 }
 
 /// Validated runtime configuration shared across the HTTP server and workers.
@@ -69,6 +73,9 @@ pub struct ConfigOverrides {
 pub struct ServerConfig {
     /// Whether the server is running in production mode (`NODE_ENV=production`).
     pub is_production: bool,
+    /// Whether to trust reverse-proxy forwarding headers (`X-Forwarded-*`, `X-Real-IP`, `CF-Connecting-IP`)
+    /// when requests arrive from a private/loopback proxy peer (e.g. Coolify/Traefik).
+    pub trust_proxy_headers: bool,
     /// Network interface to bind (default `127.0.0.1`).
     pub host: String,
     /// TCP port to listen on (default `3000`; `0` lets the OS pick an ephemeral port).
@@ -169,6 +176,14 @@ impl ServerConfig {
                 .unwrap_or(false)
         });
 
+        let trust_proxy_headers = match overrides.trust_proxy_headers {
+            Some(v) => v,
+            None => match env_str("TRUST_PROXY_HEADERS") {
+                Some(raw) => parse_env_bool("TRUST_PROXY_HEADERS", &raw)?,
+                None => false,
+            },
+        };
+
         let host = overrides
             .host
             .or_else(|| env_str("HOST"))
@@ -191,12 +206,7 @@ impl ServerConfig {
             .app_secret
             .or_else(|| env_str("APP_SECRET"))
             .unwrap_or_default();
-        if app_secret.trim().len() < 16 {
-            return Err(AppError::new(
-                AppErrorCode::NeedsConfiguration,
-                "APP_SECRET must be at least 16 characters long. Copy .env.example to .env and set APP_SECRET.",
-            ));
-        }
+        validate_app_secret(&app_secret, is_production)?;
 
         let admin_email = overrides
             .admin_email
@@ -314,8 +324,25 @@ impl ServerConfig {
             .filter(|s| !s.is_empty())
             .collect();
 
+        let public_base_url = match overrides.public_base_url {
+            Some(explicit) => explicit
+                .map(|s| s.trim().trim_end_matches('/').to_string())
+                .filter(|s| !s.is_empty()),
+            None => env_str("PUBLIC_BASE_URL").map(|s| s.trim_end_matches('/').to_string()),
+        };
+        if let Some(ref url) = public_base_url {
+            validate_http_base_url("PUBLIC_BASE_URL", url)?;
+        }
+
+        let oauth_callback_base_url =
+            env_str("OAUTH_CALLBACK_BASE_URL").map(|s| s.trim_end_matches('/').to_string());
+        if let Some(ref url) = oauth_callback_base_url {
+            validate_http_base_url("OAUTH_CALLBACK_BASE_URL", url)?;
+        }
+
         Ok(Self {
             is_production,
+            trust_proxy_headers,
             host,
             port,
             app_secret,
@@ -331,9 +358,8 @@ impl ServerConfig {
             embedding_base_url: env_str("EMBEDDING_BASE_URL"),
             embedding_api_key: env_str("EMBEDDING_API_KEY"),
             embedding_dim,
-            public_base_url: env_str("PUBLIC_BASE_URL").map(|s| s.trim_end_matches('/').to_string()),
-            oauth_callback_base_url: env_str("OAUTH_CALLBACK_BASE_URL")
-                .map(|s| s.trim_end_matches('/').to_string()),
+            public_base_url,
+            oauth_callback_base_url,
             diagnostics_dir: env_str("DIAGNOSTICS_DIR").map(resolve_dir),
             browser_worker_allowed_origins,
             llm_allowed_private_origins: env_str("LLM_ALLOWED_PRIVATE_ORIGINS")
@@ -345,5 +371,110 @@ impl ServerConfig {
                 .collect(),
             wordpress_chrome_path: env_str("WORDPRESS_CHROME_PATH"),
         })
+    }
+}
+
+fn parse_env_bool(var_name: &str, raw: &str) -> AppResult<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" | "on" => Ok(true),
+        "false" | "0" | "no" | "off" => Ok(false),
+        _ => Err(AppError::new(
+            AppErrorCode::NeedsConfiguration,
+            format!("Invalid {var_name} value '{raw}'. Expected true or false."),
+        )),
+    }
+}
+
+fn validate_app_secret(raw: &str, is_production: bool) -> AppResult<()> {
+    let trimmed = raw.trim();
+    if trimmed.len() < 16 {
+        return Err(AppError::new(
+            AppErrorCode::NeedsConfiguration,
+            "APP_SECRET must be at least 16 characters long. Copy .env.example to .env and set APP_SECRET.",
+        ));
+    }
+    if !is_production {
+        return Ok(());
+    }
+    if trimmed.len() < 32 {
+        return Err(AppError::new(
+            AppErrorCode::NeedsConfiguration,
+            "APP_SECRET must be at least 32 characters long when NODE_ENV=production.",
+        ));
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    const FORBIDDEN_PLACEHOLDERS: &[&str] = &[
+        "doi-thanh-mot-chuoi-ngau-nhien",
+        "change-me",
+        "changeme",
+        "replace-me",
+        "example-secret",
+        "your-secret",
+        "dev-secret",
+        "default-secret",
+    ];
+    if FORBIDDEN_PLACEHOLDERS.iter().any(|p| lower.contains(p)) {
+        return Err(AppError::new(
+            AppErrorCode::NeedsConfiguration,
+            "APP_SECRET cannot use a placeholder or example value when NODE_ENV=production. Generate a random 32+ byte secret (e.g. `openssl rand -hex 32`).",
+        ));
+    }
+    let distinct_chars: std::collections::HashSet<char> = trimmed.chars().collect();
+    if distinct_chars.len() < 8 {
+        return Err(AppError::new(
+            AppErrorCode::NeedsConfiguration,
+            "APP_SECRET has insufficient entropy for production. Generate a random 32+ byte secret (e.g. `openssl rand -hex 32`).",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_http_base_url(var_name: &str, raw: &str) -> AppResult<()> {
+    let rest = raw
+        .strip_prefix("https://")
+        .or_else(|| raw.strip_prefix("http://"))
+        .ok_or_else(|| {
+            AppError::new(
+                AppErrorCode::NeedsConfiguration,
+                format!("{var_name} must start with https:// or http:// (got '{raw}')."),
+            )
+        })?;
+    let host = rest.split('/').next().unwrap_or("");
+    if host.is_empty() || raw.chars().any(char::is_whitespace) {
+        return Err(AppError::new(
+            AppErrorCode::NeedsConfiguration,
+            format!("Invalid {var_name} '{raw}'."),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn production_rejects_short_or_placeholder_app_secret() {
+        assert!(validate_app_secret("short-secret-16c", false).is_ok());
+        assert!(validate_app_secret("short-secret-16c", true).is_err());
+        assert!(validate_app_secret(
+            "doi-thanh-mot-chuoi-ngau-nhien-dai-it-nhat-32-ky-tu",
+            true
+        )
+        .is_err());
+        assert!(validate_app_secret("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true).is_err());
+        assert!(validate_app_secret(
+            "9f3a8c1e7b2d4056a1f9c8e2b7d4036e91c4a2f8e7d6b50123456789abcdef01",
+            true
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn validates_public_base_url_syntax() {
+        assert!(validate_http_base_url("PUBLIC_BASE_URL", "https://agent.example.com").is_ok());
+        assert!(validate_http_base_url("PUBLIC_BASE_URL", "http://127.0.0.1:3000").is_ok());
+        assert!(validate_http_base_url("PUBLIC_BASE_URL", "agent.example.com").is_err());
+        assert!(validate_http_base_url("PUBLIC_BASE_URL", "https://").is_err());
     }
 }

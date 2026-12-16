@@ -23,7 +23,8 @@ fn browser_asset_path(companies_root: &std::path::Path, company_id: &str, asset_
 }
 
 use crate::http::{
-    assert_same_origin, require_auth_user, require_manage, require_membership, ApiError, ApiResult,
+    assert_same_origin_for_config, require_auth_user, require_manage, require_membership, ApiError,
+    ApiResult,
 };
 use crate::state::AppState;
 
@@ -186,7 +187,7 @@ async fn create_desktop(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     assert_browser_worker_origin(&body.endpoint, &state.config.browser_worker_allowed_origins)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let token = body.token.as_deref().unwrap_or("");
@@ -221,7 +222,7 @@ async fn update_desktop(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     assert_browser_worker_origin(&body.endpoint, &state.config.browser_worker_allowed_origins)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let desktop = state
@@ -248,7 +249,7 @@ async fn test_desktop(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let health = state
         .tools
         .browser_worker
@@ -268,7 +269,7 @@ async fn set_desktop_mode(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let _ = state
         .tools
         .browser_worker
@@ -320,7 +321,7 @@ async fn send_human_input(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     state
         .tools
         .browser_worker
@@ -340,7 +341,7 @@ async fn create_channel(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let channel = state
         .repos
         .social_browser
@@ -368,7 +369,7 @@ async fn update_channel(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let channel = state
         .repos
         .social_browser
@@ -397,7 +398,7 @@ async fn create_content(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let content = state
         .repos
         .social_browser
@@ -416,7 +417,7 @@ async fn update_content(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let content = state
         .repos
         .social_browser
@@ -440,7 +441,7 @@ async fn upload_asset(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
 
     while let Some(mut field) = multipart
         .next_field()
@@ -562,7 +563,7 @@ async fn delete_asset(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     state
         .repos
         .social_browser
@@ -584,7 +585,7 @@ async fn create_job(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let idem = body.idempotency_key.unwrap_or_else(new_id);
     let job = state
         .repos
@@ -611,7 +612,7 @@ async fn approve_job(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let job = state
         .repos
         .social_browser
@@ -633,7 +634,7 @@ async fn cancel_job(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let job = state
         .repos
         .social_browser
@@ -715,7 +716,7 @@ async fn run_job(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
 
     let job = state
         .repos
@@ -842,7 +843,7 @@ async fn delete_desktop(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     state
         .repos
         .social_browser
@@ -867,7 +868,7 @@ async fn delete_channel(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     state
         .repos
         .social_browser
@@ -892,7 +893,7 @@ async fn delete_content(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
-    assert_same_origin(&headers)?;
+    assert_same_origin_for_config(&headers, &state.config)?;
     let asset_ids = state
         .repos
         .social_browser
