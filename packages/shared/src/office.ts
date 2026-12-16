@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { AGENT_ROLES, AGENT_MESSAGE_KINDS, type AgentRole, type ModelTier, type TaskStatus } from './domain.ts'
 import type { TaskView } from './api.ts'
+import type { WorkflowActiveRun } from './workflow.ts'
 import type { AgentPresetRecord, ArtifactRecord, AgentMessageRecord, KbAclRecord } from './types.ts'
 
 
@@ -307,6 +308,7 @@ export interface OfficeOverviewResponse {
   readonly stats: OfficeCampusStats
   readonly recentTasks?: readonly unknown[]
   readonly recentInteractions: readonly OfficeInteraction[]
+  readonly activeRuns?: readonly WorkflowActiveRun[]
 }
 
 /** Detailed desk inspection payload for a single agent. */

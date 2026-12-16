@@ -1,24 +1,34 @@
 //! Model Context Protocol (MCP) external server management, OAuth PKCE flow,
 //! and inbound JSON-RPC 2.0 MCP server endpoints (`/mcp/{company_id}`).
 
+use std::convert::Infallible;
+use std::time::Duration;
+
 use axum::extract::{Path, Query, State};
-use axum::http::{header, Extensions, HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Redirect};
-use axum::routing::{get, patch, post};
+use axum::http::{header, Extensions, HeaderMap, Method, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use ma_core::{random_token, sha256_base64url, AppError};
-use ma_db::repos::mcp::CreateMcpServerInput;
-use ma_tools::{probe_mcp_server, ToolContext};
+use ma_db::repos::mcp::{CreateMcpServerInput, MCP_ACCESS_SCOPES};
+use ma_tools::probe_mcp_server;
 
 use crate::http::{require_auth_user, require_manage, require_membership, ApiError, ApiResult};
+use crate::services::inbound_mcp::{
+    build_client_configs, build_skill_zip, handle_json_rpc, inbound_tool_catalog,
+    render_company_skill_md, McpRpcOutcome, SUPPORTED_PROTOCOL_VERSIONS,
+};
 use crate::state::AppState;
 
-/// Registers `/api/companies/{company_id}/mcp-servers*` and inbound `/mcp/{company_id}` routes.
+/// Registers `/api/companies/{company_id}/mcp-servers*`, `/api/companies/{company_id}/mcp-tokens*`,
+/// `/api/companies/{company_id}/mcp/*` skill/setup routes, and inbound `/mcp/{company_id}` routes.
 pub fn routes() -> Router<AppState> {
     let base = "/api/companies/{company_id}/mcp-servers";
+    let tokens = "/api/companies/{company_id}/mcp-tokens";
     Router::new()
         .route(base, get(list_servers).post(create_server))
         .route(
@@ -37,8 +47,26 @@ pub fn routes() -> Router<AppState> {
             &format!("{base}/{{server_id}}/oauth/callback"),
             get(mcp_oauth_callback),
         )
-        .route("/mcp/{company_id}", post(inbound_mcp).get(inbound_mcp))
-        .route("/mcp/{company_id}/sse", post(inbound_mcp).get(inbound_mcp))
+        .route(tokens, get(list_access_tokens).post(create_access_token))
+        .route(
+            &format!("{tokens}/{{token_id}}/revoke"),
+            post(revoke_access_token),
+        )
+        .route(
+            &format!("{tokens}/{{token_id}}"),
+            delete(delete_access_token),
+        )
+        .route("/api/companies/{company_id}/mcp/setup", get(mcp_setup))
+        .route("/api/companies/{company_id}/mcp/skill.md", get(download_skill_md))
+        .route("/api/companies/{company_id}/mcp/skill.zip", get(download_skill_zip))
+        .route(
+            "/mcp/{company_id}",
+            post(inbound_mcp).get(inbound_mcp_get).delete(inbound_mcp_delete),
+        )
+        .route(
+            "/mcp/{company_id}/sse",
+            post(inbound_mcp).get(inbound_mcp_get).delete(inbound_mcp_delete),
+        )
 }
 
 #[derive(Deserialize)]
@@ -433,158 +461,428 @@ async fn mcp_oauth_callback(
     }
     let base = state.config.public_base_url.as_deref().unwrap_or("");
     Ok(Redirect::temporary(&format!(
-        "{base}/#/cai-dat?tab=integrations&mcp_oauth=success"
+        "{base}/#/cai-dat?tab=mcp&mcp_oauth=success"
     )))
 }
 
-/// Inbound JSON-RPC 2.0 MCP endpoint authenticated by company-scoped MCP inbound API key.
-async fn inbound_mcp(
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateAccessTokenBody {
+    name: String,
+    #[serde(default)]
+    scopes: Vec<String>,
+    expires_in_days: Option<i64>,
+}
+
+fn resolve_public_base(state: &AppState, headers: &HeaderMap) -> String {
+    if let Some(ref pub_url) = state.config.public_base_url {
+        let trimmed = pub_url.trim().trim_end_matches('/');
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
+        let trimmed = origin.trim().trim_end_matches('/');
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    let proto = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("http");
+    let host = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(header::HOST))
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("127.0.0.1:4010");
+    format!("{proto}://{host}")
+}
+
+async fn list_access_tokens(
     State(state): State<AppState>,
     Path(company_id): Path<String>,
+    ext: Extensions,
     headers: HeaderMap,
-    body: Option<Json<Value>>,
-) -> impl IntoResponse {
-    let provided_key = headers
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    let tokens = state
+        .repos
+        .mcp
+        .list_access_tokens(&company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok(Json(json!({ "tokens": tokens })))
+}
+
+async fn create_access_token(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    ext: Extensions,
+    headers: HeaderMap,
+    Json(body): Json<CreateAccessTokenBody>,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&role, &headers)?;
+    let scopes = if body.scopes.is_empty() {
+        MCP_ACCESS_SCOPES.iter().map(|s| (*s).to_string()).collect()
+    } else {
+        body.scopes
+    };
+    let (token_view, raw_token) = state
+        .repos
+        .mcp
+        .create_access_token(&company_id, &body.name, &scopes, &user.id, body.expires_in_days)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let _ = state.repos.accounting.write_audit(
+        Some(&company_id),
+        Some(&user.id),
+        "mcp.token.create",
+        Some(&token_view.id),
+        Some(json!({ "name": token_view.name, "scopes": token_view.scopes })),
+    );
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({
+            "token": token_view,
+            "plainToken": raw_token,
+        })),
+    ))
+}
+
+async fn revoke_access_token(
+    State(state): State<AppState>,
+    Path((company_id, token_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&role, &headers)?;
+    let revoked = state
+        .repos
+        .mcp
+        .revoke_access_token(&company_id, &token_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let _ = state.repos.accounting.write_audit(
+        Some(&company_id),
+        Some(&user.id),
+        "mcp.token.revoke",
+        Some(&token_id),
+        None,
+    );
+    Ok(Json(json!({ "token": revoked })))
+}
+
+async fn delete_access_token(
+    State(state): State<AppState>,
+    Path((company_id, token_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&role, &headers)?;
+    state
+        .repos
+        .mcp
+        .delete_access_token(&company_id, &token_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let _ = state.repos.accounting.write_audit(
+        Some(&company_id),
+        Some(&user.id),
+        "mcp.token.delete",
+        Some(&token_id),
+        None,
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn mcp_setup(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    let company = state
+        .repos
+        .auth
+        .find_company_by_id(&company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Company not found."), &headers))?;
+    let base = resolve_public_base(&state, &headers);
+    let endpoint_url = format!("{base}/mcp/{company_id}");
+    let enabled_roles = state
+        .orchestrator
+        .available_roles(&company_id)
+        .unwrap_or_default();
+    let skill_md = render_company_skill_md(&company.name, &company.id, &endpoint_url, &enabled_roles);
+    let client_configs = build_client_configs(&company.slug, &endpoint_url, "<YOUR_MCP_TOKEN>");
+    let catalog = inbound_tool_catalog();
+    let tools_summary: Vec<Value> = catalog
+        .iter()
+        .map(|t| {
+            json!({
+                "name": t.name,
+                "scope": t.scope,
+                "group": t.group,
+                "description": t.description,
+                "readOnly": t.read_only,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "companyId": company.id,
+        "companyName": company.name,
+        "companySlug": company.slug,
+        "endpointUrl": endpoint_url,
+        "protocolVersions": SUPPORTED_PROTOCOL_VERSIONS,
+        "availableScopes": MCP_ACCESS_SCOPES,
+        "toolCount": tools_summary.len(),
+        "tools": tools_summary,
+        "skillMd": skill_md,
+        "clientConfigs": client_configs,
+    })))
+}
+
+async fn download_skill_md(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let user = require_auth_user(&ext, &headers)?;
+    let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    let company = state
+        .repos
+        .auth
+        .find_company_by_id(&company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Company not found."), &headers))?;
+    let base = resolve_public_base(&state, &headers);
+    let endpoint_url = format!("{base}/mcp/{company_id}");
+    let enabled_roles = state
+        .orchestrator
+        .available_roles(&company_id)
+        .unwrap_or_default();
+    let skill_md = render_company_skill_md(&company.name, &company.id, &endpoint_url, &enabled_roles);
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/markdown; charset=utf-8"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=\"SKILL.md\""),
+            (header::CACHE_CONTROL, "no-store, private"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        skill_md,
+    )
+        .into_response())
+}
+
+async fn download_skill_zip(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let user = require_auth_user(&ext, &headers)?;
+    let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    let company = state
+        .repos
+        .auth
+        .find_company_by_id(&company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Company not found."), &headers))?;
+    let base = resolve_public_base(&state, &headers);
+    let endpoint_url = format!("{base}/mcp/{company_id}");
+    let enabled_roles = state
+        .orchestrator
+        .available_roles(&company_id)
+        .unwrap_or_default();
+    let skill_md = render_company_skill_md(&company.name, &company.id, &endpoint_url, &enabled_roles);
+    let bytes = build_skill_zip(&skill_md).map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/zip"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"marketing-agent-mcp.zip\"",
+            ),
+            (header::CACHE_CONTROL, "no-store, private"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+fn extract_mcp_token(headers: &HeaderMap) -> String {
+    headers
         .get("x-api-key")
         .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
         .map(str::to_string)
         .or_else(|| {
             headers
                 .get(header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.strip_prefix("Bearer "))
+                .and_then(|s| s.strip_prefix("Bearer ").or_else(|| s.strip_prefix("bearer ")))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .map(str::to_string)
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
 
-    let actor_opt = if provided_key.is_empty() {
-        None
+fn authenticate_inbound_mcp(
+    state: &AppState,
+    company_id: &str,
+    headers: &HeaderMap,
+) -> Option<ma_db::repos::mcp::VerifiedMcpPrincipal> {
+    let presented = extract_mcp_token(headers);
+    if presented.is_empty() {
+        return None;
+    }
+    let mut principal = state
+        .repos
+        .mcp
+        .verify_inbound_principal(company_id, &presented)
+        .ok()
+        .flatten()?;
+
+    // Enforce live user approval and active company membership on every MCP request.
+    let user = state
+        .repos
+        .auth
+        .find_user_by_id(&principal.actor_user_id)
+        .ok()
+        .flatten()?;
+    if user.approval_status != "approved" {
+        return None;
+    }
+    let effective_role = if let Some(m) = state
+        .repos
+        .auth
+        .membership(company_id, &user.id)
+        .ok()
+        .flatten()
+    {
+        m.role
+    } else if let Some(agency_role) = state
+        .repos
+        .campaign
+        .agency_role_for_company(company_id, &user.id)
+        .ok()
+        .flatten()
+    {
+        match agency_role.as_str() {
+            "owner" | "admin" => "admin".to_string(),
+            "operator" => "member".to_string(),
+            _ => "viewer".to_string(),
+        }
     } else {
-        state
-            .repos
-            .mcp
-            .verify_inbound_key(&company_id, &provided_key)
-            .ok()
-            .flatten()
+        return None;
     };
-    let Some(actor_user_id) = actor_opt else {
+
+    // Role ceiling: viewers can never exercise write/management scopes even if listed on a token.
+    if effective_role == "viewer" {
+        principal
+            .scopes
+            .retain(|s| matches!(s.as_str(), "kb:read" | "tasks:read"));
+    }
+    Some(principal)
+}
+
+async fn inbound_mcp_get(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(_principal) = authenticate_inbound_mcp(&state, &company_id, &headers) else {
         return (
             StatusCode::UNAUTHORIZED,
-            Json(json!({ "error": { "code": "unauthorized", "message": "Invalid MCP API key." } })),
-        );
+            Json(json!({ "error": { "code": "unauthorized", "message": "Invalid or revoked MCP access token." } })),
+        )
+            .into_response();
     };
+    let accept = headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if accept.contains("text/event-stream") {
+        let stream = futures_util::stream::pending::<Result<Event, Infallible>>();
+        return Sse::new(stream)
+            .keep_alive(KeepAlive::new().interval(Duration::from_secs(20)).text("ping"))
+            .into_response();
+    }
+    (
+        StatusCode::METHOD_NOT_ALLOWED,
+        [(header::ALLOW, "POST, DELETE")],
+        Json(json!({
+            "error": {
+                "code": "method_not_allowed",
+                "message": "Send JSON-RPC 2.0 requests via HTTP POST to this MCP Streamable HTTP endpoint."
+            }
+        })),
+    )
+        .into_response()
+}
 
+async fn inbound_mcp_delete(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    if authenticate_inbound_mcp(&state, &company_id, &headers).is_none() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": { "code": "unauthorized", "message": "Invalid or revoked MCP access token." } })),
+        )
+            .into_response();
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// Inbound JSON-RPC 2.0 MCP Streamable HTTP endpoint (`/mcp/{company_id}`).
+async fn inbound_mcp(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    method: Method,
+    headers: HeaderMap,
+    body: Option<Json<Value>>,
+) -> Response {
+    let _ = method;
+    let Some(principal) = authenticate_inbound_mcp(&state, &company_id, &headers) else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(json!({ "error": { "code": "unauthorized", "message": "Invalid or revoked MCP access token." } })),
+        )
+            .into_response();
+    };
+    let base = resolve_public_base(&state, &headers);
+    let endpoint_url = format!("{base}/mcp/{company_id}");
     let req = body.map(|b| b.0).unwrap_or_else(|| json!({}));
-    let id = req.get("id").cloned().unwrap_or(Value::Null);
-    let method = req.get("method").and_then(Value::as_str).unwrap_or("");
 
-    match method {
-        "initialize" => (
-            StatusCode::OK,
-            Json(json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": { "tools": {}, "resources": {}, "prompts": {} },
-                    "serverInfo": { "name": "marketing-agent", "version": "0.1.0" }
-                }
-            })),
-        ),
-        "tools/list" => {
-            let tools: Vec<Value> = state
-                .tools
-                .catalog()
-                .iter()
-                .map(|t| {
-                    json!({
-                        "name": t.name,
-                        "description": t.description,
-                        "inputSchema": t.parameters,
-                    })
-                })
-                .collect();
+    match handle_json_rpc(&state, &principal, &endpoint_url, req).await {
+        McpRpcOutcome::AcceptedNotification => StatusCode::ACCEPTED.into_response(),
+        McpRpcOutcome::JsonResponse(payload) => {
+            let negotiated_version = payload
+                .get("result")
+                .and_then(|r| r.get("protocolVersion"))
+                .and_then(Value::as_str)
+                .unwrap_or(SUPPORTED_PROTOCOL_VERSIONS[0])
+                .to_string();
             (
                 StatusCode::OK,
-                Json(json!({ "jsonrpc": "2.0", "id": id, "result": { "tools": tools } })),
+                [("mcp-protocol-version", negotiated_version)],
+                Json(payload),
             )
+                .into_response()
         }
-        "tools/call" => {
-            let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
-            let tool_name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            match state.repos.team.resolve_agent(&company_id, "marketing-leader") {
-                Ok(mut agent) => {
-                    agent.tool_names = state
-                        .tools
-                        .catalog()
-                        .iter()
-                        .map(|t| t.name.clone())
-                        .collect();
-                    let ctx = ToolContext {
-                        company_id: company_id.clone(),
-                        actor_user_id: Some(actor_user_id),
-                        agent,
-                        task_id: None,
-                        conversation_id: None,
-                    };
-                    let out = state.tools.execute(tool_name, &args, &ctx).await;
-                    (
-                        StatusCode::OK,
-                        Json(json!({
-                            "jsonrpc": "2.0",
-                            "id": id,
-                            "result": {
-                                "content": [{ "type": "text", "text": out.content }],
-                                "isError": out.is_error,
-                            }
-                        })),
-                    )
-                }
-                Err(e) => (
-                    StatusCode::OK,
-                    Json(json!({
-                        "jsonrpc": "2.0",
-                        "id": id,
-                        "error": { "code": -32000, "message": e.to_string() }
-                    })),
-                ),
-            }
-        }
-        "resources/list" => (
-            StatusCode::OK,
-            Json(json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {
-                    "resources": [{
-                        "uri": "marketing://status",
-                        "name": "status",
-                        "mimeType": "application/json"
-                    }]
-                }
-            })),
-        ),
-        "prompts/list" => (
-            StatusCode::OK,
-            Json(json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {
-                    "prompts": [{
-                        "name": "marketing_brief",
-                        "description": "Draft a structured 6-field marketing campaign brief"
-                    }]
-                }
-            })),
-        ),
-        _ => (
-            StatusCode::OK,
-            Json(json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": -32601, "message": format!("Unsupported MCP method '{method}'.") }
-            })),
-        ),
     }
 }

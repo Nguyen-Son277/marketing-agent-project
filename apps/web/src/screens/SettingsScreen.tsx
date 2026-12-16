@@ -39,6 +39,7 @@ import { useSettingsNotifications } from '../lib/settings-notifications.ts'
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx'
 import { ModelPickerDialog } from '../components/ModelPickerDialog.tsx'
 import { KnowledgeModelSettings } from '../components/KnowledgeModelSettings.tsx'
+import { McpAccessSettings } from '../components/McpAccessSettings.tsx'
 import { ModelPricingDialog } from '../components/ModelPricingDialog.tsx'
 import { WordpressSettings } from '../components/WordpressSettings.tsx'
 import {
@@ -1909,7 +1910,6 @@ function IntegrationsSection({ companyId, canManage = true }: { companyId: strin
       }
     >
       <SectionStatus loading={loading} error={error} reload={reload} />
-      <McpServerSection companyId={companyId} canManage={canManage} />
       <p style={{ fontSize: 13, color: 'var(--mau-chu-mo)' }}>
         {t('settings.integrations.simpleHint')}
       </p>
@@ -1962,6 +1962,17 @@ function IntegrationsSection({ companyId, canManage = true }: { companyId: strin
                       >
                         {t('settings.integrations.test')}
                       </Button>
+                      {integration.kind === 'google-search-console' ? (
+                        <Button
+                          variant="secondary"
+                          small
+                          onClick={() => {
+                            window.location.hash = '#/search-console'
+                          }}
+                        >
+                          {t('gsc.crossLink.open')}
+                        </Button>
+                      ) : null}
                       {integration.kind !== 'firecrawl' && integration.kind !== 'email-smtp' ? (
                         <Button variant="secondary" small disabled={!canManage} onClick={() => reconnect(integration)}>
                           {t('settings.integrations.reconnect')}
@@ -2605,6 +2616,13 @@ export function SettingsScreen({ companyId }: { companyId: string }): ReactNode 
           knowledge: <KnowledgeModelSettings companyId={companyId} />,
           integrations: <IntegrationsSection companyId={companyId} canManage={canManage} />,
           wordpress: <WordpressSettings companyId={companyId} />,
+          mcp: (
+            <McpAccessSettings
+              companyId={companyId}
+              canManage={canManage}
+              outboundSection={<McpServerSection companyId={companyId} canManage={canManage} />}
+            />
+          ),
           limits: <LimitsSection companyId={companyId} canManage={canManage} />,
         }}
       />

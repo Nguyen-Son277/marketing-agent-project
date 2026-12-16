@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 /**
  * Vite configuration for the React web client.
  *
- * The dev server proxies `/api`, `/healthz`, and `/readyz` to the Rust API server so the
+ * The dev server proxies `/api`, `/oauth`, `/mcp`, `/healthz`, and `/readyz` to the Rust API server so the
  * browser sees one origin. That matters because the session cookie is HttpOnly and
  * SameSite=Lax: across different origins the browser would refuse to send it on fetch.
  */
@@ -28,6 +28,8 @@ export default defineConfig({
     strictPort: false,
     proxy: {
       '/api': { target: backend, changeOrigin: false },
+      '/oauth': { target: backend, changeOrigin: false },
+      '/mcp': { target: backend, changeOrigin: false },
       '/healthz': { target: backend, changeOrigin: false },
       '/readyz': { target: backend, changeOrigin: false },
     },

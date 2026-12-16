@@ -884,6 +884,77 @@ export interface CampaignLoopResponse {
   readonly metrics: readonly MetricSnapshotView[]
 }
 
+/* --------------------------------------------------------- Inbound MCP */
+
+/** Canonical permission scopes supported by inbound MCP access tokens. */
+export const MCP_ACCESS_SCOPES = [
+  'kb:read',
+  'kb:write',
+  'leader:chat',
+  'tasks:read',
+  'tasks:manage',
+] as const
+
+export type McpAccessScope = (typeof MCP_ACCESS_SCOPES)[number]
+
+/** Sanitized metadata view of a company-scoped inbound MCP access token. */
+export interface McpAccessTokenView {
+  readonly id: string
+  readonly companyId: string
+  readonly name: string
+  readonly keyPrefix: string
+  readonly scopes: readonly McpAccessScope[]
+  readonly actorUserId: string
+  readonly lastUsedAt: string | null
+  readonly expiresAt: string | null
+  readonly revokedAt: string | null
+  readonly createdAt: string
+}
+
+export interface McpTokensResponse {
+  readonly tokens: readonly McpAccessTokenView[]
+}
+
+export interface CreateMcpTokenBody {
+  readonly name: string
+  readonly scopes?: readonly McpAccessScope[]
+  readonly expiresInDays?: number | null
+}
+
+export interface CreateMcpTokenResponse {
+  readonly token: McpAccessTokenView
+  readonly plainToken: string
+}
+
+export interface McpSetupToolView {
+  readonly name: string
+  readonly scope: McpAccessScope
+  readonly group: string
+  readonly description: string
+  readonly readOnly: boolean
+}
+
+export interface McpClientConfigSnippet {
+  readonly id: string
+  readonly label: string
+  readonly format: 'bash' | 'json' | 'toml'
+  readonly config: string
+  readonly skillPath: string
+}
+
+export interface McpSetupResponse {
+  readonly companyId: string
+  readonly companyName: string
+  readonly companySlug: string
+  readonly endpointUrl: string
+  readonly protocolVersions: readonly string[]
+  readonly availableScopes: readonly McpAccessScope[]
+  readonly toolCount: number
+  readonly tools: readonly McpSetupToolView[]
+  readonly skillMd: string
+  readonly clientConfigs: readonly McpClientConfigSnippet[]
+}
+
 /* --------------------------------------------------------- system status */
 
 export interface SystemStatusResponse {
@@ -980,6 +1051,30 @@ export const API_ROUTES = {
   jobs: (id: string) => `/api/companies/${encodeURIComponent(id)}/execution-jobs`,
   jobAttempts: (id: string, jobId: string) => `/api/companies/${encodeURIComponent(id)}/execution-jobs/${encodeURIComponent(jobId)}/attempts`,
   metrics: (id: string) => `/api/companies/${encodeURIComponent(id)}/campaign-metrics`,
+  mcpTokens: (id: string) => `/api/companies/${encodeURIComponent(id)}/mcp-tokens`,
+  mcpTokenRevoke: (id: string, tokenId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/mcp-tokens/${encodeURIComponent(tokenId)}/revoke`,
+  mcpTokenDelete: (id: string, tokenId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/mcp-tokens/${encodeURIComponent(tokenId)}`,
+  mcpSetup: (id: string) => `/api/companies/${encodeURIComponent(id)}/mcp/setup`,
+  mcpSkillMd: (id: string) => `/api/companies/${encodeURIComponent(id)}/mcp/skill.md`,
+  mcpSkillZip: (id: string) => `/api/companies/${encodeURIComponent(id)}/mcp/skill.zip`,
+  mcpEndpoint: (id: string) => `/mcp/${encodeURIComponent(id)}`,
+  gscStatus: (id: string) => `/api/companies/${encodeURIComponent(id)}/gsc/status`,
+  gscServiceAccount: (id: string) => `/api/companies/${encodeURIComponent(id)}/gsc/service-account`,
+  gscConnection: (id: string) => `/api/companies/${encodeURIComponent(id)}/gsc/connection`,
+  gscDiscover: (id: string) => `/api/companies/${encodeURIComponent(id)}/gsc/properties/discover`,
+  gscProperties: (id: string) => `/api/companies/${encodeURIComponent(id)}/gsc/properties`,
+  gscProperty: (id: string, pid: string) =>
+    `/api/companies/${encodeURIComponent(id)}/gsc/properties/${encodeURIComponent(pid)}`,
+  gscSync: (id: string, pid: string) =>
+    `/api/companies/${encodeURIComponent(id)}/gsc/properties/${encodeURIComponent(pid)}/sync`,
+  gscAnalytics: (id: string, pid: string, rangeDays: number) =>
+    `/api/companies/${encodeURIComponent(id)}/gsc/properties/${encodeURIComponent(pid)}/analytics?rangeDays=${rangeDays}`,
+  gscInspectUrl: (id: string, pid: string) =>
+    `/api/companies/${encodeURIComponent(id)}/gsc/properties/${encodeURIComponent(pid)}/inspect-url`,
+  gscExportKb: (id: string, pid: string) =>
+    `/api/companies/${encodeURIComponent(id)}/gsc/properties/${encodeURIComponent(pid)}/export-kb`,
   systemStatus: '/api/system/status',
   health: '/healthz',
   ready: '/readyz',

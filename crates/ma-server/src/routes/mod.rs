@@ -6,6 +6,7 @@ pub mod campaign;
 pub mod content;
 pub mod chat;
 pub mod costs_dashboard;
+pub mod gsc;
 pub mod health_static;
 pub mod knowledge;
 pub mod mcp;
@@ -43,6 +44,7 @@ pub fn build_api_routes() -> Router<AppState> {
         .merge(settings::routes())
         .merge(oauth::routes())
         .merge(costs_dashboard::routes())
+        .merge(gsc::routes())
         .merge(mcp::routes())
         .fallback(health_static::spa_or_api_not_found)
 }

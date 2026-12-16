@@ -74,6 +74,20 @@ import type {
   OfficeDispatchTaskInput,
   OfficeDispatchTaskResponse,
   OfficeDeskPingResponse,
+  CreateMcpTokenBody,
+  CreateMcpTokenResponse,
+  McpAccessTokenView,
+  McpSetupResponse,
+  McpTokensResponse,
+  GscAnalyticsPayload,
+  GscAnalyticsResponse,
+  GscConnectionSummary,
+  GscDiscoveredSite,
+  GscExportKbResponse,
+  GscPropertyView,
+  GscRangeDays,
+  GscStatusResponse,
+  GscUrlInspectionResult,
 } from "@marketing-agent/shared";
 
 export class ApiError extends Error {
@@ -1141,6 +1155,196 @@ export const api = {
   },
   async deleteMcpServer(companyId: string, id: string): Promise<void> {
     await request(`/api/companies/${encodeURIComponent(companyId)}/mcp-servers/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async mcpTokens(companyId: string): Promise<McpTokensResponse> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/mcp-tokens`);
+  },
+  async createMcpToken(companyId: string, body: CreateMcpTokenBody): Promise<CreateMcpTokenResponse> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/mcp-tokens`, {
+      method: "POST",
+      body,
+    });
+  },
+  async revokeMcpToken(companyId: string, tokenId: string): Promise<{ token: McpAccessTokenView }> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/mcp-tokens/${encodeURIComponent(tokenId)}/revoke`,
+      { method: "POST", body: {} },
+    );
+  },
+  async deleteMcpToken(companyId: string, tokenId: string): Promise<void> {
+    await request(
+      `/api/companies/${encodeURIComponent(companyId)}/mcp-tokens/${encodeURIComponent(tokenId)}`,
+      { method: "DELETE" },
+    );
+  },
+  async mcpSetup(companyId: string): Promise<McpSetupResponse> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/mcp/setup`);
+  },
+  mcpSkillMdUrl(companyId: string): string {
+    return `/api/companies/${encodeURIComponent(companyId)}/mcp/skill.md`;
+  },
+  mcpSkillZipUrl(companyId: string): string {
+    return `/api/companies/${encodeURIComponent(companyId)}/mcp/skill.zip`;
+  },
+  async probeInboundMcp(
+    companyId: string,
+    token: string,
+  ): Promise<{ ok: boolean; protocolVersion?: string; toolCount?: number; message?: string }> {
+    const endpoint = `/mcp/${encodeURIComponent(companyId)}`;
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token.trim()}`,
+    };
+    const initRes = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-03-26",
+          capabilities: {},
+          clientInfo: { name: "marketing-agent-settings-probe", version: "1.0.0" },
+        },
+      }),
+    });
+    if (!initRes.ok) {
+      const errBody = await initRes.json().catch(() => null) as { error?: { message?: string } } | null;
+      return { ok: false, message: errBody?.error?.message ?? `HTTP ${initRes.status}` };
+    }
+    const initJson = await initRes.json() as {
+      result?: { protocolVersion?: string };
+      error?: { message?: string };
+    };
+    if (initJson.error) {
+      return { ok: false, message: initJson.error.message ?? "MCP initialize failed" };
+    }
+    const toolsRes = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+    });
+    if (!toolsRes.ok) {
+      return { ok: false, message: `HTTP ${toolsRes.status}` };
+    }
+    const toolsJson = await toolsRes.json() as {
+      result?: { tools?: readonly unknown[] };
+      error?: { message?: string };
+    };
+    if (toolsJson.error) {
+      return { ok: false, message: toolsJson.error.message ?? "MCP tools/list failed" };
+    }
+    return {
+      ok: true,
+      ...(initJson.result?.protocolVersion ? { protocolVersion: initJson.result.protocolVersion } : {}),
+      toolCount: toolsJson.result?.tools?.length ?? 0,
+    };
+  },
+
+  /* ------------------------------------------------ Google Search Console */
+
+  async gscStatus(companyId: string): Promise<GscStatusResponse> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/gsc/status`);
+  },
+  async gscSaveServiceAccount(
+    companyId: string,
+    body: { serviceAccountJson: string; name?: string },
+  ): Promise<{ connection: GscConnectionSummary; discoveredSites: readonly GscDiscoveredSite[] }> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/gsc/service-account`, {
+      method: "POST",
+      body,
+    });
+  },
+  async gscDisconnect(companyId: string): Promise<void> {
+    await request(`/api/companies/${encodeURIComponent(companyId)}/gsc/connection`, {
+      method: "DELETE",
+    });
+  },
+  async gscDiscoverProperties(
+    companyId: string,
+  ): Promise<{ sites: readonly GscDiscoveredSite[] }> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/gsc/properties/discover`, {
+      method: "POST",
+      body: {},
+    });
+  },
+  async gscAddProperty(
+    companyId: string,
+    body: {
+      siteUrl: string;
+      label?: string;
+      permissionLevel?: string;
+      wordpressSiteId?: string | null;
+      contentWebsite?: string | null;
+      isDefault?: boolean;
+    },
+  ): Promise<{ property: GscPropertyView }> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/gsc/properties`, {
+      method: "POST",
+      body,
+    });
+  },
+  async gscUpdateProperty(
+    companyId: string,
+    propertyId: string,
+    patch: {
+      label?: string;
+      wordpressSiteId?: string | null;
+      contentWebsite?: string | null;
+      isDefault?: boolean;
+    },
+  ): Promise<{ property: GscPropertyView }> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/gsc/properties/${encodeURIComponent(propertyId)}`,
+      { method: "PATCH", body: patch },
+    );
+  },
+  async gscDeleteProperty(companyId: string, propertyId: string): Promise<void> {
+    await request(
+      `/api/companies/${encodeURIComponent(companyId)}/gsc/properties/${encodeURIComponent(propertyId)}`,
+      { method: "DELETE" },
+    );
+  },
+  async gscSync(
+    companyId: string,
+    propertyId: string,
+    rangeDays: GscRangeDays = 28,
+  ): Promise<{ property: GscPropertyView; snapshot: GscAnalyticsPayload }> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/gsc/properties/${encodeURIComponent(propertyId)}/sync`,
+      { method: "POST", body: { rangeDays } },
+    );
+  },
+  async gscAnalytics(
+    companyId: string,
+    propertyId: string,
+    rangeDays: GscRangeDays = 28,
+  ): Promise<GscAnalyticsResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/gsc/properties/${encodeURIComponent(propertyId)}/analytics?rangeDays=${rangeDays}`,
+    );
+  },
+  async gscInspectUrl(
+    companyId: string,
+    propertyId: string,
+    url: string,
+  ): Promise<{ inspection: GscUrlInspectionResult }> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/gsc/properties/${encodeURIComponent(propertyId)}/inspect-url`,
+      { method: "POST", body: { url } },
+    );
+  },
+  async gscExportKb(
+    companyId: string,
+    propertyId: string,
+    rangeDays: GscRangeDays = 28,
+  ): Promise<GscExportKbResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/gsc/properties/${encodeURIComponent(propertyId)}/export-kb`,
+      { method: "POST", body: { rangeDays } },
+    );
   },
 
   async wordpressSites(companyId: string): Promise<{ sites: WordpressSiteView[] }> {

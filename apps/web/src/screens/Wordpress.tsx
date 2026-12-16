@@ -9,6 +9,7 @@ import type {
   WordpressJobView,
   WordpressJobInput,
   WordpressResourceItem,
+  GscPropertyView,
 } from '@marketing-agent/shared'
 import { api, request } from '../lib/api.ts'
 import { consumeWordpressHandoff } from '../lib/handoff.ts'
@@ -57,6 +58,7 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
   const [sites, setSites] = useState<WordpressSiteView[] | null>(null)
   const [jobs, setJobs] = useState<WordpressJobView[]>([])
   const [siteId, setSiteId] = useState(readSiteIdFromHash)
+  const [gscProperties, setGscProperties] = useState<readonly GscPropertyView[]>([])
 
   // Task form state
   const [action, setAction] = useState<WordpressJobInput['action']>('audit')
@@ -111,6 +113,21 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
     setResourceItems([])
     setResourcesLoadedOnce(false)
   }, [siteId, resource])
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .gscStatus(companyId)
+      .then((res) => {
+        if (!cancelled) setGscProperties(res.properties)
+      })
+      .catch(() => {
+        if (!cancelled) setGscProperties([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [companyId])
 
   async function refresh() {
     const [s, j] = await Promise.all([
@@ -175,6 +192,7 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
   }
 
   const selected = sites?.find((s) => s.id === siteId)
+  const linkedGsc = gscProperties.find((p) => p.wordpressSiteId === selected?.id) ?? null
   const bridge = selected?.capabilities.bridge as
     | {
         available?: boolean
@@ -278,6 +296,41 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
       ) : null}
       {error && <Alert tone="error">{error}</Alert>}
       {message && <Alert tone="info">{message}</Alert>}
+      {selected ? (
+        <div
+          className="hang"
+          style={{
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 12,
+            padding: '8px 12px',
+            borderRadius: 8,
+            border: '1px solid var(--mau-vien)',
+            background: 'var(--mau-nen-phu)',
+            fontSize: 13,
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          <span>
+            📈{' '}
+            {linkedGsc
+              ? t('gsc.crossLink.banner', { label: linkedGsc.label })
+              : t('gsc.crossLink.connectBanner')}
+          </span>
+          <Button
+            small
+            variant="secondary"
+            onClick={() => {
+              window.location.hash = linkedGsc
+                ? `#/search-console?property=${encodeURIComponent(linkedGsc.id)}`
+                : '#/search-console?tab=setup'
+            }}
+          >
+            {t('gsc.crossLink.open')}
+          </Button>
+        </div>
+      ) : null}
 
       {sites === null ? (
         <LoadingSpinner label={t('common.loading')} />

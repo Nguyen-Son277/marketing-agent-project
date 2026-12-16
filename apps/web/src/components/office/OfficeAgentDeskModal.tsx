@@ -352,25 +352,12 @@ function OfficeAgentDeskContent({
               </div>
 
               {/* Action buttons */}
-              <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+              <div className="office-modal__actions">
                 <button
                   type="button"
                   onClick={handlePing}
                   disabled={pinging}
-                  style={{
-                    flex: 1,
-                    padding: '10px 16px',
-                    borderRadius: '12px',
-                    border: '1px solid #D1D5DB',
-                    background: '#F8FAFC',
-                    fontWeight: 600,
-                    fontSize: '13px',
-                    cursor: pinging ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                  }}
+                  className="office-modal__btn office-modal__btn--secondary"
                 >
                   <span>👋</span>
                   <span>{t('office.actions.ping')}</span>
@@ -382,20 +369,7 @@ function OfficeAgentDeskContent({
                     onClose()
                     onOpenChat?.(role)
                   }}
-                  style={{
-                    flex: 1,
-                    padding: '10px 16px',
-                    borderRadius: '12px',
-                    border: '1px solid #D1D5DB',
-                    background: '#F8FAFC',
-                    fontWeight: 600,
-                    fontSize: '13px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                  }}
+                  className="office-modal__btn office-modal__btn--secondary"
                 >
                   <span>💬</span>
                   <span>{t('office.actions.chatWithAgent')}</span>
@@ -407,22 +381,7 @@ function OfficeAgentDeskContent({
                     onClose()
                     onOpenDispatchWithRole?.(role)
                   }}
-                  style={{
-                    flex: 1.5,
-                    padding: '10px 16px',
-                    borderRadius: '12px',
-                    border: 'none',
-                    background: '#2563EB',
-                    color: '#FFFFFF',
-                    fontWeight: 600,
-                    fontSize: '13px',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
-                  }}
+                  className="office-modal__btn office-modal__btn--primary"
                 >
                   <span>⚡</span>
                   <span>{t('office.actions.dispatch')}</span>

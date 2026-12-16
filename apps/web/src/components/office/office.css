@@ -582,6 +582,65 @@
   gap: 20px;
 }
 
+.office-modal__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.office-modal__btn {
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.office-modal__btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.office-modal__btn--secondary {
+  flex: 1;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #1E293B;
+}
+
+.office-modal__btn--secondary:hover:not(:disabled) {
+  background: #EEF2F6;
+  border-color: #94A3B8;
+}
+
+[data-theme='dark'] .office-modal__btn--secondary {
+  border-color: #334155;
+  background: #1E293B;
+  color: #F1F5F9;
+}
+
+[data-theme='dark'] .office-modal__btn--secondary:hover:not(:disabled) {
+  background: #283548;
+  border-color: #475569;
+}
+
+.office-modal__btn--primary {
+  flex: 1.5;
+  border: none;
+  background: #2563EB;
+  color: #FFFFFF;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
+
+.office-modal__btn--primary:hover:not(:disabled) {
+  background: #1D4ED8;
+}
+
 /* Responsive adjustments */
 @media (max-width: 768px) {
   .office-header {

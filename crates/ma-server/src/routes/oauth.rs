@@ -50,6 +50,7 @@ struct SaveOAuthAppBody {
 struct OAuthStartQuery {
     company_id: Option<String>,
     kind: Option<String>,
+    return_to: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -177,13 +178,22 @@ async fn oauth_start(
         })?;
     let base = callback_base(&state, &headers)?;
     let redirect_uri = format!("{base}/oauth/{prov}/callback");
-    let raw_state = match q.kind.as_deref().filter(|s| !s.is_empty()) {
-        Some(kind) => format!(
+    let raw_state = match (
+        q.kind.as_deref().filter(|s| !s.is_empty()),
+        q.return_to.as_deref().filter(|s| *s == "search-console"),
+    ) {
+        (Some(kind), Some(ret)) => format!(
+            "{}.{}.{}",
+            random_token(24),
+            percent_encoding::utf8_percent_encode(kind, percent_encoding::NON_ALPHANUMERIC),
+            ret
+        ),
+        (Some(kind), None) => format!(
             "{}.{}",
             random_token(24),
             percent_encoding::utf8_percent_encode(kind, percent_encoding::NON_ALPHANUMERIC)
         ),
-        None => random_token(24),
+        _ => random_token(24),
     };
     let verifier = random_token(32);
     let challenge = sha256_base64url(verifier.as_bytes());
@@ -319,7 +329,9 @@ async fn oauth_callback(
         )));
     }
 
-    let state_kind = raw_state.split_once('.').map(|(_, k)| k);
+    let state_parts: Vec<&str> = raw_state.split('.').collect();
+    let state_kind = state_parts.get(1).copied();
+    let return_to = state_parts.get(2).copied();
     let kind = if prov == "google" {
         match state_kind {
             Some("google-search-console") => "google-search-console",
@@ -342,6 +354,7 @@ async fn oauth_callback(
         .and_then(|e| state.repos.accounting.decrypt_integration_config(e).ok().flatten())
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
+    cfg.insert("authMode".into(), json!("oauth"));
     cfg.insert("clientId".into(), json!(app.client_id));
     cfg.insert("clientSecret".into(), json!(app.client_secret));
     cfg.insert("accessToken".into(), json!(access_token));
@@ -351,13 +364,40 @@ async fn oauth_callback(
     let name = existing
         .map(|e| e.name)
         .unwrap_or_else(|| format!("{prov} ({kind})"));
-    let _ = state.repos.accounting.upsert_integration(
+    let saved_int = state.repos.accounting.upsert_integration(
         &consumed.company_id,
         kind,
         &name,
         &Value::Object(cfg),
         "connected",
     );
+    if kind == "google-search-console" {
+        if let Ok(rec) = saved_int {
+            let endpoints = ma_tools::gsc::GscEndpoints::from_env();
+            if let Ok(sites) = ma_tools::gsc::discover_sites(
+                &state.client,
+                &state.repos,
+                &consumed.company_id,
+                &endpoints,
+            )
+            .await
+            {
+                let rows: Vec<(String, String, String, Option<Value>, bool)> = sites
+                    .iter()
+                    .map(|s| {
+                        (
+                            "gsc-site".to_string(),
+                            s.site_url.clone(),
+                            s.site_url.clone(),
+                            Some(json!({ "permissionLevel": s.permission_level })),
+                            s.already_added,
+                        )
+                    })
+                    .collect();
+                let _ = state.repos.oauth.replace_resources(&rec.id, &rows);
+            }
+        }
+    }
     let _ = state.repos.accounting.write_audit(
         Some(&consumed.company_id),
         Some(&consumed.user_id),
@@ -365,8 +405,13 @@ async fn oauth_callback(
         Some(&format!("{prov}:{kind}")),
         None,
     );
+    if return_to == Some("search-console") {
+        return Ok(Redirect::temporary(&format!(
+            "{base}/#/search-console?oauth=connected"
+        )));
+    }
     Ok(Redirect::temporary(&format!(
-        "{base}/#/cai-dat?oauth={prov}&status=connected&kind={kind}"
+        "{base}/#/cai-dat?tab=integrations&oauth={prov}&status=connected&kind={kind}"
     )))
 }
 
@@ -386,6 +431,27 @@ async fn integration_options(
         .ok_or_else(|| {
             ApiError::from_headers(AppError::not_found("Integration not found."), &headers)
         })?;
+    if kind == "google-search-console" {
+        let endpoints = ma_tools::gsc::GscEndpoints::from_env();
+        if let Ok(sites) =
+            ma_tools::gsc::discover_sites(&state.client, &state.repos, &company_id, &endpoints)
+                .await
+        {
+            let rows: Vec<(String, String, String, Option<Value>, bool)> = sites
+                .iter()
+                .map(|s| {
+                    (
+                        "gsc-site".to_string(),
+                        s.site_url.clone(),
+                        s.site_url.clone(),
+                        Some(json!({ "permissionLevel": s.permission_level })),
+                        s.already_added,
+                    )
+                })
+                .collect();
+            let _ = state.repos.oauth.replace_resources(&rec.id, &rows);
+        }
+    }
     let saved = state
         .repos
         .oauth

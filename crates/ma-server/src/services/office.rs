@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 
 use ma_core::{vietnam_date, AppError, AppResult, AGENT_ROLES};
 use ma_db::{AgentDefRecord, AgentPresetRecord, Repos, TaskRecord};
+use ma_orchestrator::WorkflowActiveRun;
 
 /// Department room layout descriptor for the isometric 3D office campus.
 #[derive(Debug, Clone, Serialize)]
@@ -345,7 +346,11 @@ fn resolve_persona(def: &AgentDefRecord, preset: Option<&AgentPresetRecord>) -> 
 }
 
 /// Assembles `OfficeOverviewResponse` for `GET /api/companies/:companyId/office/overview`.
-pub fn get_office_overview(company_id: &str, repos: &Repos) -> AppResult<Value> {
+pub fn get_office_overview(
+    company_id: &str,
+    repos: &Repos,
+    active_runs: Vec<WorkflowActiveRun>,
+) -> AppResult<Value> {
     let defs = repos.team.list_agent_defs()?;
     let presets = repos.team.list_presets(company_id)?;
     let preset_by_def: HashMap<String, AgentPresetRecord> = presets
@@ -491,6 +496,7 @@ pub fn get_office_overview(company_id: &str, repos: &Repos) -> AppResult<Value> 
         },
         "recentTasks": tasks.into_iter().take(10).collect::<Vec<_>>(),
         "recentInteractions": interactions,
+        "activeRuns": active_runs,
     }))
 }
 

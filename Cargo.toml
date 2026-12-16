@@ -47,6 +47,7 @@ quick-xml = "0.37"
 rand = "0.8"
 regex = "1.13"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+ring = "0.17"
 rusqlite = { version = "0.37", features = ["bundled"] }
 rustls = "0.23"
 serde = { version = "1.0", features = ["derive"] }

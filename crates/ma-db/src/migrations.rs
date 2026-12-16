@@ -1067,4 +1067,62 @@ CREATE TABLE content_sources (
         id: "0034_content_source_ymyl",
         sql: r#"ALTER TABLE content_sources ADD COLUMN ymyl INTEGER NOT NULL DEFAULT 0;"#,
     },
+    Migration {
+        id: "0035_mcp_access_tokens",
+        sql: r#"
+CREATE TABLE mcp_access_tokens (
+  id            TEXT PRIMARY KEY,
+  company_id    TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  name          TEXT NOT NULL,
+  token_hash    TEXT NOT NULL UNIQUE,
+  key_prefix    TEXT NOT NULL,
+  scopes_json   TEXT NOT NULL DEFAULT '["kb:read","kb:write","leader:chat","tasks:read","tasks:manage"]',
+  actor_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  last_used_at  TEXT,
+  expires_at    TEXT,
+  revoked_at    TEXT,
+  created_at    TEXT NOT NULL
+);
+CREATE INDEX idx_mcp_tokens_company ON mcp_access_tokens(company_id, created_at);
+CREATE INDEX idx_mcp_tokens_hash ON mcp_access_tokens(token_hash);
+"#,
+    },
+    Migration {
+        id: "0036_gsc_properties_and_snapshots",
+        sql: r#"
+CREATE TABLE gsc_properties (
+  id                TEXT PRIMARY KEY,
+  company_id        TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  site_url          TEXT NOT NULL,
+  label             TEXT NOT NULL,
+  permission_level  TEXT NOT NULL DEFAULT 'siteRestrictedUser',
+  wordpress_site_id TEXT REFERENCES wordpress_sites(id) ON DELETE SET NULL,
+  content_website   TEXT,
+  is_default        INTEGER NOT NULL DEFAULT 0,
+  last_synced_at    TEXT,
+  last_sync_error   TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  UNIQUE(company_id, site_url)
+);
+CREATE INDEX idx_gsc_properties_company
+  ON gsc_properties(company_id, is_default DESC, label ASC);
+
+CREATE TABLE gsc_snapshots (
+  id              TEXT PRIMARY KEY,
+  company_id      TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  property_id     TEXT NOT NULL REFERENCES gsc_properties(id) ON DELETE CASCADE,
+  range_days      INTEGER NOT NULL CHECK (range_days IN (7, 28, 90)),
+  start_date      TEXT NOT NULL,
+  end_date        TEXT NOT NULL,
+  prev_start_date TEXT NOT NULL,
+  prev_end_date   TEXT NOT NULL,
+  payload_json    TEXT NOT NULL,
+  synced_at       TEXT NOT NULL,
+  UNIQUE(property_id, range_days)
+);
+CREATE INDEX idx_gsc_snapshots_company
+  ON gsc_snapshots(company_id, property_id, range_days);
+"#,
+    },
 ];

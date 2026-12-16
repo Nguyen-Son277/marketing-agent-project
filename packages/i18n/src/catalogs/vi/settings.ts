@@ -19,6 +19,7 @@ export const vi_settings = {
   'settings.tabs.knowledge': 'Phân loại tri thức',
   'settings.tabs.integrations': 'Kết nối ngoài',
   'settings.tabs.wordpress': 'WordPress',
+  'settings.tabs.mcp': 'MCP & External Agents',
   'settings.tabs.limits': 'Giới hạn chi phí',
   'settings.subtitle':
     'Khai báo nhà cung cấp (URL + nhiều API key), lấy danh sách model, chọn model và model dự phòng cho từng agent, cùng kết nối ngoài và giới hạn chi phí.',
@@ -370,4 +371,90 @@ export const vi_settings = {
   'settings.wordpress.revoke.title': 'Thu hồi kết nối website',
   'settings.wordpress.revoke.message': 'Bạn có chắc chắn muốn thu hồi kết nối với website "{{name}}"? Hệ thống sẽ ngừng truy cập website này và các tác vụ đang chờ sẽ bị hủy.',
   'settings.wordpress.revoke.confirm': 'Thu hồi kết nối',
+
+  /* --------------------------------------------------- MCP & External Agents */
+  'settings.mcp.endpoint.title': 'MCP Server nội bộ (Inbound MCP)',
+  'settings.mcp.endpoint.subtitle':
+    'Cho phép các AI agent bên ngoài (Claude Code, Antigravity, OpenAI Codex, Claude Desktop, Hermes…) đọc/cập nhật Kho tri thức, gửi brief cho Trưởng nhóm, giao việc cho 11 chuyên viên và theo dõi tiến độ theo từng công ty.',
+  'settings.mcp.endpoint.urlLabel': 'URL MCP Streamable HTTP',
+  'settings.mcp.endpoint.protocolLabel': 'Giao thức hỗ trợ',
+  'settings.mcp.endpoint.toolsSummary': '{{count}} tool khả dụng',
+  'settings.mcp.endpoint.showTools': 'Xem danh sách tool ({{count}})',
+  'settings.mcp.endpoint.hideTools': 'Ẩn danh sách tool',
+  'settings.mcp.endpoint.testTitle': 'Kiểm tra kết nối trực tiếp',
+  'settings.mcp.endpoint.testPlaceholder': 'Dán MCP Access Token (ma_mcp_…) để thử initialize + tools/list',
+  'settings.mcp.endpoint.testButton': 'Kiểm tra MCP',
+  'settings.mcp.endpoint.testSuccess': 'Kết nối MCP thành công ({{protocol}}) · thấy {{count}} tool được cấp quyền.',
+  'settings.mcp.endpoint.testFailed': 'Kiểm tra MCP thất bại: {{message}}',
+  'settings.mcp.endpoint.testNeedToken': 'Hãy tạo hoặc dán một MCP Access Token để kiểm tra.',
+  'settings.mcp.copy': 'Sao chép',
+  'settings.mcp.copied': 'Đã chép',
+
+  'settings.mcp.tokens.title': 'MCP Access Token',
+  'settings.mcp.tokens.subtitle':
+    'Token gắn cố định với công ty hiện tại và quyền tối đa theo vai trò tài khoản tạo. Server chỉ lưu mã băm SHA-256 và chỉ hiển thị token gốc duy nhất 1 lần lúc tạo.',
+  'settings.mcp.tokens.empty': 'Chưa có MCP Access Token nào cho công ty này. Tạo token mới để kết nối agent bên ngoài.',
+  'settings.mcp.tokens.nameLabel': 'Tên token',
+  'settings.mcp.tokens.namePlaceholder': 'Ví dụ: Antigravity của tôi, Claude Code, Hermes Bot',
+  'settings.mcp.tokens.scopesLabel': 'Phạm vi quyền (Scopes)',
+  'settings.mcp.tokens.presetFull': 'Toàn quyền (5 scope)',
+  'settings.mcp.tokens.presetReadOnly': 'Chỉ đọc (KB + Theo dõi)',
+  'settings.mcp.tokens.expiryLabel': 'Hết hạn sau (ngày, tuỳ chọn)',
+  'settings.mcp.tokens.expiryPlaceholder': 'Để trống = không hết hạn',
+  'settings.mcp.tokens.createButton': 'Tạo Access Token',
+  'settings.mcp.tokens.needName': 'Cần nhập tên gợi nhớ cho token.',
+  'settings.mcp.tokens.needScope': 'Chọn ít nhất một phạm vi quyền.',
+  'settings.mcp.tokens.createdBannerTitle': 'Token mới đã được tạo — hãy sao chép ngay!',
+  'settings.mcp.tokens.createdBannerBody':
+    'Giá trị dưới đây chỉ hiển thị một lần duy nhất và đã được tự động điền tạm vào các đoạn cấu hình agent bên dưới.',
+  'settings.mcp.tokens.dismissBanner': 'Đã lưu, ẩn token',
+  'settings.mcp.tokens.table.name': 'Tên',
+  'settings.mcp.tokens.table.prefix': 'Tiền tố',
+  'settings.mcp.tokens.table.scopes': 'Quyền hạn',
+  'settings.mcp.tokens.table.lastUsed': 'Dùng gần nhất',
+  'settings.mcp.tokens.table.expires': 'Hết hạn',
+  'settings.mcp.tokens.table.status': 'Trạng thái',
+  'settings.mcp.tokens.neverUsed': 'Chưa dùng',
+  'settings.mcp.tokens.neverExpires': 'Không hết hạn',
+  'settings.mcp.tokens.status.active': 'Đang hoạt động',
+  'settings.mcp.tokens.status.revoked': 'Đã thu hồi',
+  'settings.mcp.tokens.status.expired': 'Hết hạn',
+  'settings.mcp.tokens.revoke': 'Thu hồi',
+  'settings.mcp.tokens.delete': 'Xoá',
+  'settings.mcp.tokens.revokeConfirmTitle': 'Thu hồi MCP Access Token',
+  'settings.mcp.tokens.revokeConfirmDesc':
+    'Thu hồi token "{{name}}"? Mọi AI agent đang dùng token này sẽ lập tức nhận lỗi 401 Unauthorized.',
+  'settings.mcp.tokens.deleteConfirmTitle': 'Xoá MCP Access Token',
+  'settings.mcp.tokens.deleteConfirmDesc':
+    'Xoá vĩnh viễn token "{{name}}" khỏi danh sách? Hành động này không thể hoàn tác.',
+  'settings.mcp.tokens.readOnlyNotice':
+    'Chỉ Chủ sở hữu hoặc Quản trị viên công ty mới có quyền tạo, thu hồi hoặc xoá MCP Access Token. Bạn vẫn có thể xem cấu hình và tải gói Skill bên dưới.',
+
+  'settings.mcp.scope.kbRead': 'Đọc & tìm Kho tri thức (kb:read)',
+  'settings.mcp.scope.kbWrite': 'Thêm/cập nhật/xoá Kho tri thức (kb:write)',
+  'settings.mcp.scope.leaderChat': 'Trao đổi & chạy kế hoạch Leader (leader:chat)',
+  'settings.mcp.scope.tasksRead': 'Xem tổng quan, đội ngũ & công việc (tasks:read)',
+  'settings.mcp.scope.tasksManage': 'Giao việc, duyệt & trả lời gỡ chặn (tasks:manage)',
+
+  'settings.mcp.clients.title': 'Cài đặt nhanh cho Agent & Tải MCP Skill',
+  'settings.mcp.clients.subtitle':
+    'Sao chép cấu hình MCP tương ứng với công cụ bạn đang dùng và cài kèm file SKILL.md để agent hiểu quy trình 6 trường brief, cấu trúc Kho tri thức và cách gỡ chặn công việc.',
+  'settings.mcp.clients.tokenFilledHint': 'Đang dùng token bạn vừa tạo trong phiên này — chỉ cần sao chép và dán.',
+  'settings.mcp.clients.tokenPlaceholderHint': 'Thay <YOUR_MCP_TOKEN> bằng token tạo ở mục trên trước khi dán.',
+  'settings.mcp.clients.skillPathLabel': 'Thư mục đặt Skill gợi ý:',
+  'settings.mcp.clients.downloadZip': 'Tải gói Skill (.zip)',
+  'settings.mcp.clients.downloadSkillMd': 'Tải SKILL.md',
+  'settings.mcp.clients.copySkillMd': 'Sao chép SKILL.md',
+  'settings.mcp.clients.previewSkill': 'Xem trước SKILL.md',
+  'settings.mcp.clients.hideSkill': 'Ẩn xem trước SKILL.md',
+
+  'settings.mcp.group.knowledge': 'Kho tri thức',
+  'settings.mcp.group.leader': 'Trưởng nhóm (Leader)',
+  'settings.mcp.group.office': 'Đội ngũ & Văn phòng AI',
+  'settings.mcp.group.tasks': 'Theo dõi & Duyệt công việc',
+  'settings.mcp.group.channels': 'Nội dung & Kênh xuất bản',
+
+  'settings.mcp.outbound.title': 'MCP Server bên ngoài (Outbound MCP)',
+  'settings.mcp.outbound.subtitle':
+    'Kết nối thêm MCP server bên ngoài để 11 agent nội bộ của công ty có thể gọi thêm công cụ từ hệ thống khác.',
 } as const

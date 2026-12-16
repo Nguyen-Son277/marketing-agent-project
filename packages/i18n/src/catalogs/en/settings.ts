@@ -19,6 +19,7 @@ export const en_settings = {
   'settings.tabs.knowledge': 'Knowledge classification',
   'settings.tabs.integrations': 'Integrations',
   'settings.tabs.wordpress': 'WordPress',
+  'settings.tabs.mcp': 'MCP & External Agents',
   'settings.tabs.limits': 'Spending limits',
   'settings.subtitle':
     'Declare providers (URL plus multiple API keys), fetch models, choose a primary and fallback model per agent, plus external integrations and cost limits.',
@@ -360,4 +361,90 @@ export const en_settings = {
   'settings.wordpress.revoke.title': 'Revoke website connection',
   'settings.wordpress.revoke.message': 'Are you sure you want to revoke the connection to "{{name}}"? Automated operations will cease and queued tasks will be canceled.',
   'settings.wordpress.revoke.confirm': 'Revoke connection',
+
+  /* --------------------------------------------------- MCP & External Agents */
+  'settings.mcp.endpoint.title': 'Inbound MCP Server',
+  'settings.mcp.endpoint.subtitle':
+    'Allow external AI agents (Claude Code, Antigravity, OpenAI Codex, Claude Desktop, Hermes…) to read/update the Knowledge Base, brief the Marketing Leader, dispatch work to the 11 specialists, and monitor tasks per company.',
+  'settings.mcp.endpoint.urlLabel': 'MCP Streamable HTTP URL',
+  'settings.mcp.endpoint.protocolLabel': 'Supported protocols',
+  'settings.mcp.endpoint.toolsSummary': '{{count}} tools available',
+  'settings.mcp.endpoint.showTools': 'View tool catalog ({{count}})',
+  'settings.mcp.endpoint.hideTools': 'Hide tool catalog',
+  'settings.mcp.endpoint.testTitle': 'Live connection test',
+  'settings.mcp.endpoint.testPlaceholder': 'Paste an MCP Access Token (ma_mcp_…) to run initialize + tools/list',
+  'settings.mcp.endpoint.testButton': 'Test MCP',
+  'settings.mcp.endpoint.testSuccess': 'MCP handshake succeeded ({{protocol}}) · {{count}} authorized tools available.',
+  'settings.mcp.endpoint.testFailed': 'MCP test failed: {{message}}',
+  'settings.mcp.endpoint.testNeedToken': 'Create or paste an MCP Access Token to test.',
+  'settings.mcp.copy': 'Copy',
+  'settings.mcp.copied': 'Copied',
+
+  'settings.mcp.tokens.title': 'MCP Access Tokens',
+  'settings.mcp.tokens.subtitle':
+    'Tokens are pinned to this company and capped by the creator’s live membership role. Only the SHA-256 hash is stored; plaintext is shown once on creation.',
+  'settings.mcp.tokens.empty': 'No MCP Access Tokens for this company yet. Create one to connect an external agent.',
+  'settings.mcp.tokens.nameLabel': 'Token name',
+  'settings.mcp.tokens.namePlaceholder': 'e.g. My Antigravity, Claude Code, Hermes Bot',
+  'settings.mcp.tokens.scopesLabel': 'Permission scopes',
+  'settings.mcp.tokens.presetFull': 'Full access (5 scopes)',
+  'settings.mcp.tokens.presetReadOnly': 'Read-only (KB + Monitor)',
+  'settings.mcp.tokens.expiryLabel': 'Expires in (days, optional)',
+  'settings.mcp.tokens.expiryPlaceholder': 'Leave blank for no expiry',
+  'settings.mcp.tokens.createButton': 'Create Access Token',
+  'settings.mcp.tokens.needName': 'Enter a descriptive name for the token.',
+  'settings.mcp.tokens.needScope': 'Select at least one permission scope.',
+  'settings.mcp.tokens.createdBannerTitle': 'New token created — copy it now!',
+  'settings.mcp.tokens.createdBannerBody':
+    'This secret is shown only once and has been temporarily inserted into the client setup snippets below.',
+  'settings.mcp.tokens.dismissBanner': 'Saved, hide token',
+  'settings.mcp.tokens.table.name': 'Name',
+  'settings.mcp.tokens.table.prefix': 'Prefix',
+  'settings.mcp.tokens.table.scopes': 'Scopes',
+  'settings.mcp.tokens.table.lastUsed': 'Last used',
+  'settings.mcp.tokens.table.expires': 'Expires',
+  'settings.mcp.tokens.table.status': 'Status',
+  'settings.mcp.tokens.neverUsed': 'Never',
+  'settings.mcp.tokens.neverExpires': 'No expiry',
+  'settings.mcp.tokens.status.active': 'Active',
+  'settings.mcp.tokens.status.revoked': 'Revoked',
+  'settings.mcp.tokens.status.expired': 'Expired',
+  'settings.mcp.tokens.revoke': 'Revoke',
+  'settings.mcp.tokens.delete': 'Delete',
+  'settings.mcp.tokens.revokeConfirmTitle': 'Revoke MCP Access Token',
+  'settings.mcp.tokens.revokeConfirmDesc':
+    'Revoke token "{{name}}"? Any external agent using it will immediately receive 401 Unauthorized.',
+  'settings.mcp.tokens.deleteConfirmTitle': 'Delete MCP Access Token',
+  'settings.mcp.tokens.deleteConfirmDesc':
+    'Permanently delete token "{{name}}"? This action cannot be undone.',
+  'settings.mcp.tokens.readOnlyNotice':
+    'Only company owners or admins can create, revoke, or delete MCP Access Tokens. You can still view client setup instructions and download the Skill bundle below.',
+
+  'settings.mcp.scope.kbRead': 'Read & search Knowledge Base (kb:read)',
+  'settings.mcp.scope.kbWrite': 'Add/update/delete Knowledge Base (kb:write)',
+  'settings.mcp.scope.leaderChat': 'Chat with Leader & run plans (leader:chat)',
+  'settings.mcp.scope.tasksRead': 'View dashboard, team & tasks (tasks:read)',
+  'settings.mcp.scope.tasksManage': 'Dispatch, review & unblock tasks (tasks:manage)',
+
+  'settings.mcp.clients.title': 'Quick Agent Setup & MCP Skill Download',
+  'settings.mcp.clients.subtitle':
+    'Copy the MCP config for your AI client and install the accompanying SKILL.md so your agent knows the 6-field brief flow, Knowledge Base structure, and task-unblocking steps.',
+  'settings.mcp.clients.tokenFilledHint': 'Using the token you just created in this session — ready to copy and paste.',
+  'settings.mcp.clients.tokenPlaceholderHint': 'Replace <YOUR_MCP_TOKEN> with a token created above before pasting.',
+  'settings.mcp.clients.skillPathLabel': 'Recommended Skill path:',
+  'settings.mcp.clients.downloadZip': 'Download Skill bundle (.zip)',
+  'settings.mcp.clients.downloadSkillMd': 'Download SKILL.md',
+  'settings.mcp.clients.copySkillMd': 'Copy SKILL.md',
+  'settings.mcp.clients.previewSkill': 'Preview SKILL.md',
+  'settings.mcp.clients.hideSkill': 'Hide SKILL.md preview',
+
+  'settings.mcp.group.knowledge': 'Knowledge Base',
+  'settings.mcp.group.leader': 'Marketing Leader',
+  'settings.mcp.group.office': 'Team & AI Office',
+  'settings.mcp.group.tasks': 'Task Monitoring & Review',
+  'settings.mcp.group.channels': 'Content & Publishing Channels',
+
+  'settings.mcp.outbound.title': 'Outbound MCP Servers',
+  'settings.mcp.outbound.subtitle':
+    'Connect external MCP servers so this company’s 11 internal agents can invoke additional third-party tools.',
 } as const

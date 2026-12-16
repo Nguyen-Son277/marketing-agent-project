@@ -26,6 +26,7 @@ import { CostsScreen } from './screens/CostsScreen.tsx'
 import { SocialBrowserScreen } from './screens/SocialBrowserScreen.tsx'
 import { Wordpress } from './screens/Wordpress.tsx'
 import { ContentScreen } from './screens/content/ContentScreen.tsx'
+import { SearchConsoleScreen } from './screens/SearchConsoleScreen.tsx'
 import { CampaignLoop } from './screens/CampaignLoop.tsx'
 import { AiOfficeScreen } from './screens/AiOfficeScreen.tsx'
 
@@ -42,6 +43,7 @@ export const ROUTES = [
   { id: 'cong-viec', label: 'nav.tasks', group: 'nav.group.operate', icon: '🗂️' },
   { id: 'van-phong', label: 'nav.office', group: 'nav.group.operate', icon: '🏢' },
   { id: 'noi-dung', label: 'content.nav', group: 'nav.group.channels', icon: '📝' },
+  { id: 'search-console', label: 'nav.searchConsole', group: 'nav.group.channels', icon: '📈' },
   { id: 'wordpress', label: 'nav.wordpress', group: 'nav.group.channels', icon: '🌍' },
   { id: 'campaign-loop', label: 'campaign.nav', group: 'nav.group.channels', icon: '🚀' },
   { id: 'trinh-duyet-xa-hoi', label: 'nav.socialBrowser', group: 'nav.group.channels', icon: '🌐' },
@@ -165,6 +167,8 @@ export function Shell(): ReactNode {
         return <ChatScreen companyId={companyId} onNavigate={navigate} />
       case 'noi-dung':
         return <ContentScreen key={companyId} companyId={companyId} />
+      case 'search-console':
+        return <SearchConsoleScreen key={companyId} companyId={companyId} onNavigate={navigate} />
       case 'wordpress':
         return <Wordpress key={companyId} companyId={companyId} />
       case 'campaign-loop':

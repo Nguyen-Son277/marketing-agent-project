@@ -5,6 +5,7 @@ pub mod auth;
 pub mod campaign;
 pub mod chat_attachments;
 pub mod content;
+pub mod gsc;
 pub mod knowledge;
 pub mod llm;
 pub mod mcp;
@@ -38,6 +39,7 @@ pub struct Repos {
     pub oauth: oauth::OAuthRepo,
     pub mcp: mcp::McpRepo,
     pub wordpress: wordpress::WordpressRepo,
+    pub gsc: gsc::GscRepo,
 }
 
 impl Repos {
@@ -61,6 +63,7 @@ impl Repos {
             oauth: oauth::OAuthRepo::new(db.clone(), secrets.clone()),
             mcp: mcp::McpRepo::new(db.clone(), secrets.clone()),
             wordpress: wordpress::WordpressRepo::new(db.clone(), secrets.clone()),
+            gsc: gsc::GscRepo::new(db.clone()),
             db,
             secrets,
         })

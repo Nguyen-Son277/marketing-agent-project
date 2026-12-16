@@ -34,11 +34,13 @@ import { vi_socialBrowser } from './vi/social-browser.ts'
 import { vi_campaign } from './vi/campaign.ts'
 import { vi_office } from './vi/office.ts'
 import { vi_wordpress } from './vi/wordpress.ts'
+import { vi_gsc } from './vi/gsc.ts'
 
 export const vi = {
   ...vi_office,
   ...vi_content,
   ...vi_wordpress,
+  ...vi_gsc,
   'nav.wordpress': 'WordPress',
 
   ...vi_socialBrowser,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ContentBook, ContentSource } from '@marketing-agent/shared'
+import type { ContentBook, ContentSource, GscPropertyView } from '@marketing-agent/shared'
 import { api, ApiError, request } from '../../lib/api.ts'
 import { useSession } from '../../lib/session.tsx'
 import { useI18n } from '../../lib/i18n.tsx'
@@ -27,6 +27,7 @@ export function ContentScreen({ companyId }: { companyId: string }) {
   const [adding, setAdding] = useState(false)
   const [revision, setRevision] = useState(0)
   const [sheetsOauthConnected, setSheetsOauthConnected] = useState(false)
+  const [gscProperties, setGscProperties] = useState<readonly GscPropertyView[]>([])
   useEffect(() => {
     let cancelled = false
     api
@@ -40,6 +41,14 @@ export function ContentScreen({ companyId }: { companyId: string }) {
       })
       .catch(() => {
         if (!cancelled) setSheetsOauthConnected(false)
+      })
+    api
+      .gscStatus(companyId)
+      .then((res) => {
+        if (!cancelled) setGscProperties(res.properties)
+      })
+      .catch(() => {
+        if (!cancelled) setGscProperties([])
       })
     return () => {
       cancelled = true
@@ -63,6 +72,18 @@ export function ContentScreen({ companyId }: { companyId: string }) {
     () => sources?.filter((s) => s.website === selected) ?? [],
     [sources, selected],
   )
+  const matchedGsc = useMemo(() => {
+    if (!selected) return gscProperties[0] ?? null
+    const lower = selected.toLowerCase()
+    return (
+      gscProperties.find(
+        (p) =>
+          p.contentWebsite?.toLowerCase() === lower ||
+          p.siteUrl.toLowerCase().includes(lower) ||
+          lower.includes(p.label.toLowerCase()),
+      ) ?? null
+    )
+  }, [gscProperties, selected])
   async function remove(s: ContentSource) {
     if (!window.confirm(t('content.confirm', { tab: s.tab, website: s.website }))) return
     try {
@@ -124,6 +145,35 @@ export function ContentScreen({ companyId }: { companyId: string }) {
             </>
           )}
         </section>
+      )}
+      {selected && (
+        <div
+          className="ct-split"
+          style={{
+            padding: '8px 12px',
+            marginBottom: 12,
+            borderRadius: 8,
+            border: '1px solid var(--mau-vien)',
+            background: 'var(--mau-nen-phu)',
+            fontSize: 13,
+          }}
+        >
+          <span>
+            📈{' '}
+            {matchedGsc
+              ? t('gsc.crossLink.banner', { label: matchedGsc.label })
+              : t('gsc.crossLink.connectBanner')}
+          </span>
+          <a
+            href={
+              matchedGsc
+                ? `#/search-console?property=${encodeURIComponent(matchedGsc.id)}`
+                : '#/search-console?tab=setup'
+            }
+          >
+            {t('gsc.crossLink.open')}
+          </a>
+        </div>
       )}
       {selected && (
         <Workspace

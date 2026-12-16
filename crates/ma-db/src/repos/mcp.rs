@@ -15,6 +15,51 @@ use crate::database::{map_sqlite_err, Database};
 /// `(company_id, server_id, user_id, code_verifier, redirect_uri)`.
 pub type ConsumedMcpOauthState = (String, String, String, String, String);
 
+/// Canonical permission scopes supported by company-scoped inbound MCP access tokens.
+pub const MCP_ACCESS_SCOPES: &[&str] = &[
+    "kb:read",
+    "kb:write",
+    "leader:chat",
+    "tasks:read",
+    "tasks:manage",
+];
+
+/// Sanitized metadata view of a company-scoped inbound MCP access token.
+///
+/// Never exposes plaintext secret tokens or token hashes.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpAccessTokenView {
+    pub id: String,
+    pub company_id: String,
+    pub name: String,
+    pub key_prefix: String,
+    pub scopes: Vec<String>,
+    pub actor_user_id: String,
+    pub last_used_at: Option<String>,
+    pub expires_at: Option<String>,
+    pub revoked_at: Option<String>,
+    pub created_at: String,
+}
+
+/// Authenticated principal returned after verifying an inbound `/mcp/{company_id}` credential.
+#[derive(Debug, Clone)]
+pub struct VerifiedMcpPrincipal {
+    pub company_id: String,
+    pub actor_user_id: String,
+    pub scopes: Vec<String>,
+    pub token_id: Option<String>,
+    pub token_name: Option<String>,
+    pub is_legacy: bool,
+}
+
+impl VerifiedMcpPrincipal {
+    /// Returns `true` if the principal holds `scope`.
+    pub fn has_scope(&self, scope: &str) -> bool {
+        self.scopes.iter().any(|s| s == scope)
+    }
+}
+
 /// Sanitized MCP server configuration returned to API clients.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -339,6 +384,254 @@ impl McpRepo {
         Ok(None)
     }
 
+    /* -------------------------------------------------- inbound access tokens */
+
+    /// Creates a company-scoped inbound MCP access token, storing only its SHA-256 hash.
+    ///
+    /// Returns the sanitized [`McpAccessTokenView`] and the one-time plaintext token.
+    pub fn create_access_token(
+        &self,
+        company_id: &str,
+        name: &str,
+        scopes: &[String],
+        actor_user_id: &str,
+        expires_in_days: Option<i64>,
+    ) -> AppResult<(McpAccessTokenView, String)> {
+        let trimmed_name = name.trim();
+        if trimmed_name.is_empty() || trimmed_name.chars().count() > 100 {
+            return Err(AppError::validation(
+                "Token name must be between 1 and 100 characters.",
+            ));
+        }
+        let mut clean_scopes: Vec<String> = Vec::new();
+        for s in scopes {
+            let trimmed = s.trim();
+            if !MCP_ACCESS_SCOPES.contains(&trimmed) {
+                return Err(AppError::validation(format!(
+                    "Unsupported MCP scope '{trimmed}'. Allowed scopes: {}",
+                    MCP_ACCESS_SCOPES.join(", ")
+                )));
+            }
+            if !clean_scopes.iter().any(|existing| existing == trimmed) {
+                clean_scopes.push(trimmed.to_string());
+            }
+        }
+        if clean_scopes.is_empty() {
+            return Err(AppError::validation("At least one MCP scope is required."));
+        }
+
+        let id = new_id();
+        let now_dt = Utc::now();
+        let now = now_dt.to_rfc3339_opts(SecondsFormat::Millis, true);
+        let expires_at = match expires_in_days {
+            Some(days) if days > 0 => {
+                let bounded = days.clamp(1, 3650);
+                Some((now_dt + Duration::days(bounded)).to_rfc3339_opts(SecondsFormat::Millis, true))
+            }
+            _ => None,
+        };
+        let raw_token = format!("ma_mcp_{}", random_token(32));
+        let token_hash = sha256_hex(&raw_token);
+        let key_prefix = format!("{}…", &raw_token[..raw_token.len().min(14)]);
+        let scopes_json = serde_json::to_string(&clean_scopes).unwrap_or_else(|_| "[]".to_string());
+
+        self.db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO mcp_access_tokens
+                   (id, company_id, name, token_hash, key_prefix, scopes_json, actor_user_id,
+                    last_used_at, expires_at, revoked_at, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, NULL, ?8, NULL, ?9)",
+                params![
+                    id,
+                    company_id,
+                    trimmed_name,
+                    token_hash,
+                    key_prefix,
+                    scopes_json,
+                    actor_user_id,
+                    expires_at,
+                    now
+                ],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(())
+        })?;
+
+        let view = McpAccessTokenView {
+            id,
+            company_id: company_id.to_string(),
+            name: trimmed_name.to_string(),
+            key_prefix,
+            scopes: clean_scopes,
+            actor_user_id: actor_user_id.to_string(),
+            last_used_at: None,
+            expires_at,
+            revoked_at: None,
+            created_at: now,
+        };
+        Ok((view, raw_token))
+    }
+
+    /// Lists all MCP access tokens belonging to `company_id`, newest first.
+    pub fn list_access_tokens(&self, company_id: &str) -> AppResult<Vec<McpAccessTokenView>> {
+        self.db.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, company_id, name, key_prefix, scopes_json, actor_user_id,
+                            last_used_at, expires_at, revoked_at, created_at
+                       FROM mcp_access_tokens
+                      WHERE company_id = ?1
+                      ORDER BY created_at DESC",
+                )
+                .map_err(map_sqlite_err)?;
+            let rows = stmt
+                .query_map([company_id], row_to_access_token)
+                .map_err(map_sqlite_err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(map_sqlite_err)?;
+            Ok(rows)
+        })
+    }
+
+    /// Revokes an active MCP access token scoped to `company_id`.
+    pub fn revoke_access_token(
+        &self,
+        company_id: &str,
+        token_id: &str,
+    ) -> AppResult<McpAccessTokenView> {
+        let now = now_iso();
+        self.db.with_conn(|conn| {
+            let changed = conn
+                .execute(
+                    "UPDATE mcp_access_tokens
+                        SET revoked_at = COALESCE(revoked_at, ?1)
+                      WHERE company_id = ?2 AND id = ?3",
+                    params![now, company_id, token_id],
+                )
+                .map_err(map_sqlite_err)?;
+            if changed == 0 {
+                return Err(AppError::not_found("MCP access token not found."));
+            }
+            conn.query_row(
+                "SELECT id, company_id, name, key_prefix, scopes_json, actor_user_id,
+                        last_used_at, expires_at, revoked_at, created_at
+                   FROM mcp_access_tokens
+                  WHERE company_id = ?1 AND id = ?2",
+                params![company_id, token_id],
+                row_to_access_token,
+            )
+            .map_err(map_sqlite_err)
+        })
+    }
+
+    /// Permanently deletes an MCP access token scoped to `company_id`.
+    pub fn delete_access_token(&self, company_id: &str, token_id: &str) -> AppResult<()> {
+        self.db.with_conn(|conn| {
+            let changed = conn
+                .execute(
+                    "DELETE FROM mcp_access_tokens WHERE company_id = ?1 AND id = ?2",
+                    params![company_id, token_id],
+                )
+                .map_err(map_sqlite_err)?;
+            if changed == 0 {
+                return Err(AppError::not_found("MCP access token not found."));
+            }
+            Ok(())
+        })
+    }
+
+    /// Verifies an inbound `/mcp/{company_id}` credential against `mcp_access_tokens` first,
+    /// falling back to legacy `mcp_servers.inbound_key_enc` keys for backward compatibility.
+    pub fn verify_inbound_principal(
+        &self,
+        company_id: &str,
+        presented_key: &str,
+    ) -> AppResult<Option<VerifiedMcpPrincipal>> {
+        let trimmed = presented_key.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let hash = sha256_hex(trimmed);
+        let now = now_iso();
+        struct TokenRow {
+            id: String,
+            name: String,
+            scopes_json: String,
+            actor_user_id: String,
+            expires_at: Option<String>,
+            revoked_at: Option<String>,
+        }
+        let found: Option<TokenRow> = self.db.with_conn(|conn| {
+            conn.query_row(
+                "SELECT id, name, scopes_json, actor_user_id, expires_at, revoked_at
+                   FROM mcp_access_tokens
+                  WHERE company_id = ?1 AND token_hash = ?2",
+                params![company_id, hash],
+                |r| {
+                    Ok(TokenRow {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        scopes_json: r.get(2)?,
+                        actor_user_id: r.get(3)?,
+                        expires_at: r.get(4)?,
+                        revoked_at: r.get(5)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(map_sqlite_err)
+        })?;
+
+        if let Some(row) = found {
+            let TokenRow {
+                id: token_id,
+                name,
+                scopes_json,
+                actor_user_id,
+                expires_at,
+                revoked_at,
+            } = row;
+            if revoked_at.is_some() {
+                return Ok(None);
+            }
+            if let Some(ref exp) = expires_at {
+                if exp.as_str() <= now.as_str() {
+                    return Ok(None);
+                }
+            }
+            let _ = self.db.with_conn(|conn| {
+                conn.execute(
+                    "UPDATE mcp_access_tokens SET last_used_at = ?1 WHERE id = ?2",
+                    params![now, token_id],
+                )
+                .map_err(map_sqlite_err)
+            });
+            let scopes: Vec<String> = serde_json::from_str(&scopes_json).unwrap_or_default();
+            return Ok(Some(VerifiedMcpPrincipal {
+                company_id: company_id.to_string(),
+                actor_user_id,
+                scopes,
+                token_id: Some(token_id),
+                token_name: Some(name),
+                is_legacy: false,
+            }));
+        }
+
+        // Legacy compatibility fallback (`mcp_servers.inbound_key_enc`).
+        if let Some(actor_user_id) = self.verify_inbound_key(company_id, trimmed)? {
+            return Ok(Some(VerifiedMcpPrincipal {
+                company_id: company_id.to_string(),
+                actor_user_id,
+                scopes: MCP_ACCESS_SCOPES.iter().map(|s| (*s).to_string()).collect(),
+                token_id: None,
+                token_name: Some("legacy-mcp-server-key".to_string()),
+                is_legacy: true,
+            }));
+        }
+
+        Ok(None)
+    }
+
     /// Stores a short-lived MCP OAuth PKCE state row.
     pub fn create_oauth_state(
         &self,
@@ -431,5 +724,21 @@ fn row_to_mcp(r: &rusqlite::Row<'_>) -> rusqlite::Result<McpServerView> {
         has_inbound_key: inbound_enc.is_some(),
         created_at: r.get(15)?,
         updated_at: r.get(16)?,
+    })
+}
+
+fn row_to_access_token(r: &rusqlite::Row<'_>) -> rusqlite::Result<McpAccessTokenView> {
+    let scopes_json: String = r.get(4)?;
+    Ok(McpAccessTokenView {
+        id: r.get(0)?,
+        company_id: r.get(1)?,
+        name: r.get(2)?,
+        key_prefix: r.get(3)?,
+        scopes: serde_json::from_str(&scopes_json).unwrap_or_default(),
+        actor_user_id: r.get(5)?,
+        last_used_at: r.get(6)?,
+        expires_at: r.get(7)?,
+        revoked_at: r.get(8)?,
+        created_at: r.get(9)?,
     })
 }

@@ -191,6 +191,15 @@ impl ToolRegistry {
             "content_tracker_read" => {
                 crate::content_tracker::execute_content_tracker_read(&self.repos, &ctx.company_id, args)
             }
+            "gsc_query" => {
+                crate::gsc::execute_gsc_query(&self.client, &self.repos, &ctx.company_id, args).await
+            }
+            "gsc_inspect_url" => {
+                crate::gsc::execute_gsc_inspect_url(&self.client, &self.repos, &ctx.company_id, args).await
+            }
+            "gsc_opportunities" => {
+                crate::gsc::execute_gsc_opportunities(&self.client, &self.repos, &ctx.company_id, args).await
+            }
             "files_list" => self.tool_files_list(args, ctx),
             "files_read" => self.tool_files_read(args, ctx),
             "files_write" => self.tool_files_write(args, ctx),
@@ -774,8 +783,9 @@ fn build_builtin_catalog() -> Vec<ToolCatalogItem> {
         ("web_search", "Search the web via Firecrawl.", false, 30_000, json!({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"}},"required":["query"]})),
         ("web_scrape", "Scrape a public web page to Markdown via Firecrawl.", false, 45_000, json!({"type":"object","properties":{"url":{"type":"string"}},"required":["url"]})),
         ("competitor_watch", "Inspect a competitor web page via Firecrawl.", false, 45_000, json!({"type":"object","properties":{"url":{"type":"string"}},"required":["url"]})),
-        ("gsc_query", "Query Google Search Console performance metrics.", false, 30_000, json!({"type":"object","properties":{"startDate":{"type":"string"},"endDate":{"type":"string"}},"required":["startDate","endDate"]})),
-        ("gsc_inspect_url", "Inspect URL indexing status in Google Search Console.", false, 30_000, json!({"type":"object","properties":{"url":{"type":"string"}},"required":["url"]})),
+        ("gsc_query", "Query Google Search Console performance metrics (queries, pages, daily trends, or query+page pairs) for a company website.", false, 30_000, json!({"type":"object","properties":{"siteUrl":{"type":"string","description":"Optional GSC property URL or propertyId; defaults to the company's default bound property."},"startDate":{"type":"string","description":"YYYY-MM-DD start date (defaults to 28-day window)."},"endDate":{"type":"string","description":"YYYY-MM-DD end date (defaults to today minus 3 days)."},"dimensions":{"type":"array","items":{"type":"string","enum":["query","page","date","device","country"]},"default":["query"]},"rowLimit":{"type":"integer","minimum":1,"maximum":500,"default":50},"urlFilter":{"type":"string","description":"Optional substring filter on page URL."},"queryFilter":{"type":"string","description":"Optional substring filter on search query."}}})),
+        ("gsc_inspect_url", "Inspect URL indexing status, canonical, robots, and crawl state in Google Search Console.", false, 30_000, json!({"type":"object","properties":{"url":{"type":"string","description":"Full https:// URL to inspect."},"siteUrl":{"type":"string","description":"Optional GSC property URL or propertyId."}},"required":["url"]})),
+        ("gsc_opportunities", "Read prioritized SEO opportunities from Google Search Console (striking_distance, low_ctr, content_decay, content_gap, cannibalization) to decide which pages to update or what new content to write.", false, 35_000, json!({"type":"object","properties":{"propertyId":{"type":"string","description":"Optional bound GSC propertyId or siteUrl; defaults to default property."},"rangeDays":{"type":"integer","enum":[7,28,90],"default":28},"kind":{"type":"string","enum":["striking_distance","low_ctr","content_decay","content_gap","cannibalization"]},"forceSync":{"type":"boolean","default":false}}})),
         ("ga4_report", "Run a Google Analytics 4 metrics report.", false, 30_000, json!({"type":"object","properties":{"startDate":{"type":"string"},"endDate":{"type":"string"}},"required":["startDate","endDate"]})),
         ("sheets_write", "Write tabular rows to Google Sheets.", true, 30_000, json!({"type":"object","properties":{"spreadsheetId":{"type":"string"},"range":{"type":"string"},"values":{"type":"array"}},"required":["spreadsheetId","range","values"]})),
         ("meta_insights", "Read Meta Page/Ads insights.", false, 30_000, json!({"type":"object","properties":{"metric":{"type":"string"}}})),

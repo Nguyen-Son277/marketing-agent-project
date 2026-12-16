@@ -119,14 +119,10 @@ impl WorkflowLiveRegistry {
     }
 
     /// Processes a runtime lifecycle event (`run.started`, `model.*`, `tool.*`, `run.finished`).
+    ///
+    /// Runs dispatched directly from the AI Office carry no `conversationId` and are indexed
+    /// under `""` so `company_activity` reflects them without leaking into conversation snapshots.
     pub fn observe(&mut self, company_id: &str, event_type: &str, payload: &Value) {
-        let Some(conversation_id) = payload
-            .get("conversationId")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty() && s.len() <= 256)
-        else {
-            return;
-        };
         let Some(run_id) = payload
             .get("runId")
             .and_then(Value::as_str)
@@ -134,6 +130,11 @@ impl WorkflowLiveRegistry {
         else {
             return;
         };
+        let conversation_id = payload
+            .get("conversationId")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty() && s.len() <= 256)
+            .unwrap_or("");
 
         let key = format!("{company_id}\x1f{conversation_id}\x1f{run_id}");
         let at = payload
@@ -297,6 +298,9 @@ impl WorkflowLiveRegistry {
     /// Returns defensive copies of all active runs for `(company_id, conversation_id)`,
     /// sorted by `started_at` then `run_id`.
     pub fn activity(&self, company_id: &str, conversation_id: &str) -> Vec<WorkflowActiveRun> {
+        if conversation_id.is_empty() {
+            return Vec::new();
+        }
         let mut out: Vec<WorkflowActiveRun> = self
             .active
             .values()
@@ -488,5 +492,42 @@ mod tests {
             }),
         );
         assert!(reg.activity("co1", "conv1").is_empty());
+    }
+
+    #[test]
+    fn tracks_standalone_office_runs_in_company_activity_without_leaking_to_conversations() {
+        let mut reg = WorkflowLiveRegistry::new();
+        reg.observe(
+            "co1",
+            "run.started",
+            &json!({
+                "runId": "r-office",
+                "taskId": "task-1",
+                "agentDefId": "def_writer",
+                "agentRole": "content-writer",
+                "at": "2026-12-16T07:00:00.000Z"
+            }),
+        );
+        reg.observe(
+            "co1",
+            "tool.started",
+            &json!({
+                "runId": "r-office",
+                "toolInvocationId": "call_1",
+                "toolName": "kb_search",
+                "at": "2026-12-16T07:00:01.000Z"
+            }),
+        );
+        assert!(reg.activity("co1", "").is_empty());
+        assert!(reg.activity("co1", "conv1").is_empty());
+        let company_runs = reg.company_activity("co1");
+        assert_eq!(company_runs.len(), 1);
+        assert_eq!(company_runs[0].agent_role, "content-writer");
+        assert_eq!(company_runs[0].tools.len(), 1);
+        assert_eq!(company_runs[0].tools[0].name, "kb_search");
+        assert!(reg.company_activity("co2").is_empty());
+
+        reg.observe("co1", "run.finished", &json!({ "runId": "r-office" }));
+        assert!(reg.company_activity("co1").is_empty());
     }
 }

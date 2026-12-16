@@ -3,6 +3,7 @@
 
 pub mod campaign;
 pub mod content_tracker;
+pub mod gsc;
 pub mod mcp;
 pub mod registry;
 pub mod smtp;

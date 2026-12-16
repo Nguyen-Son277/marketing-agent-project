@@ -17,6 +17,8 @@ theo thứ tự ở §4 — nó được xếp để bạn hiểu hệ thống t
 | [quy-trinh-editorial-tracker-seo.md](./quy-trinh-editorial-tracker-seo.md) | Quy trình chuẩn 7 bước (DLN/OCPRA), Checklist 16 điểm, khóa cột công thức và chế độ YMYL cho Google Sheets Editorial Tracker | Người dùng, SEO Lead |
 | [mau-ho-so-kb-b2b-ocpra.md](./mau-ho-so-kb-b2b-ocpra.md) | Mẫu hồ sơ Kho kiến thức B2B ẩn danh minh họa SSOT, OCPRA, DLN Internal Link 8 trường và cổng AI Pilot | Người dùng, SEO Lead |
 | [api.md](./api.md) | Có endpoint nào, quyền gì, trả về hình dạng gì, SSE ra sao? | Lập trình viên tích hợp |
+| [mcp-va-skill.md](./mcp-va-skill.md) | Kết nối external agent (Claude Code, Antigravity, Codex, Hermes…) qua Inbound MCP & gói Skill ra sao? | Người dùng, kỹ sư tích hợp |
+| [google-search-console.md](./google-search-console.md) | Kết nối Google Search Console đa dự án (Service Account / OAuth), xem hiệu quả từ khoá/pages và tối ưu nội dung ra sao? | Người dùng, SEO Lead |
 | [thong-bao.md](./thong-bao.md) | Chuông thông báo, trạng thái đọc, cảnh báo chi phí và quyền trình duyệt hoạt động thế nào? | Người dùng, lập trình viên |
 | [phan-loai-model-chat.md](./phan-loai-model-chat.md) | Model chat, ChatCompletion và lỗi JSON phân loại được xử lý thế nào? | Người dùng, lập trình viên |
 | [../README.md](../README.md) | Đây là sản phẩm gì, chạy thử trong 5 lệnh | Mọi người |
@@ -105,7 +107,7 @@ apps/web (fetch, cookie ma_session)
   - **Điều hành:** Trang chủ có Setup Readiness Checklist + Hộp thư Hành động tập trung (Action Inbox), Trao đổi Leader (BriefGate 6 trường + ClarificationCard), Công việc hợp nhất 3 tab (`Cần duyệt`, `Kanban` có lọc + SSE, `Sơ đồ DAG trực tiếp`), Văn phòng AI 3D.
   - **Nội dung & Kênh:** Kế hoạch SEO (đọc Google Sheets công khai lẫn riêng tư qua OAuth, kiểm chuẩn SOP 7 bước, bàn giao 1-click sang Chat Leader & WordPress), WordPress (bộ chọn tài nguyên REST, tối ưu SEO, Lighthouse, duyệt xóa an toàn), Chiến dịch Tự động (CampaignLoop đa mục, DateTime picker, upload CSV), Trình duyệt Tự động (Stepper 4 bước, nhắc bàn giao Agent sau đăng nhập).
   - **Tri thức & Đội AI:** Kho kiến thức tách sạch 2 tab (Tài liệu RAG & Ảnh sản phẩm), Đội Agent tích hợp Sơ đồ 5 lớp & Ma trận phân quyền, Thư viện Kỹ năng có phiên bản.
-  - **Quản trị:** Chi phí & Lượt chạy (lọc ngày đầy đủ, hạn mức ngân sách), Công ty & Thành viên (mời/đổi vai trò/gỡ an toàn), Cài đặt 7 tab.
+  - **Quản trị:** Chi phí & Lượt chạy (lọc ngày đầy đủ, hạn mức ngân sách), Công ty & Thành viên (mời/đổi vai trò/gỡ an toàn), Cài đặt 8 tab (gồm tab **MCP & External Agents** cho Inbound MCP + gói Skill + Outbound MCP).
 
 **Chưa có trong repo**
 - `Dockerfile` / `docker-compose.yml` — tài liệu [van-hanh.md](./van-hanh.md) §6 mô tả thiết kế và ghi rõ file chưa tồn tại.

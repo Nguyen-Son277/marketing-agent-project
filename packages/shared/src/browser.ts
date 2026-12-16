@@ -31,3 +31,4 @@ export * from './office.ts'
 
 export * from './skills.ts'
 export * from './content.ts'
+export * from './gsc.ts'

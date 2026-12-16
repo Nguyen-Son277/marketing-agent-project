@@ -2661,3 +2661,1192 @@ async fn agent_qa_real_peer_inquiry_two_tier_escalation_and_blocked_task_resume(
     );
     assert!(!recorded_requests.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
+    use std::io::Read as _;
+
+    let state = test_state();
+    let app = build_router(state.clone());
+
+    // Confirm migration 0035_mcp_access_tokens is applied.
+    let (st, _, status_body) = send(&app, Method::GET, "/api/system/status", None, None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let migrations = status_body["appliedMigrations"].as_array().unwrap();
+    assert!(migrations
+        .iter()
+        .any(|m| m.as_str() == Some("0035_mcp_access_tokens")));
+
+    // Bootstrap owner Alice (Company A), member Bob (Company A), and outsider Carol (Company B).
+    let alice = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "alice-mcp@example.com".into(),
+            password: "secret-password-1".into(),
+            name: "Alice".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let bob = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "bob-mcp@example.com".into(),
+            password: "secret-password-2".into(),
+            name: "Bob".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let carol = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "carol-mcp@example.com".into(),
+            password: "secret-password-3".into(),
+            name: "Carol".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+
+    let login = |email: &'static str, password: &'static str| {
+        let app = app.clone();
+        async move {
+            let (st, cookie, _) = send(
+                &app,
+                Method::POST,
+                "/api/auth/login",
+                None,
+                None,
+                Some(json!({ "email": email, "password": password })),
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK);
+            cookie.expect("login cookie")
+        }
+    };
+    let alice_cookie = login("alice-mcp@example.com", "secret-password-1").await;
+    let bob_cookie = login("bob-mcp@example.com", "secret-password-2").await;
+    let carol_cookie = login("carol-mcp@example.com", "secret-password-3").await;
+
+    let (st, _, comp_a_res) = send(
+        &app,
+        Method::POST,
+        "/api/companies",
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "name": "Acme MCP Co" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let company_a_id = comp_a_res["company"]["id"].as_str().unwrap().to_string();
+
+    let (st, _, comp_b_res) = send(
+        &app,
+        Method::POST,
+        "/api/companies",
+        Some(&carol_cookie),
+        None,
+        Some(json!({ "name": "Other Tenant Co" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let company_b_id = comp_b_res["company"]["id"].as_str().unwrap().to_string();
+
+    // Add Bob as regular `member` of Company A.
+    state
+        .repos
+        .auth
+        .add_membership(&company_a_id, &bob.id, "member")
+        .unwrap();
+    let _ = (&alice, &carol);
+
+    // Access control on token management: member -> 403, outsider -> 404.
+    let tokens_url = format!("/api/companies/{company_a_id}/mcp-tokens");
+    assert_eq!(
+        send(
+            &app,
+            Method::POST,
+            &tokens_url,
+            Some(&bob_cookie),
+            None,
+            Some(json!({ "name": "Member attempt" })),
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(
+            &app,
+            Method::GET,
+            &tokens_url,
+            Some(&carol_cookie),
+            None,
+            None,
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Owner Alice creates a read-only token and a full-access token.
+    let (st, _, ro_created) = send(
+        &app,
+        Method::POST,
+        &tokens_url,
+        Some(&alice_cookie),
+        None,
+        Some(json!({
+            "name": "ReadOnly Monitor",
+            "scopes": ["kb:read", "tasks:read"],
+            "expiresInDays": 30
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let ro_plain = ro_created["plainToken"].as_str().unwrap().to_string();
+    assert!(ro_plain.starts_with("ma_mcp_"));
+    let ro_id = ro_created["token"]["id"].as_str().unwrap().to_string();
+
+    let (st, _, full_created) = send(
+        &app,
+        Method::POST,
+        &tokens_url,
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "name": "Full External Agent" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let full_plain = full_created["plainToken"].as_str().unwrap().to_string();
+    assert!(full_plain.starts_with("ma_mcp_"));
+    let full_id = full_created["token"]["id"].as_str().unwrap().to_string();
+
+    // Listing tokens NEVER exposes plaintext secrets or token hashes.
+    let (st, _, listed) = send(&app, Method::GET, &tokens_url, Some(&alice_cookie), None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    let listed_str = listed.to_string();
+    assert!(!listed_str.contains(&ro_plain));
+    assert!(!listed_str.contains(&full_plain));
+    assert_eq!(listed["tokens"].as_array().unwrap().len(), 2);
+
+    // Helper for raw inbound MCP calls.
+    let call_mcp = |method: Method, path: &str, token: Option<&str>, body: Option<Value>| {
+        let app_clone = app.clone();
+        let path = path.to_string();
+        let token = token.map(str::to_string);
+        async move {
+            let mut builder = Request::builder().method(method).uri(&path);
+            if let Some(tok) = token {
+                builder = builder.header(header::AUTHORIZATION, format!("Bearer {tok}"));
+            }
+            let req = if let Some(b) = body {
+                builder
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(b.to_string()))
+                    .unwrap()
+            } else {
+                builder.body(Body::empty()).unwrap()
+            };
+            let resp = app_clone.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            let val = if bytes.is_empty() {
+                Value::Null
+            } else {
+                serde_json::from_slice(&bytes).unwrap_or(Value::Null)
+            };
+            (status, val)
+        }
+    };
+
+    let mcp_a = format!("/mcp/{company_a_id}");
+    let mcp_b = format!("/mcp/{company_b_id}");
+
+    // Unauthenticated or wrong-company token -> 401.
+    assert_eq!(
+        call_mcp(Method::POST, &mcp_a, None, Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call_mcp(Method::POST, &mcp_b, Some(&full_plain), Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Streamable HTTP lifecycle: initialize (2025-03-26), notifications/initialized (202), ping, GET (405), DELETE (204).
+    let (st, init_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "test", "version": "1.0" } }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(init_res["result"]["protocolVersion"], json!("2025-03-26"));
+    assert!(init_res["result"]["capabilities"]["tools"].is_object());
+    assert!(init_res["result"]["capabilities"]["resources"].is_object());
+    assert!(init_res["result"]["capabilities"]["prompts"].is_object());
+
+    assert_eq!(
+        call_mcp(
+            Method::POST,
+            &mcp_a,
+            Some(&full_plain),
+            Some(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })),
+        )
+        .await
+        .0,
+        StatusCode::ACCEPTED
+    );
+    let (st, ping_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(ping_res["result"], json!({}));
+    assert_eq!(call_mcp(Method::GET, &mcp_a, Some(&full_plain), None).await.0, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(call_mcp(Method::DELETE, &mcp_a, Some(&full_plain), None).await.0, StatusCode::NO_CONTENT);
+
+    // Read-only token sees only kb:read + tasks:read tools and is rejected on kb_upsert.
+    let (st, ro_tools) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&ro_plain),
+        Some(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let ro_names: Vec<&str> = ro_tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(ro_names.contains(&"kb_list"));
+    assert!(ro_names.contains(&"dashboard_summary"));
+    assert!(!ro_names.contains(&"kb_upsert"));
+    assert!(!ro_names.contains(&"leader_send_message"));
+    assert!(!ro_names.contains(&"task_review"));
+
+    let (st, denied_write) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&ro_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "kb_upsert",
+                "arguments": {
+                    "category": "00-cong-ty",
+                    "title": "Blocked Doc",
+                    "content": "Should fail"
+                }
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(
+        denied_write["error"].is_object() || denied_write["result"]["isError"] == json!(true),
+        "read-only token must be blocked from kb_upsert: {denied_write}"
+    );
+
+    // Full-scope token exposes all 26 tools (including 3 GSC tools).
+    let (st, full_tools) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/list" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(full_tools["result"]["tools"].as_array().unwrap().len(), 26);
+
+    // Full KB lifecycle via MCP: kb_upsert -> kb_list -> kb_search -> kb_read -> resources/read(marketing://kb/...) -> kb_delete.
+    let (st, upsert_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 6,
+            "method": "tools/call",
+            "params": {
+                "name": "kb_upsert",
+                "arguments": {
+                    "category": "00-cong-ty",
+                    "path": "00-cong-ty/mcp-brand-guide.md",
+                    "title": "MCP Brand Guide",
+                    "content": "# Acme Tone\nAlways clear, friendly, and data-backed for B2B SaaS.",
+                    "tags": ["brand", "mcp"]
+                }
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(upsert_res["result"]["isError"], json!(false));
+    let upserted_doc_id = upsert_res["result"]["structuredContent"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let (_, kb_list_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 7,
+            "method": "tools/call",
+            "params": { "name": "kb_list", "arguments": { "category": "00-cong-ty" } }
+        })),
+    )
+    .await;
+    assert!(kb_list_res["result"]["structuredContent"]["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["path"] == json!("00-cong-ty/mcp-brand-guide.md")));
+
+    let (_, kb_search_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 8,
+            "method": "tools/call",
+            "params": { "name": "kb_search", "arguments": { "query": "data-backed B2B SaaS" } }
+        })),
+    )
+    .await;
+    assert_eq!(kb_search_res["result"]["isError"], json!(false));
+
+    let (_, kb_read_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 9,
+            "method": "tools/call",
+            "params": { "name": "kb_read", "arguments": { "path": "00-cong-ty/mcp-brand-guide.md" } }
+        })),
+    )
+    .await;
+    assert!(kb_read_res["result"]["structuredContent"]["content"]
+        .as_str()
+        .unwrap()
+        .contains("Acme Tone"));
+
+    let (_, res_kb) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "resources/read",
+            "params": { "uri": "marketing://kb/00-cong-ty/mcp-brand-guide.md" }
+        })),
+    )
+    .await;
+    assert!(res_kb["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Acme Tone"));
+
+    let (_, kb_del_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": { "name": "kb_delete", "arguments": { "id": upserted_doc_id } }
+        })),
+    )
+    .await;
+    assert_eq!(kb_del_res["result"]["structuredContent"]["deleted"], json!(true));
+
+    // Team, dashboard, conversations, tasks (create task in DB, inspect & approve via MCP).
+    let (_, team_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": { "name": "team_list_agents", "arguments": {} }
+        })),
+    )
+    .await;
+    assert_eq!(team_res["result"]["structuredContent"]["agents"].as_array().unwrap().len(), 11);
+
+    let (_, conv_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 13,
+            "method": "tools/call",
+            "params": { "name": "conversation_create", "arguments": { "title": "Q4 MCP Campaign", "language": "vi" } }
+        })),
+    )
+    .await;
+    let conv_id = conv_res["result"]["structuredContent"]["conversation"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let (_, conv_list_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 14,
+            "method": "tools/call",
+            "params": { "name": "conversation_list", "arguments": {} }
+        })),
+    )
+    .await;
+    assert!(conv_list_res["result"]["structuredContent"]["conversations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c["id"] == json!(conv_id)));
+
+    let leader_def = state
+        .repos
+        .team
+        .list_agent_defs()
+        .unwrap()
+        .into_iter()
+        .find(|d| d.role == "marketing-leader")
+        .unwrap();
+    let sample_task = state
+        .repos
+        .work
+        .create_task(ma_db::repos::work::CreateTaskInput {
+            company_id: company_a_id.clone(),
+            conversation_id: Some(conv_id.clone()),
+            parent_task_id: None,
+            title: "Review Q4 Landing Copy".to_string(),
+            brief_md: "Draft copy for review".to_string(),
+            assignee_agent_def_id: Some(leader_def.id.clone()),
+            status: Some("review".to_string()),
+            priority: 1,
+            deadline: None,
+            deliverable_spec: None,
+        })
+        .unwrap();
+
+    let (_, task_get_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 15,
+            "method": "tools/call",
+            "params": { "name": "task_get", "arguments": { "taskId": sample_task.id } }
+        })),
+    )
+    .await;
+    assert_eq!(task_get_res["result"]["structuredContent"]["task"]["status"], json!("review"));
+
+    let (_, task_rev_res) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 16,
+            "method": "tools/call",
+            "params": { "name": "task_review", "arguments": { "taskId": sample_task.id, "decision": "approve", "note": "Looks great" } }
+        })),
+    )
+    .await;
+    assert_eq!(task_rev_res["result"]["structuredContent"]["task"]["status"], json!("done"));
+
+    // Resources (marketing://skill, marketing://status) & Prompts (prompts/list, prompts/get).
+    let (_, res_skill) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 17,
+            "method": "resources/read",
+            "params": { "uri": "marketing://skill" }
+        })),
+    )
+    .await;
+    let skill_text = res_skill["result"]["contents"][0]["text"].as_str().unwrap();
+    assert!(skill_text.contains("Acme MCP Co"));
+    assert!(!skill_text.contains("{{COMPANY_NAME}}"));
+
+    let (_, res_status) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 18,
+            "method": "resources/read",
+            "params": { "uri": "marketing://status" }
+        })),
+    )
+    .await;
+    assert!(res_status["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Acme MCP Co"));
+
+    let (_, prompts_list) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({ "jsonrpc": "2.0", "id": 19, "method": "prompts/list" })),
+    )
+    .await;
+    assert_eq!(prompts_list["result"]["prompts"].as_array().unwrap().len(), 4);
+
+    let (_, prompt_get) = call_mcp(
+        Method::POST,
+        &mcp_a,
+        Some(&full_plain),
+        Some(json!({
+            "jsonrpc": "2.0",
+            "id": 20,
+            "method": "prompts/get",
+            "params": { "name": "marketing_brief", "arguments": { "goal": "Grow B2B leads 2x" } }
+        })),
+    )
+    .await;
+    assert!(prompt_get["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap()
+        .contains("Grow B2B leads 2x"));
+
+    // Setup JSON, SKILL.md, and SKILL.zip download endpoints (accessible to member Bob as well).
+    let (st, _, setup_body) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{company_a_id}/mcp/setup"),
+        Some(&bob_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(setup_body["toolCount"], json!(26));
+    assert_eq!(setup_body["clientConfigs"].as_array().unwrap().len(), 5);
+    assert!(setup_body["skillMd"].as_str().unwrap().contains("Acme MCP Co"));
+
+    let skill_md_req = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/api/companies/{company_a_id}/mcp/skill.md"))
+        .header(header::COOKIE, &bob_cookie)
+        .body(Body::empty())
+        .unwrap();
+    let skill_md_resp = app.clone().oneshot(skill_md_req).await.unwrap();
+    assert_eq!(skill_md_resp.status(), StatusCode::OK);
+    let skill_md_bytes = to_bytes(skill_md_resp.into_body(), usize::MAX).await.unwrap();
+    let skill_md_str = String::from_utf8(skill_md_bytes.to_vec()).unwrap();
+    assert!(skill_md_str.contains("Acme MCP Co"));
+    assert!(!skill_md_str.contains("{{ENDPOINT_URL}}"));
+
+    let skill_zip_req = Request::builder()
+        .method(Method::GET)
+        .uri(format!("/api/companies/{company_a_id}/mcp/skill.zip"))
+        .header(header::COOKIE, &bob_cookie)
+        .body(Body::empty())
+        .unwrap();
+    let skill_zip_resp = app.clone().oneshot(skill_zip_req).await.unwrap();
+    assert_eq!(skill_zip_resp.status(), StatusCode::OK);
+    let zip_bytes = to_bytes(skill_zip_resp.into_body(), usize::MAX).await.unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes.to_vec())).unwrap();
+    assert_eq!(archive.len(), 2);
+    let mut zipped_skill = String::new();
+    archive
+        .by_name("marketing-agent-mcp/SKILL.md")
+        .unwrap()
+        .read_to_string(&mut zipped_skill)
+        .unwrap();
+    assert!(zipped_skill.contains("Acme MCP Co"));
+    assert!(!zipped_skill.contains("{{COMPANY_ID}}"));
+    let mut zipped_ref = String::new();
+    archive
+        .by_name("marketing-agent-mcp/references/tools-reference.md")
+        .unwrap()
+        .read_to_string(&mut zipped_ref)
+        .unwrap();
+    assert!(zipped_ref.contains("office_dispatch_task"));
+
+    // Revoking full token immediately causes 401 Unauthorized on /mcp/{company_a_id}.
+    let (st, _, _) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{company_a_id}/mcp-tokens/{full_id}/revoke"),
+        Some(&alice_cookie),
+        None,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        call_mcp(Method::POST, &mcp_a, Some(&full_plain), Some(json!({ "jsonrpc": "2.0", "id": 21, "method": "ping" }))).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Deleting read-only token removes it cleanly.
+    let (st, _, _) = send(
+        &app,
+        Method::DELETE,
+        &format!("/api/companies/{company_a_id}/mcp-tokens/{ro_id}"),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (_, _, listed_after) = send(&app, Method::GET, &tokens_url, Some(&alice_cookie), None, None).await;
+    assert_eq!(listed_after["tokens"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn gsc_oauth_refresh_multi_project_sync_opportunities_inspect_kb_and_mcp() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+
+    let state = test_state();
+    let app = build_router(state.clone());
+
+    // Verify migration 0036_gsc_properties_and_snapshots is applied.
+    let (st, _, status_body) = send(&app, Method::GET, "/api/system/status", None, None, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(status_body["appliedMigrations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m.as_str() == Some("0036_gsc_properties_and_snapshots")));
+
+    // Spin up an offline mock Google OAuth + Search Console API server on an ephemeral local port.
+    let refresh_hits = Arc::new(AtomicUsize::new(0));
+    let refresh_hits_srv = refresh_hits.clone();
+
+    let mock_google = axum::Router::new()
+        .route(
+            "/oauth2/token",
+            axum::routing::post(move || {
+                let hits = refresh_hits_srv.clone();
+                async move {
+                    hits.fetch_add(1, Ordering::SeqCst);
+                    axum::Json(json!({
+                        "access_token": "fresh-gsc-access-token",
+                        "expires_in": 3600,
+                        "token_type": "Bearer"
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/webmasters/v3/sites",
+            axum::routing::get(|headers: axum::http::HeaderMap| async move {
+                let auth = headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if auth != "Bearer fresh-gsc-access-token" {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        axum::Json(json!({ "error": { "message": "Token expired" } })),
+                    );
+                }
+                (
+                    StatusCode::OK,
+                    axum::Json(json!({
+                        "siteEntry": [
+                            { "siteUrl": "sc-domain:acme.vn", "permissionLevel": "siteOwner" },
+                            { "siteUrl": "https://blog.acme.vn/", "permissionLevel": "siteFullUser" },
+                            { "siteUrl": "https://unverified.acme.vn/", "permissionLevel": "siteUnverifiedUser" }
+                        ]
+                    })),
+                )
+            }),
+        )
+        .route(
+            "/webmasters/v3/sites/{site}/searchAnalytics/query",
+            axum::routing::post(|headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                let auth = headers
+                    .get(header::AUTHORIZATION)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("");
+                if auth != "Bearer fresh-gsc-access-token" {
+                    return (
+                        StatusCode::UNAUTHORIZED,
+                        axum::Json(json!({ "error": { "message": "Unauthorized" } })),
+                    );
+                }
+                let dims: Vec<&str> = body
+                    .get("dimensions")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+                let start = body.get("startDate").and_then(Value::as_str).unwrap_or("");
+                let (cur_start, _, _, _) =
+                    ma_tools::gsc::compute_comparison_windows(chrono::Utc::now().date_naive(), 28);
+                let is_current = start == cur_start;
+
+                let rows = match dims.as_slice() {
+                    ["date"] => {
+                        if is_current {
+                            json!([
+                                { "keys": [cur_start], "clicks": 80, "impressions": 2000, "ctr": 0.04, "position": 6.5 }
+                            ])
+                        } else {
+                            json!([
+                                { "keys": [start], "clicks": 60, "impressions": 1600, "ctr": 0.0375, "position": 7.5 }
+                            ])
+                        }
+                    }
+                    ["query"] => {
+                        if is_current {
+                            json!([
+                                // Striking distance (pos 7.2, 400 imp)
+                                { "keys": ["crm cho spa"], "clicks": 14, "impressions": 400, "ctr": 0.035, "position": 7.2 },
+                                // Content gap (pos 17.5, 350 imp, landing on homepage)
+                                { "keys": ["bang gia phan mem spa"], "clicks": 3, "impressions": 350, "ctr": 0.0085, "position": 17.5 }
+                            ])
+                        } else {
+                            json!([
+                                { "keys": ["crm cho spa"], "clicks": 10, "impressions": 300, "ctr": 0.033, "position": 8.4 },
+                                { "keys": ["bang gia phan mem spa"], "clicks": 2, "impressions": 250, "ctr": 0.008, "position": 19.0 }
+                            ])
+                        }
+                    }
+                    ["page"] => {
+                        if is_current {
+                            json!([
+                                // Low CTR at pos 2.4 (2% < 8%) AND content decay (50 -> 20 clicks)
+                                { "keys": ["https://acme.vn/crm-spa"], "clicks": 20, "impressions": 1000, "ctr": 0.02, "position": 2.4 },
+                                { "keys": ["https://acme.vn/"], "clicks": 15, "impressions": 500, "ctr": 0.03, "position": 14.0 }
+                            ])
+                        } else {
+                            json!([
+                                { "keys": ["https://acme.vn/crm-spa"], "clicks": 50, "impressions": 1100, "ctr": 0.045, "position": 1.9 },
+                                { "keys": ["https://acme.vn/"], "clicks": 14, "impressions": 450, "ctr": 0.031, "position": 14.5 }
+                            ])
+                        }
+                    }
+                    ["query", "page"] => {
+                        json!([
+                            { "keys": ["crm cho spa", "https://acme.vn/crm-spa"], "clicks": 14, "impressions": 400, "ctr": 0.035, "position": 7.2 },
+                            { "keys": ["bang gia phan mem spa", "https://acme.vn/"], "clicks": 3, "impressions": 350, "ctr": 0.0085, "position": 17.5 },
+                            // Cannibalization: same query split across 2 URLs
+                            { "keys": ["phan mem quan ly spa", "https://acme.vn/crm-spa"], "clicks": 12, "impressions": 300, "ctr": 0.04, "position": 6.0 },
+                            { "keys": ["phan mem quan ly spa", "https://acme.vn/blog/spa-app"], "clicks": 7, "impressions": 200, "ctr": 0.035, "position": 8.0 }
+                        ])
+                    }
+                    ["device"] => {
+                        json!([
+                            { "keys": ["MOBILE"], "clicks": 50, "impressions": 1300, "ctr": 0.038, "position": 6.4 },
+                            { "keys": ["DESKTOP"], "clicks": 30, "impressions": 700, "ctr": 0.042, "position": 6.8 }
+                        ])
+                    }
+                    _ => json!([]),
+                };
+                (StatusCode::OK, axum::Json(json!({ "rows": rows })))
+            }),
+        )
+        .route(
+            "/v1/urlInspection/index:inspect",
+            axum::routing::post(|axum::Json(body): axum::Json<Value>| async move {
+                let inspected = body.get("inspectionUrl").and_then(Value::as_str).unwrap_or("");
+                (
+                    StatusCode::OK,
+                    axum::Json(json!({
+                        "inspectionResult": {
+                            "inspectionResultLink": "https://search.google.com/search-console/inspect",
+                            "indexStatusResult": {
+                                "verdict": "PASS",
+                                "coverageState": "Submitted and indexed",
+                                "indexingState": "INDEXING_ALLOWED",
+                                "robotsTxtState": "ALLOWED",
+                                "pageFetchState": "SUCCESSFUL",
+                                "googleCanonical": inspected,
+                                "userCanonical": inspected,
+                                "lastCrawlTime": "2026-12-15T10:00:00Z",
+                                "crawledAs": "MOBILE"
+                            },
+                            "mobileUsabilityResult": { "verdict": "PASS" }
+                        }
+                    })),
+                )
+            }),
+        );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, mock_google).await;
+    });
+    let mock_base = format!("http://{addr}");
+    std::env::set_var("GSC_API_BASE_URL", &mock_base);
+    std::env::set_var("GSC_OAUTH_TOKEN_URL", format!("{mock_base}/oauth2/token"));
+
+    // Create owner Alice (Company A), member Bob (Company A), and outsider Carol (Company B).
+    let alice = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "alice-gsc@example.com".into(),
+            password: "secret-password-1".into(),
+            name: "Alice GSC".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let bob = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "bob-gsc@example.com".into(),
+            password: "secret-password-2".into(),
+            name: "Bob GSC".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let _carol = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "carol-gsc@example.com".into(),
+            password: "secret-password-3".into(),
+            name: "Carol GSC".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+
+    let login = |email: &'static str, password: &'static str| {
+        let app = app.clone();
+        async move {
+            let (st, cookie, _) = send(
+                &app,
+                Method::POST,
+                "/api/auth/login",
+                None,
+                None,
+                Some(json!({ "email": email, "password": password })),
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK);
+            cookie.expect("cookie")
+        }
+    };
+    let alice_cookie = login("alice-gsc@example.com", "secret-password-1").await;
+    let bob_cookie = login("bob-gsc@example.com", "secret-password-2").await;
+    let carol_cookie = login("carol-gsc@example.com", "secret-password-3").await;
+
+    let (st, _, comp_res) = send(
+        &app,
+        Method::POST,
+        "/api/companies",
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "name": "Acme GSC Co" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let cid = comp_res["company"]["id"].as_str().unwrap().to_string();
+    state.repos.auth.add_membership(&cid, &bob.id, "member").unwrap();
+
+    // Seed a matching WordPress site so adding `sc-domain:acme.vn` auto-links it.
+    let wp_site = state
+        .repos
+        .wordpress
+        .create_site(
+            &cid,
+            "Acme WP Prod",
+            "https://www.acme.vn",
+            "production",
+            "wpadmin",
+            "app-pass-123",
+            None,
+            None,
+        )
+        .unwrap();
+
+    // Seed OAuth integration with an EXPIRED access token to prove auto-refresh works end-to-end.
+    state
+        .repos
+        .accounting
+        .upsert_integration(
+            &cid,
+            "google-search-console",
+            "Google Search Console",
+            &json!({
+                "authMode": "oauth",
+                "clientId": "test-client-id",
+                "clientSecret": "test-client-secret",
+                "accessToken": "expired-token",
+                "refreshToken": "valid-refresh-token"
+            }),
+            "connected",
+        )
+        .unwrap();
+
+    // Tenant anti-enumeration (outsider -> 404) and RBAC (member -> 403 on write).
+    assert_eq!(
+        send(&app, Method::GET, &format!("/api/companies/{cid}/gsc/status"), Some(&carol_cookie), None, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(
+            &app,
+            Method::POST,
+            &format!("/api/companies/{cid}/gsc/properties"),
+            Some(&bob_cookie),
+            None,
+            Some(json!({ "siteUrl": "sc-domain:acme.vn" })),
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+
+    // Invalid Service Account JSON is rejected cleanly with 400.
+    assert_eq!(
+        send(
+            &app,
+            Method::POST,
+            &format!("/api/companies/{cid}/gsc/service-account"),
+            Some(&alice_cookie),
+            None,
+            Some(json!({ "serviceAccountJson": "{\"type\":\"service_account\",\"client_email\":\"x@y.com\",\"private_key\":\"bad\"}" })),
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+
+    // Discover properties: expired token triggers 401 -> automatic refresh -> returns 2 verified sites (skips unverified).
+    let (st, _, disc) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{cid}/gsc/properties/discover"),
+        Some(&alice_cookie),
+        None,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(refresh_hits.load(Ordering::SeqCst), 1);
+    let disc_sites = disc["sites"].as_array().unwrap();
+    assert_eq!(disc_sites.len(), 2);
+
+    // Bind 2 properties (multi-project!) and verify auto-link to matching WordPress site.
+    let (st, _, p1_res) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{cid}/gsc/properties"),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "siteUrl": "sc-domain:acme.vn", "label": "Acme Main", "permissionLevel": "siteOwner" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let p1_id = p1_res["property"]["id"].as_str().unwrap().to_string();
+    assert_eq!(p1_res["property"]["isDefault"], json!(true));
+    assert_eq!(p1_res["property"]["wordpressSiteId"], json!(wp_site.id));
+
+    let (st, _, p2_res) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{cid}/gsc/properties"),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "siteUrl": "https://blog.acme.vn/", "label": "Acme Blog" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(p2_res["property"]["isDefault"], json!(false));
+
+    // Sync 28d snapshot as regular member Bob -> computes 2-period KPIs & all 5 SEO opportunity types!
+    let (st, _, sync_res) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{cid}/gsc/properties/{p1_id}/sync"),
+        Some(&bob_cookie),
+        None,
+        Some(json!({ "rangeDays": 28 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let snap = &sync_res["snapshot"];
+    assert_eq!(snap["summary"]["clicks"], json!(80.0));
+    assert_eq!(snap["summary"]["prevClicks"], json!(60.0));
+    let opp_kinds: Vec<&str> = snap["opportunities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|o| o["kind"].as_str())
+        .collect();
+    assert!(opp_kinds.contains(&"striking_distance"));
+    assert!(opp_kinds.contains(&"low_ctr"));
+    assert!(opp_kinds.contains(&"content_decay"));
+    assert!(opp_kinds.contains(&"content_gap"));
+    assert!(opp_kinds.contains(&"cannibalization"));
+
+    // Cached analytics endpoint returns the synced snapshot.
+    let (st, _, analytics_res) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{cid}/gsc/properties/{p1_id}/analytics?rangeDays=28"),
+        Some(&bob_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(analytics_res["snapshot"]["summary"]["clicks"], json!(80.0));
+
+    // URL Inspection API returns live PASS verdict.
+    let (st, _, insp_res) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{cid}/gsc/properties/{p1_id}/inspect-url"),
+        Some(&bob_cookie),
+        None,
+        Some(json!({ "url": "https://acme.vn/crm-spa" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(insp_res["inspection"]["verdict"], json!("PASS"));
+    assert_eq!(
+        insp_res["inspection"]["googleCanonical"],
+        json!("https://acme.vn/crm-spa")
+    );
+
+    // Export GSC report to Knowledge Base (40-du-lieu).
+    let (st, _, kb_res) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{cid}/gsc/properties/{p1_id}/export-kb"),
+        Some(&bob_cookie),
+        None,
+        Some(json!({ "rangeDays": 28 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(kb_res["document"]["category"], json!("40-du-lieu"));
+    assert!(kb_res["document"]["path"].as_str().unwrap().starts_with("40-du-lieu/gsc-"));
+
+    // Real agent tools (`gsc_query`, `gsc_inspect_url`, `gsc_opportunities`) work for `seo-technical`.
+    let seo_agent = state.repos.team.resolve_agent(&cid, "seo-technical").unwrap();
+    let tool_ctx = ma_tools::ToolContext {
+        company_id: cid.clone(),
+        actor_user_id: Some(alice.id.clone()),
+        agent: seo_agent,
+        task_id: None,
+        conversation_id: None,
+    };
+    let q_out = state
+        .tools
+        .execute("gsc_query", &json!({ "dimensions": ["query"] }), &tool_ctx)
+        .await;
+    assert!(!q_out.is_error, "gsc_query failed: {}", q_out.content);
+    assert!(q_out.content.contains("crm cho spa"));
+
+    let i_out = state
+        .tools
+        .execute("gsc_inspect_url", &json!({ "url": "https://acme.vn/crm-spa" }), &tool_ctx)
+        .await;
+    assert!(!i_out.is_error, "gsc_inspect_url failed: {}", i_out.content);
+    assert!(i_out.content.contains("PASS"));
+
+    let o_out = state
+        .tools
+        .execute("gsc_opportunities", &json!({ "rangeDays": 28 }), &tool_ctx)
+        .await;
+    assert!(!o_out.is_error, "gsc_opportunities failed: {}", o_out.content);
+    assert!(o_out.content.contains("striking_distance"));
+
+    // External agents via Inbound MCP can list properties, query GSC, and inspect opportunities.
+    let (_, _, tok_res) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{cid}/mcp-tokens"),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "name": "GSC MCP Reader", "scopes": ["tasks:read"] })),
+    )
+    .await;
+    let plain_tok = tok_res["plainToken"].as_str().unwrap().to_string();
+
+    for (id, tool_name, args) in [
+        (1, "gsc_list_properties", json!({})),
+        (2, "gsc_query", json!({ "dimensions": ["query"] })),
+        (3, "gsc_opportunities", json!({ "rangeDays": 28 })),
+    ] {
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri(format!("/mcp/{cid}"))
+            .header(header::AUTHORIZATION, format!("Bearer {plain_tok}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "method": "tools/call",
+                    "params": { "name": tool_name, "arguments": args }
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+        let val: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(val["result"]["isError"], json!(false), "MCP {tool_name} failed: {val}");
+    }
+
+    std::env::remove_var("GSC_API_BASE_URL");
+    std::env::remove_var("GSC_OAUTH_TOKEN_URL");
+}

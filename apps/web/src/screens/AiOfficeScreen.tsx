@@ -9,12 +9,14 @@ import { arrangeOfficeRooms } from '../components/office/office-motion.ts'
 import { useOfficeMotion, useReducedOfficeMotion } from '../components/office/useOfficeMotion.ts'
 import { api } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
-import { useOfficeRealtime } from '../lib/useOfficeRealtime.ts'
+import { useOfficeRealtime, type OfficeLiveTelemetryEvent } from '../lib/useOfficeRealtime.ts'
 import { OfficeCampusCanvas } from '../components/office/OfficeCampusCanvas.tsx'
+import { OfficeWorkflowCanvas } from '../components/office/OfficeWorkflowCanvas.tsx'
+import type { OfficeRoleTelemetry } from '../components/office/office-workflow-graph.ts'
 import { OfficePersonnelDock } from '../components/office/OfficePersonnelDock.tsx'
 import { OfficeTaskDispatchDrawer } from '../components/office/OfficeTaskDispatchDrawer.tsx'
 import { OfficeAgentDeskModal } from '../components/office/OfficeAgentDeskModal.tsx'
-import { OfficeViewportControls } from '../components/office/OfficeViewportControls.tsx'
+import { OfficeViewportControls, type OfficeViewMode } from '../components/office/OfficeViewportControls.tsx'
 import type { OfficeFilterStatus } from '../components/office/office-roles.ts'
 import type { RouteId } from '../Shell.tsx'
 import '../components/office/office.css'
@@ -25,11 +27,34 @@ export interface AiOfficeScreenProps {
   readonly onNavigate?: (route: RouteId) => void
 }
 
+const VIEW_MODE_STORAGE_KEY = 'ma_office_view_mode'
+
+function readInitialViewMode(): OfficeViewMode {
+  if (typeof window !== 'undefined') {
+    const clean = window.location.hash.replace(/^#\/?/, '')
+    const [path, query = ''] = clean.split('?')
+    if (path === 'van-phong') {
+      const param = new URLSearchParams(query).get('view')
+      if (param === 'workflow' || param === 'campus' || param === 'floorplan') return param
+    }
+    try {
+      const saved = window.localStorage?.getItem(VIEW_MODE_STORAGE_KEY)
+      if (saved === 'workflow' || saved === 'campus' || saved === 'floorplan') return saved
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  return 'workflow'
+}
+
 /** Live visual campus showing marketing agents, rooms, status, and exchanges. */
 export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): ReactNode {
   const { t, locale } = useI18n()
   const reducedMotion = useReducedOfficeMotion()
   const [liveInteractions, setLiveInteractions] = useState<readonly OfficeInteraction[]>([])
+  const [liveTelemetry, setLiveTelemetry] = useState<Record<string, OfficeRoleTelemetry>>({})
+  const [liveFeed, setLiveFeed] = useState<readonly OfficeLiveTelemetryEvent[]>([])
+  const [focusRoleTrigger, setFocusRoleTrigger] = useState<{ readonly role: string; readonly seq: number } | null>(null)
   const currentCompany = useRef(companyId)
   currentCompany.current = companyId
   const requestSequence = useRef(0)
@@ -38,6 +63,9 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
   translate.current = t
   useEffect(() => {
     setLiveInteractions([])
+    setLiveTelemetry({})
+    setLiveFeed([])
+    setFocusRoleTrigger(null)
     setData(null)
     setError(null)
     setLoading(true)
@@ -53,8 +81,21 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
   // Viewport camera state
   const [zoom, setZoom] = useState(1.1)
   const [pan, setPan] = useState({ x: 0, y: 0 })
-  const [viewMode, setViewMode] = useState<'campus' | 'floorplan'>('campus')
+  const [viewMode, setViewModeState] = useState<OfficeViewMode>(readInitialViewMode)
   const [filterStatus, setFilterStatus] = useState<OfficeFilterStatus>('all')
+
+  const setViewMode = useCallback((next: OfficeViewMode) => {
+    setViewModeState(next)
+    try {
+      window.localStorage?.setItem(VIEW_MODE_STORAGE_KEY, next)
+    } catch {
+      // Ignore storage errors.
+    }
+    const nextHash = next === 'workflow' ? '#/van-phong' : `#/van-phong?view=${next}`
+    if (window.location.hash !== nextHash) {
+      history.replaceState(null, '', nextHash)
+    }
+  }, [])
 
   // Selected agent and overlays
   const [selectedRole, setSelectedRole] = useState<string | null>(null)
@@ -83,12 +124,50 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
     void loadOverview()
   }, [loadOverview])
 
+  const handleTelemetry = useCallback((ev: OfficeLiveTelemetryEvent) => {
+    setLiveFeed((prev) => [ev, ...prev.filter((item) => item.id !== ev.id)].slice(0, 30))
+    const role = ev.role ?? ev.from
+    if (!role) return
+    const now = Date.now()
+    setLiveTelemetry((prev) => {
+      const curr: OfficeRoleTelemetry = prev[role] ?? {
+        thinking: false,
+        activeTools: [],
+        updatedAt: now,
+      }
+      if (ev.type === 'model.started' || ev.type === 'leader.thinking') {
+        return { ...prev, [role]: { ...curr, thinking: true, ...(ev.model ? { model: ev.model } : {}), updatedAt: now } }
+      }
+      if (ev.type === 'model.finished' || ev.type === 'leader.replied') {
+        return { ...prev, [role]: { ...curr, thinking: false, updatedAt: now } }
+      }
+      if (ev.type === 'tool.started' && ev.toolName) {
+        const nextTools = curr.activeTools.includes(ev.toolName) ? curr.activeTools : [ev.toolName, ...curr.activeTools].slice(0, 4)
+        return { ...prev, [role]: { ...curr, activeTools: nextTools, updatedAt: now } }
+      }
+      if (ev.type === 'tool.finished' && ev.toolName) {
+        return {
+          ...prev,
+          [role]: { ...curr, activeTools: curr.activeTools.filter((name) => name !== ev.toolName), updatedAt: now },
+        }
+      }
+      if (ev.type === 'run.finished') {
+        return { ...prev, [role]: { ...curr, thinking: false, activeTools: [], updatedAt: now } }
+      }
+      if (ev.type === 'office.ping') {
+        return { ...prev, [role]: { ...curr, lastPingAt: now, updatedAt: now } }
+      }
+      return { ...prev, [role]: { ...curr, updatedAt: now } }
+    })
+  }, [])
+
   // Real-time synchronization
   const { connectionStatus, manualRefresh } = useOfficeRealtime({
     companyId,
     onRefresh: loadOverview,
     onInteraction: (interaction) =>
       setLiveInteractions((previous) => [...previous.filter((item) => item.messageId !== interaction.messageId), interaction].slice(-100)),
+    onTelemetry: handleTelemetry,
   })
 
   // Camera pan and zoom helpers
@@ -118,9 +197,14 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
   }, [data?.recentInteractions, liveInteractions])
   const { poses, meetings } = useOfficeMotion(companyId, data?.agents ?? [], allRooms, interactions, data !== null, reducedMotion)
 
-  // Selecting an agent from the dock centers the camera on their room and opens the desk modal.
+  // Selecting an agent from the dock centers the camera on their room/node and opens the desk modal.
   const handleSelectAgentFromDock = useCallback((role: string) => {
     setSelectedRole(role)
+    if (viewMode === 'workflow') {
+      setFocusRoleTrigger((prev) => ({ role, seq: (prev?.seq ?? 0) + 1 }))
+      setIsDeskModalOpen(true)
+      return
+    }
     const room = allRooms.find((r) => r.role === role)
     if (room) {
       const surface = document.querySelector('.office-render-surface')?.getBoundingClientRect()
@@ -167,6 +251,14 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
   const handleOpenTaskBoard = useCallback(() => {
     onNavigate?.('cong-viec')
   }, [onNavigate])
+
+  const handleOpenBlockedTask = useCallback(
+    (taskId: string) => {
+      window.location.hash = `#/cong-viec?task=${encodeURIComponent(taskId)}`
+      onNavigate?.('cong-viec')
+    },
+    [onNavigate],
+  )
 
   // Filter agents by status; keep every actor in the scene and dim non-matching roles.
   const filteredAgents = useMemo(() => {
@@ -294,53 +386,74 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
         onFilterChange={setFilterStatus}
       />
 
-      {/* 3D Isometric Campus Canvas */}
-      <OfficeCampusCanvas
-        rooms={allRooms}
-        agents={sceneAgents}
-        poses={poses}
-        reducedMotion={reducedMotion}
-        dimmedRoles={dimmedRoles}
-        selectedRole={selectedRole}
-        onSelectRoom={handleSelectRoomFromCanvas}
-        zoom={zoom}
-        pan={pan}
-        viewMode={viewMode}
-        onPanChange={setPan}
-        onZoomChange={setZoom}
-      />
+      {/* Live Workflow (n8n-style) or 3D Isometric / 2D Floorplan Campus Canvas */}
+      {viewMode === 'workflow' ? (
+        <OfficeWorkflowCanvas
+          companyId={companyId}
+          agents={sceneAgents}
+          rooms={allRooms}
+          interactions={interactions}
+          activeRuns={data?.activeRuns ?? []}
+          liveTelemetry={liveTelemetry}
+          liveFeed={liveFeed}
+          dimmedRoles={dimmedRoles}
+          selectedRole={selectedRole}
+          reducedMotion={reducedMotion}
+          focusRoleTrigger={focusRoleTrigger}
+          onSelectAgent={handleSelectRoomFromCanvas}
+          onDispatchAgent={(role) => handleOpenDispatch(role)}
+          onOpenBlockedTask={handleOpenBlockedTask}
+        />
+      ) : (
+        <>
+          <OfficeCampusCanvas
+            rooms={allRooms}
+            agents={sceneAgents}
+            poses={poses}
+            reducedMotion={reducedMotion}
+            dimmedRoles={dimmedRoles}
+            selectedRole={selectedRole}
+            onSelectRoom={handleSelectRoomFromCanvas}
+            zoom={zoom}
+            pan={pan}
+            viewMode={viewMode}
+            onPanChange={setPan}
+            onZoomChange={setZoom}
+          />
 
-      <aside className="office-exchanges" aria-label={t('office.exchanges.title')}>
-        <h2>{t('office.exchanges.title')} <span>{t('office.stats.realtime')}</span></h2>
-        <p>{t('office.exchanges.disclaimer')}</p>
-        {interactions.length === 0 && <div className="office-exchanges-empty">{t('office.exchanges.empty')}</div>}
-        <ol>
-          {interactions.slice(0, 4).map((interaction) => {
-            const from = sceneAgents.find((agent) => agent.role === interaction.from)
-            const to = sceneAgents.find((agent) => agent.role === interaction.to)
-            const active = meetings.some((meeting) => meeting.messageId === interaction.messageId)
-            return (
-              <li key={interaction.messageId} className={active ? 'is-active' : ''}>
-                <strong>{from?.personaName ?? interaction.from} <span>→</span> {to?.personaName ?? interaction.to}</strong>
-                <small>
-                  {t(`office.exchanges.kind.${interaction.kind}` as never)} ·{' '}
-                  {new Date(interaction.createdAt).toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })}
-                  {active ? ` · ${t('office.exchanges.meeting')}` : ''}
-                </small>
-              </li>
-            )
-          })}
-        </ol>
-      </aside>
-      {reducedMotion && meetings.length > 0 && (
-        <div className="office-reduced-meeting" role="status">
-          {meetings
-            .map(
-              (meeting) =>
-                `${sceneAgents.find((agent) => agent.role === meeting.from)?.personaName ?? meeting.from} ↔ ${sceneAgents.find((agent) => agent.role === meeting.to)?.personaName ?? meeting.to}`,
-            )
-            .join(' · ')}
-        </div>
+          <aside className="office-exchanges" aria-label={t('office.exchanges.title')}>
+            <h2>{t('office.exchanges.title')} <span>{t('office.stats.realtime')}</span></h2>
+            <p>{t('office.exchanges.disclaimer')}</p>
+            {interactions.length === 0 && <div className="office-exchanges-empty">{t('office.exchanges.empty')}</div>}
+            <ol>
+              {interactions.slice(0, 4).map((interaction) => {
+                const from = sceneAgents.find((agent) => agent.role === interaction.from)
+                const to = sceneAgents.find((agent) => agent.role === interaction.to)
+                const active = meetings.some((meeting) => meeting.messageId === interaction.messageId)
+                return (
+                  <li key={interaction.messageId} className={active ? 'is-active' : ''}>
+                    <strong>{from?.personaName ?? interaction.from} <span>→</span> {to?.personaName ?? interaction.to}</strong>
+                    <small>
+                      {t(`office.exchanges.kind.${interaction.kind}` as never)} ·{' '}
+                      {new Date(interaction.createdAt).toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                      {active ? ` · ${t('office.exchanges.meeting')}` : ''}
+                    </small>
+                  </li>
+                )
+              })}
+            </ol>
+          </aside>
+          {reducedMotion && meetings.length > 0 && (
+            <div className="office-reduced-meeting" role="status">
+              {meetings
+                .map(
+                  (meeting) =>
+                    `${sceneAgents.find((agent) => agent.role === meeting.from)?.personaName ?? meeting.from} ↔ ${sceneAgents.find((agent) => agent.role === meeting.to)?.personaName ?? meeting.to}`,
+                )
+                .join(' · ')}
+            </div>
+          )}
+        </>
       )}
 
       {/* Bottom Personnel Dock Bar */}

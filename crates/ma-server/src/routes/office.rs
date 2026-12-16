@@ -78,7 +78,8 @@ async fn overview(
 ) -> ApiResult<impl IntoResponse> {
     let user = require_auth_user(&ext, &headers)?;
     let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
-    let data = get_office_overview(&company_id, &state.repos)
+    let active_runs = state.events.company_activity(&company_id);
+    let data = get_office_overview(&company_id, &state.repos, active_runs)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     Ok(Json(data))
 }

@@ -33,11 +33,13 @@ import { en_socialBrowser } from './en/social-browser.ts'
 import { en_campaign } from './en/campaign.ts'
 import { en_office } from './en/office.ts'
 import { en_wordpress } from './en/wordpress.ts'
+import { en_gsc } from './en/gsc.ts'
 
 export const en = {
   ...en_office,
   ...en_content,
   ...en_wordpress,
+  ...en_gsc,
   'nav.wordpress': 'WordPress',
 
   ...en_socialBrowser,
