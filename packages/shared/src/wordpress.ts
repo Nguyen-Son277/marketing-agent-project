@@ -84,3 +84,11 @@ export interface WordpressJobView {
   createdAt: string
   updatedAt: string
 }
+
+export interface WordpressResourceItem {
+  readonly id: number
+  readonly title: string
+  readonly slug: string
+  readonly status: string
+  readonly link: string
+}

@@ -112,7 +112,10 @@ async fn preview(
     Json(link): Json<Link>,
 ) -> ApiResult<Json<Vec<Tab>>> {
     authorize(&state, &company, &ext, &headers, true)?;
-    Ok(Json(sheets::read(&sheets::sheet_id(&link.url)?).await?))
+    let id = sheets::sheet_id(&link.url)?;
+    Ok(Json(
+        sheets::read_for_company(&state.client, &state.repos, &company, &id).await?,
+    ))
 }
 async fn add(
     State(state): State<AppState>,
@@ -130,7 +133,7 @@ async fn add(
         return Err(mapping_error().into());
     }
     let id = sheets::sheet_id(&body.url)?;
-    let tabs = sheets::read(&id).await?;
+    let tabs = sheets::read_for_company(&state.client, &state.repos, &company, &id).await?;
     let source = Source {
         id: new_id(),
         sheet_id: id,
@@ -165,7 +168,8 @@ async fn refresh(
 ) -> ApiResult<Json<Workbook>> {
     authorize(&state, &company, &ext, &headers, false)?;
     let (mut source, _) = state.repos.content_source(&company, &id)?;
-    let tabs = sheets::read(&source.sheet_id).await?;
+    let tabs =
+        sheets::read_for_company(&state.client, &state.repos, &company, &source.sheet_id).await?;
     let updated = now_iso();
     state
         .repos

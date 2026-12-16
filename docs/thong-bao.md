@@ -26,7 +26,13 @@
 - Giữ nguyên cơ chế chặn chi phí hiện tại. Dự án hiện có khác biệt giữa ngày UTC của CostMeter và cửa sổ 24 giờ của phần tổng quan/preflight; cảnh báo theo CostMeter, không thay đổi cách tổng quan hiện số liệu.
 - Không tạo thông báo hồi tố cho các lượt chạy trước khi tính năng được cài. Không gửi email, Telegram hoặc SMS.
 - Nội dung thông báo không chứa prompt, đầu ra model hoặc lỗi provider thô. Mở màn hình liên quan để xem chi tiết theo quyền hiện tại. Nội dung sự kiện hiện hiển thị song ngữ; các nút và nhãn theo ngôn ngữ giao diện.
-- Nhóm “cần xử lý” hiện gồm lượt chạy agent thất bại. Chưa phát sự kiện riêng cho bước duyệt công việc hoặc tác vụ bị chặn trước khi có lượt chạy.
+- Nhóm “cần xử lý” (`actionRequired`) phát sự kiện chống trùng (`dedupe_key`) kèm đường dẫn nhảy thẳng tới đúng mục cho đầy đủ các tình huống chờ con người:
+  1. Lượt chạy agent thất bại.
+  2. Công việc chuyển sang trạng thái chờ duyệt (`review`) hoặc bị chặn (`blocked`) → `#/cong-viec?task=<id>`.
+  3. Tác vụ WordPress chờ duyệt xóa trên production (`awaiting_approval`) hoặc chưa chắc chắn (`uncertain`) → `#/wordpress?siteId=<siteId>`.
+  4. Tác vụ Trình duyệt tự động tạm dừng chờ người đăng nhập/xác nhận (`waiting_human`) → `#/trinh-duyet-xa-hoi`.
+  5. Tài liệu Kho kiến thức phân loại tự động thất bại (`failed`) → `#/kho-kien-thuc`.
+- Song song với Chuông thông báo, Trang chủ (`GET /api/companies/:companyId/dashboard`) tổng hợp trực tiếp mảng `actionItems` vào thẻ **Việc cần bạn xử lý (Action Inbox)** cho cả 5 nguồn trên cùng cảnh báo ngân sách ngày (>= 80%).
 - Nếu ghi thông báo gặp lỗi DB, chi phí đã phát sinh vẫn được ghi nhận; chưa có outbox để tự gửi lại thông báo bị lỗi.
 
 ## API

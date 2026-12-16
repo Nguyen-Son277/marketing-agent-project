@@ -59,6 +59,7 @@ export function Skills({ companyId }: { companyId: string }) {
   const visible = counts[Number(filter)]!.filter(s => (!category || category === s.category) && (!role || s.roles.includes(role)) && [s.name, s.title, s.description].join(' ').toLowerCase().includes(search.toLowerCase()))
   return <section className="skills">
     <header className="sk-row"><div className="sk-grow"><h1>{l('Quản lý kỹ năng', 'Skill manager')}</h1><small>{l('Xây dựng và kiểm thử hướng dẫn làm việc cho đội AI.', 'Build and test instructions for your AI team.')}</small></div>
+      <a href="#/doi-agent" style={{ fontSize: 13, alignSelf: 'center' }}>← {l('Đội agent', 'Agent team')}</a>
       {manage && <><button onClick={() => setMode('import')}>↑ {l('Nhập kỹ năng', 'Import skills')}</button><button className="sk-primary" onClick={() => create()}>＋ {l('Tạo kỹ năng', 'New skill')}</button></>}
     </header>
     {error && <p role="alert">{error}</p>}

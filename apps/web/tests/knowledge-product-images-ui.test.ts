@@ -12,12 +12,11 @@ describe('knowledge product images per company UI', () => {
   const css = read('../src/styles.css')
   const session = read('../src/lib/session.tsx')
 
-  it('exposes company switching and active company identification', () => {
+  it('exposes active company identification without duplicating the global header switcher', () => {
     expect(screen).toContain('useOptionalSession')
     expect(screen).toContain('className="knowledge-company-bar"')
     expect(screen).toContain('knowledge.activeCompany')
-    expect(screen).toContain('knowledge.switchCompany')
-    expect(screen).toContain('session.selectCompany')
+    expect(screen).not.toContain('session.selectCompany')
     expect(session).toContain('export function useOptionalSession')
   })
 

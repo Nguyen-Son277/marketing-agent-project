@@ -70,6 +70,19 @@ export interface CompanySummary {
   readonly role: CompanyRole
 }
 
+export interface CompanyMemberView {
+  readonly id: string
+  readonly userId: string
+  readonly email: string
+  readonly name: string
+  readonly role: CompanyRole
+  readonly createdAt: string
+}
+
+export interface CompanyMembersResponse {
+  readonly members: readonly CompanyMemberView[]
+}
+
 export interface MeResponse {
   readonly user: {
     readonly id: string
@@ -532,6 +545,25 @@ export interface ReviewTaskResponse {
   readonly decision: 'approve' | 'request_changes' | 'cancel'
 }
 
+/** Response returned when manually queuing a task for execution or re-run. */
+export interface RunTaskResponse {
+  readonly task: TaskView
+  readonly queued: boolean
+}
+
+/** Request payload to supply human clarification for a blocked or waiting task and resume it. */
+export interface RespondTaskBody {
+  readonly answer: string
+  readonly resumeDownstream?: boolean
+}
+
+/** Response returned after recording user clarification and queuing task resumption. */
+export interface RespondTaskResponse {
+  readonly task: TaskView
+  readonly queued: boolean
+  readonly downstreamCount: number
+}
+
 /* --------------------------------------------------------------- settings */
 
 export interface ProviderView {
@@ -617,6 +649,8 @@ export interface CostDayRow {
 
 export interface CostAgentRow {
   readonly agentDefId: string
+  readonly agentName?: string | null
+  readonly agentRole?: AgentRole | null
   readonly costUsd: number
   readonly runs: number
   readonly tokens: number
@@ -624,6 +658,7 @@ export interface CostAgentRow {
 
 export interface CostsResponse {
   readonly totals: { readonly tokensIn: number; readonly tokensOut: number; readonly costUsd: number; readonly runs: number }
+  readonly limits?: { readonly dailyCostUsd: number; readonly taskCostUsd: number; readonly usedTodayUsd: number }
   readonly daily: readonly CostDayRow[]
   readonly byAgent: readonly CostAgentRow[]
   readonly runs: readonly RunView[]
@@ -633,6 +668,8 @@ export interface RunView {
   readonly id: string
   readonly taskId: string | null
   readonly agentDefId: string
+  readonly agentName?: string | null
+  readonly agentRole?: AgentRole | null
   readonly modelId: string | null
   readonly status: RunStatus
   readonly tokensIn: number
@@ -677,6 +714,27 @@ export interface DiagramResponse {
 
 /* -------------------------------------------------------------- dashboard */
 
+export interface DashboardSetupReadiness {
+  readonly hasProvider: boolean
+  readonly hasModel: boolean
+  readonly leaderHasModel: boolean
+  readonly agentsWithModelCount: number
+  readonly agentsEnabledCount: number
+  readonly hasKnowledgeDocs: boolean
+  readonly ready: boolean
+}
+
+export interface DashboardActionItem {
+  readonly id: string
+  readonly kind: 'task_review' | 'task_blocked' | 'wordpress_approval' | 'browser_human' | 'kb_failed' | 'budget_alert'
+  readonly severity: 'info' | 'warning' | 'error'
+  readonly title: string
+  readonly detail: string
+  readonly link: string
+  readonly count?: number
+  readonly at?: string | null
+}
+
 export interface DashboardResponse {
   readonly company: { readonly id: string; readonly name: string; readonly slug: string; readonly role: CompanyRole }
   readonly counts: {
@@ -687,6 +745,8 @@ export interface DashboardResponse {
     readonly agentsTotal: number
   }
   readonly cost: { readonly today: number; readonly last30Days: number; readonly limitPerDay: number }
+  readonly setupReadiness?: DashboardSetupReadiness
+  readonly actionItems?: readonly DashboardActionItem[]
   readonly recentActivity: readonly { readonly at: string; readonly kind: string; readonly summary: string }[]
 }
 
@@ -853,6 +913,7 @@ export const API_ROUTES = {
   company: (id: string) => `/api/companies/${id}`,
   updateCompany: (id: string) => `/api/companies/${id}`,
   members: (id: string) => `/api/companies/${id}/members`,
+  member: (id: string, userId: string) => `/api/companies/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`,
   team: (id: string) => `/api/companies/${id}/team`,
   teamMember: (id: string, role: string) => `/api/companies/${id}/team/${role}`,
   knowledge: (id: string) => `/api/companies/${id}/knowledge`,
@@ -871,6 +932,8 @@ export const API_ROUTES = {
   tasks: (id: string) => `/api/companies/${id}/tasks`,
   task: (taskId: string) => `/api/tasks/${taskId}`,
   taskReview: (taskId: string) => `/api/tasks/${taskId}/review`,
+  taskRun: (taskId: string) => `/api/tasks/${taskId}/run`,
+  taskRespond: (taskId: string) => `/api/tasks/${taskId}/respond`,
   artifacts: (id: string) => `/api/companies/${id}/artifacts`,
   artifact: (artifactId: string) => `/api/artifacts/${artifactId}`,
   providers: (id: string) => `/api/companies/${id}/providers`,

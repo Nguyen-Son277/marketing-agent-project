@@ -60,4 +60,9 @@ export const vi_costs = {
   'costs.steps': 'Bước',
   'costs.error': 'Lỗi',
   'costs.empty': 'Chưa có dữ liệu chi phí.',
+  'costs.dailyBudgetTitle': 'Hạn mức ngân sách hôm nay',
+  'costs.dailyBudgetSummary': 'Đã dùng {{used}} / {{limit}} hôm nay · Trần mỗi việc: {{taskLimit}}',
+  'costs.openLimits': 'Giới hạn chi phí →',
+  'costs.openModels': 'Cập nhật giá model →',
+  'costs.openTeam': 'Đội agent →',
 } as const

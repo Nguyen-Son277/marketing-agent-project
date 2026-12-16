@@ -55,7 +55,14 @@ export function CreateCompanyForm({
   }
 
   return (
-    <div className="cot" style={{ gap: 10 }}>
+    <form
+      className="cot"
+      style={{ gap: 10 }}
+      onSubmit={(event) => {
+        event.preventDefault()
+        void handleCreate()
+      }}
+    >
       {title ? <div style={{ fontWeight: 650 }}>{title}</div> : null}
       {subtitle ? <p className="the__mo-ta" style={{ margin: 0 }}>{subtitle}</p> : null}
       <FormField label={t('companies.name')}>
@@ -72,10 +79,10 @@ export function CreateCompanyForm({
         </div>
       ) : null}
       <div>
-        <Button onClick={() => void handleCreate()} loading={creating} fullWidth disabled={name.trim().length === 0}>
+        <Button type="submit" loading={creating} fullWidth disabled={name.trim().length === 0}>
           {creating ? t('companies.creating') : (submitLabel ?? t('companies.create'))}
         </Button>
       </div>
-    </div>
+    </form>
   )
 }

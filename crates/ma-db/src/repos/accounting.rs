@@ -174,6 +174,21 @@ impl AccountingRepo {
         })
     }
 
+    /// Returns total USD cost across all persisted runs associated with `(company_id, task_id)`.
+    pub fn task_cost_usd(&self, company_id: &str, task_id: &str) -> AppResult<f64> {
+        self.db.with_conn(|conn| {
+            let total: f64 = conn
+                .query_row(
+                    "SELECT COALESCE(SUM(cost_usd), 0.0)
+                       FROM runs WHERE company_id = ?1 AND task_id = ?2",
+                    params![company_id, task_id],
+                    |r| r.get(0),
+                )
+                .map_err(map_sqlite_err)?;
+            Ok(total)
+        })
+    }
+
     /// Returns total tokens, cost, and run count for a single conversation.
     pub fn conversation_usage(&self, company_id: &str, conversation_id: &str) -> AppResult<(i64, i64, f64, i64)> {
         self.db.with_conn(|conn| {
@@ -233,6 +248,48 @@ impl AccountingRepo {
                 }
                 Ok(out)
             }
+        })
+    }
+
+    /// Lists recent runs for a company filtered by optional inclusive `from_day`..=`to_day` (`YYYY-MM-DD`).
+    pub fn list_runs_in_range(
+        &self,
+        company_id: &str,
+        from_day: Option<&str>,
+        to_day: Option<&str>,
+        limit: usize,
+    ) -> AppResult<Vec<RunRecord>> {
+        self.db.with_conn(|conn| {
+            let mut sql = String::from(
+                "SELECT id, company_id, task_id, conversation_id, agent_def_id, provider_id,
+                        model_id, status, tokens_in, tokens_out, cost_usd, latency_ms, steps,
+                        error, created_at
+                   FROM runs WHERE company_id = ?1",
+            );
+            let mut vals: Vec<rusqlite::types::Value> =
+                vec![rusqlite::types::Value::Text(company_id.to_string())];
+            if let Some(f) = from_day.filter(|s| !s.is_empty()) {
+                vals.push(rusqlite::types::Value::Text(f.to_string()));
+                sql.push_str(&format!(" AND substr(created_at, 1, 10) >= ?{}", vals.len()));
+            }
+            if let Some(t) = to_day.filter(|s| !s.is_empty()) {
+                vals.push(rusqlite::types::Value::Text(t.to_string()));
+                sql.push_str(&format!(" AND substr(created_at, 1, 10) <= ?{}", vals.len()));
+            }
+            vals.push(rusqlite::types::Value::Integer(limit.clamp(1, 500) as i64));
+            sql.push_str(&format!(
+                " ORDER BY created_at DESC, id DESC LIMIT ?{}",
+                vals.len()
+            ));
+            let mut stmt = conn.prepare(&sql).map_err(map_sqlite_err)?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(vals), row_to_run)
+                .map_err(map_sqlite_err)?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r.map_err(map_sqlite_err)?);
+            }
+            Ok(out)
         })
     }
 

@@ -222,6 +222,7 @@ async fn upload_knowledge(
     let mut title_opt: Option<String> = None;
     let mut product_opt: Option<String> = None;
     let mut brand_opt: Option<String> = None;
+    let mut description_opt: Option<String> = None;
     let mut tags: Vec<String> = Vec::new();
 
     while let Some(field) = multipart
@@ -271,6 +272,14 @@ async fn upload_knowledge(
                 if let Ok(t) = field.text().await {
                     if !t.trim().is_empty() {
                         brand_opt = Some(t.trim().to_string());
+                    }
+                }
+            }
+            "description" => {
+                if let Ok(t) = field.text().await {
+                    let trimmed = t.trim();
+                    if !trimmed.is_empty() {
+                        description_opt = Some(trimmed.chars().take(2000).collect());
                     }
                 }
             }
@@ -373,7 +382,7 @@ async fn upload_knowledge(
                 original_checksum: Some(checksum),
                 image_product: product_opt,
                 image_brand: brand_opt,
-                image_description: None,
+                image_description: description_opt,
                 image_analysis_status: if is_image {
                     Some("pending".to_string())
                 } else {

@@ -931,6 +931,18 @@ impl KnowledgeRepo {
         })
     }
 
+    /// Counts documents with failed background classification jobs for `company_id`.
+    pub fn count_failed_classification_jobs(&self, company_id: &str) -> AppResult<i64> {
+        self.db.with_conn(|conn| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM kb_classification_jobs WHERE company_id = ?1 AND status = 'failed'",
+                [company_id],
+                |r| r.get(0),
+            )
+            .map_err(map_sqlite_err)
+        })
+    }
+
     /// Recovers interrupted `'running'` classification jobs back to `'pending'` on startup.
     pub fn recover_running_classification_jobs(&self) -> AppResult<usize> {
         let now = now_iso();

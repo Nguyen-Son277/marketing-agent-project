@@ -1,6 +1,6 @@
 //! WordPress site management, capability probing, queued job approvals, and event audit routes.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{Extensions, HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, patch, post};
@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use ma_core::AppError;
-use ma_tools::{assert_public_url, probe_wordpress_site};
+use ma_tools::{assert_public_url, list_wordpress_resources, probe_wordpress_site};
 
 use crate::http::{
     require_auth_user, require_manage, require_member, require_membership, ApiError, ApiResult,
@@ -27,6 +27,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route(&format!("{base}/sites/{{site_id}}/test"), post(test_site))
         .route(&format!("{base}/sites/{{site_id}}/events"), get(site_events))
+        .route(
+            &format!("{base}/sites/{{site_id}}/resources"),
+            get(list_resources),
+        )
         .route(&format!("{base}/jobs"), get(list_jobs).post(create_job))
         .route(&format!("{base}/jobs/{{job_id}}"), get(get_job))
         .route(
@@ -67,7 +71,15 @@ struct CreateJobBody {
     resource: String,
     resource_id: Option<Value>,
     data: Value,
+    source_job_id: Option<String>,
+    urls: Option<Vec<String>>,
     idempotency_key: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ResourceListQuery {
+    resource: Option<String>,
+    search: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -221,6 +233,29 @@ async fn site_events(
     Ok(Json(json!({ "events": events })))
 }
 
+async fn list_resources(
+    State(state): State<AppState>,
+    Path((company_id, site_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+    Query(query): Query<ResourceListQuery>,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    let resource = query.resource.as_deref().unwrap_or("posts");
+    let items = list_wordpress_resources(
+        &state.client,
+        &state.repos,
+        &company_id,
+        &site_id,
+        resource,
+        query.search.as_deref(),
+    )
+    .await
+    .map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok(Json(json!({ "items": items })))
+}
+
 async fn list_jobs(
     State(state): State<AppState>,
     Path(company_id): Path<String>,
@@ -270,6 +305,8 @@ async fn create_job(
         "resource": body.resource,
         "resourceId": body.resource_id,
         "data": body.data,
+        "sourceJobId": body.source_job_id,
+        "urls": body.urls,
     });
     let idem = body.idempotency_key.unwrap_or_else(ma_core::new_id);
     let job = state

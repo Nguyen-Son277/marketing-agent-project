@@ -22,12 +22,12 @@ export function OfficeTaskDispatchDrawer({
   onTaskDispatched,
   onOpenTasks,
 }: OfficeTaskDispatchDrawerProps): ReactNode {
-  const { t, locale } = useI18n()
+  const { t, locale, translateError } = useI18n()
   const [activeTab, setActiveTab] = useState<'create' | 'list'>('create')
   const [assigneeRole, setAssigneeRole] = useState<string>(initialAssigneeRole || agents[0]?.role || 'marketing-leader')
   const [title, setTitle] = useState('')
   const [briefMd, setBriefMd] = useState('')
-  const [priority, setPriority] = useState(5)
+  const [priority, setPriority] = useState(3)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
@@ -82,7 +82,7 @@ export function OfficeTaskDispatchDrawer({
         setSuccessMessage(null)
       }, 3000)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t('office.dispatch.error'))
+      setError(translateError(err))
     } finally {
       setSubmitting(false)
     }
@@ -179,12 +179,30 @@ export function OfficeTaskDispatchDrawer({
                     background: 'var(--dock-bg-light)',
                   }}
                 >
-                  {agents.map((agent) => (
-                    <option key={agent.role} value={agent.role}>
-                      {agent.personaName || agent.displayName || agent.name} ({agent.name}) - {agent.tier.toUpperCase()}
-                    </option>
-                  ))}
+                  {agents.map((agent) => {
+                    const flags: string[] = []
+                    if (!agent.enabled) flags.push(t('office.dispatch.agentDisabled'))
+                    if (!agent.modelLabel) flags.push(t('office.dispatch.agentNoModel'))
+                    const suffix = flags.length > 0 ? ` [${flags.join(', ')}]` : ''
+                    return (
+                      <option key={agent.role} value={agent.role}>
+                        {agent.personaName || agent.displayName || agent.name} ({agent.name}) - {agent.tier.toUpperCase()}{suffix}
+                      </option>
+                    )
+                  })}
                 </select>
+                {(() => {
+                  const chosen = agents.find((a) => a.role === assigneeRole)
+                  if (!chosen || (chosen.enabled && chosen.modelLabel)) return null
+                  return (
+                    <div style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, background: '#FEF3C7', color: '#92400E', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <span>{t('office.dispatch.agentNotReadyHint')}</span>
+                      <a href="#/doi-agent" onClick={onClose} style={{ color: '#92400E', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        {t('office.dispatch.configureAgent')}
+                      </a>
+                    </div>
+                  )
+                })()}
               </div>
 
               {/* Task title */}
@@ -225,9 +243,10 @@ export function OfficeTaskDispatchDrawer({
                     fontSize: '14px',
                   }}
                 >
-                  <option value={5}>{t('office.dispatch.priorityNormal')}</option>
-                  <option value={8}>{t('office.dispatch.priorityHigh')}</option>
-                  <option value={10}>{t('office.dispatch.priorityUrgent')}</option>
+                  <option value={1}>{t('office.dispatch.priorityUrgent')}</option>
+                  <option value={2}>{t('office.dispatch.priorityHigh')}</option>
+                  <option value={3}>{t('office.dispatch.priorityNormal')}</option>
+                  <option value={4}>{t('office.dispatch.priorityLow')}</option>
                 </select>
               </div>
 

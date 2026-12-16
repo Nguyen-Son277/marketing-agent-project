@@ -5,7 +5,8 @@
  * active agent readiness, daily spend against budget caps, and recent activity.
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import type { DashboardResponse, TaskStatus } from '@marketing-agent/shared'
+import type { MessageKey } from '@marketing-agent/i18n'
+import type { DashboardActionItem, DashboardResponse, TaskStatus } from '@marketing-agent/shared'
 import { TASK_STATUSES } from '@marketing-agent/shared'
 import { api, ApiError } from '../lib/api.ts'
 import { useSession } from '../lib/session.tsx'
@@ -13,6 +14,7 @@ import { useI18n } from '../lib/i18n.tsx'
 import type { RouteId } from '../Shell.tsx'
 import {
   Alert,
+  Badge,
   Button,
   Card,
   EmptyState,
@@ -23,6 +25,15 @@ import {
 
 /** Task statuses counted as actively open and requiring follow-up. */
 const OPEN_TASK_STATUSES: readonly TaskStatus[] = ['draft', 'assigned', 'in_progress', 'blocked', 'review']
+
+const ACTION_KIND_LABEL_KEY: Readonly<Record<DashboardActionItem['kind'], MessageKey>> = {
+  task_review: 'dashboard.actionInbox.kind.task_review',
+  task_blocked: 'dashboard.actionInbox.kind.task_blocked',
+  wordpress_approval: 'dashboard.actionInbox.kind.wordpress_approval',
+  browser_human: 'dashboard.actionInbox.kind.browser_human',
+  kb_failed: 'dashboard.actionInbox.kind.kb_failed',
+  budget_alert: 'dashboard.actionInbox.kind.budget_alert',
+}
 
 /** Displays a load error banner, appending a setup hint when configuration is incomplete. */
 function ScreenErrorAlert({ error }: { error: ApiError }): ReactNode {
@@ -133,11 +144,40 @@ export function DashboardScreen({
     )
   }
 
-  const { counts, cost } = data
+  const { counts, cost, setupReadiness } = data
+  const actionItems = data.actionItems ?? []
   const openTaskCount = OPEN_TASK_STATUSES.reduce((sum, status) => sum + counts.tasks[status], 0)
   const totalTasks = TASK_STATUSES.reduce((sum, status) => sum + counts.tasks[status], 0)
   const costRatioPercent = cost.limitPerDay > 0 ? (cost.today / cost.limitPerDay) * 100 : 0
   const remainingBudget = cost.limitPerDay - cost.today
+
+  const requiredSetupDone = setupReadiness
+    ? [setupReadiness.hasProvider, setupReadiness.hasModel, setupReadiness.leaderHasModel].filter(Boolean).length
+    : counts.agentsEnabled > 0
+      ? 3
+      : 0
+  const isWorkspaceReady = !systemProblem && (setupReadiness ? setupReadiness.ready : counts.agentsEnabled > 0)
+  const showSetupChecklist = setupReadiness !== undefined && !setupReadiness.ready
+
+  const goToSettingsTab = (tab: 'providers' | 'models' | 'limits') => {
+    window.location.hash = `#/cai-dat?tab=${tab}`
+  }
+
+  const openActionLink = (link: string) => {
+    if (link.startsWith('#/')) {
+      window.location.hash = link
+    }
+  }
+
+  const formatActionTitle = (item: DashboardActionItem): string => {
+    if (item.kind === 'kb_failed') {
+      return t('dashboard.actionInbox.kbFailedTitle', { n: formatNumber(item.count ?? (Number(item.title) || 1)) })
+    }
+    if (item.kind === 'budget_alert') {
+      return t('dashboard.actionInbox.budgetTitle', { percent: formatNumber(item.count ?? 80) })
+    }
+    return item.title
+  }
 
   return (
     <PageContainer wide>
@@ -148,9 +188,15 @@ export function DashboardScreen({
               <PageHeader description={t('dashboard.subtitle', { company: data.company.name })}>
                 {t('dashboard.title')}
               </PageHeader>
-              <span className="dashboard__status-pill">
+              <span className={isWorkspaceReady ? 'dashboard__status-pill' : 'dashboard__status-pill dashboard__status-pill--warning'}>
                 <span className="dashboard__pulse-dot" aria-hidden="true" />
-                <span>{systemProblem ? systemProblem : t('dashboard.agentsReady')}</span>
+                <span>
+                  {systemProblem
+                    ? systemProblem
+                    : isWorkspaceReady
+                      ? t('dashboard.agentsReady')
+                      : t('dashboard.setupRequired', { done: requiredSetupDone, total: 3 })}
+                </span>
               </span>
             </div>
           </div>
@@ -179,11 +225,147 @@ export function DashboardScreen({
         {systemProblem ? (
           <div style={{ marginBottom: 16 }}>
             <Alert tone="warning">
-              <strong>{t('dashboard.systemNotReadyTitle')}</strong> {systemProblem}.{' '}
-              {t('dashboard.finishSetup')}
+              <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>
+                  <strong>{t('dashboard.systemNotReadyTitle')}</strong> {systemProblem}.{' '}
+                  {t('dashboard.finishSetup')}
+                </span>
+                <Button variant="secondary" small onClick={() => goToSettingsTab('providers')}>
+                  {t('dashboard.openSettings')}
+                </Button>
+              </div>
             </Alert>
           </div>
         ) : null}
+
+        {showSetupChecklist && setupReadiness ? (
+          <Card
+            title={t('dashboard.setupCardTitle')}
+            subtitle={t('dashboard.setupCardSubtitle')}
+            action={
+              <Badge tone="warning">
+                {t('dashboard.setupRequired', { done: requiredSetupDone, total: 3 })}
+              </Badge>
+            }
+          >
+            <div className="dashboard__setup-list">
+              <div className={setupReadiness.hasProvider ? 'dashboard__setup-item dashboard__setup-item--done' : 'dashboard__setup-item'}>
+                <div className="dashboard__setup-info">
+                  <span className="dashboard__setup-title">{t('dashboard.setupStepProvider')}</span>
+                  <span className="dashboard__setup-hint">{t('dashboard.setupStepProviderHint')}</span>
+                </div>
+                <div className="hang">
+                  <Badge tone={setupReadiness.hasProvider ? 'success' : 'warning'}>
+                    {setupReadiness.hasProvider ? t('dashboard.setupDoneBadge') : t('dashboard.setupPendingBadge')}
+                  </Badge>
+                  {!setupReadiness.hasProvider ? (
+                    <Button small onClick={() => goToSettingsTab('providers')}>
+                      {t('dashboard.setupActionGo')}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className={setupReadiness.hasModel ? 'dashboard__setup-item dashboard__setup-item--done' : 'dashboard__setup-item'}>
+                <div className="dashboard__setup-info">
+                  <span className="dashboard__setup-title">{t('dashboard.setupStepModels')}</span>
+                  <span className="dashboard__setup-hint">{t('dashboard.setupStepModelsHint')}</span>
+                </div>
+                <div className="hang">
+                  <Badge tone={setupReadiness.hasModel ? 'success' : 'warning'}>
+                    {setupReadiness.hasModel ? t('dashboard.setupDoneBadge') : t('dashboard.setupPendingBadge')}
+                  </Badge>
+                  {!setupReadiness.hasModel ? (
+                    <Button small variant={setupReadiness.hasProvider ? 'primary' : 'secondary'} onClick={() => goToSettingsTab('models')}>
+                      {t('dashboard.setupActionGo')}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className={setupReadiness.leaderHasModel ? 'dashboard__setup-item dashboard__setup-item--done' : 'dashboard__setup-item'}>
+                <div className="dashboard__setup-info">
+                  <span className="dashboard__setup-title">{t('dashboard.setupStepAssign')}</span>
+                  <span className="dashboard__setup-hint">{t('dashboard.setupStepAssignHint')}</span>
+                </div>
+                <div className="hang">
+                  <Badge tone={setupReadiness.leaderHasModel ? 'success' : 'warning'}>
+                    {setupReadiness.leaderHasModel ? t('dashboard.setupDoneBadge') : t('dashboard.setupPendingBadge')}
+                  </Badge>
+                  {!setupReadiness.leaderHasModel ? (
+                    <Button small variant={setupReadiness.hasModel ? 'primary' : 'secondary'} onClick={() => onNavigate('doi-agent')}>
+                      {t('dashboard.setupActionGo')}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className={setupReadiness.hasKnowledgeDocs ? 'dashboard__setup-item dashboard__setup-item--done' : 'dashboard__setup-item'}>
+                <div className="dashboard__setup-info">
+                  <span className="dashboard__setup-title">{t('dashboard.setupStepKnowledge')}</span>
+                  <span className="dashboard__setup-hint">{t('dashboard.setupStepKnowledgeHint')}</span>
+                </div>
+                <div className="hang">
+                  <Badge tone={setupReadiness.hasKnowledgeDocs ? 'success' : 'muted'}>
+                    {setupReadiness.hasKnowledgeDocs ? t('dashboard.setupDoneBadge') : t('dashboard.setupOptionalBadge')}
+                  </Badge>
+                  {!setupReadiness.hasKnowledgeDocs ? (
+                    <Button small variant="secondary" onClick={() => onNavigate('kho-kien-thuc')}>
+                      {t('dashboard.setupActionGo')}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </Card>
+        ) : null}
+
+        <Card
+          title={t('dashboard.actionInbox.title')}
+          subtitle={t('dashboard.actionInbox.subtitle')}
+          action={
+            actionItems.length > 0 ? (
+              <Badge tone="warning">
+                {t('dashboard.actionInbox.countBadge', { n: formatNumber(actionItems.length) })}
+              </Badge>
+            ) : null
+          }
+        >
+          {actionItems.length === 0 ? (
+            <p style={{ margin: 0, color: 'var(--mau-chu-mo)', fontSize: 13 }}>
+              {t('dashboard.actionInbox.empty')}
+            </p>
+          ) : (
+            <div className="dashboard__inbox-list">
+              {actionItems.map((item) => (
+                <div
+                  key={item.id}
+                  className={`dashboard__inbox-item dashboard__inbox-item--${item.severity}`}
+                >
+                  <div className="dashboard__setup-info">
+                    <div className="hang" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Badge tone={item.severity === 'error' ? 'error' : item.severity === 'warning' ? 'warning' : 'primary'}>
+                        {t(ACTION_KIND_LABEL_KEY[item.kind])}
+                      </Badge>
+                      <span className="dashboard__setup-title">{formatActionTitle(item)}</span>
+                    </div>
+                    <span className="dashboard__setup-hint">
+                      {item.detail}
+                      {item.at ? ` · ${formatDateTime(item.at)}` : ''}
+                    </span>
+                  </div>
+                  <Button
+                    small
+                    variant={item.severity === 'error' ? 'primary' : 'secondary'}
+                    onClick={() => openActionLink(item.link)}
+                  >
+                    {t('dashboard.actionInbox.actionGo')}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
 
         <div className="dashboard__stats">
           <div
@@ -320,7 +502,14 @@ export function DashboardScreen({
               {`${formatNumber(counts.agentsEnabled)}/${formatNumber(counts.agentsTotal)}`}
             </div>
             <div className="dashboard__stat-hint">
-              {counts.agentsEnabled === 0 ? t('dashboard.noAgents') : t('dashboard.agentsReady')}
+              {counts.agentsEnabled === 0
+                ? t('dashboard.noAgents')
+                : setupReadiness && !setupReadiness.ready
+                  ? t('dashboard.agentsNeedModels', {
+                      ready: formatNumber(setupReadiness.agentsWithModelCount),
+                      enabled: formatNumber(counts.agentsEnabled),
+                    })
+                  : t('dashboard.agentsReady')}
             </div>
           </div>
         </div>
@@ -332,6 +521,11 @@ export function DashboardScreen({
               limit: formatCurrencyUsd(cost.limitPerDay),
               last30: formatCurrencyUsd(cost.last30Days),
             })}
+            action={
+              <Button variant="secondary" small onClick={() => onNavigate('chi-phi')}>
+                {t('dashboard.openCosts')} →
+              </Button>
+            }
           >
             <div className="hang" style={{ justifyContent: 'space-between', marginBottom: 8, alignItems: 'baseline' }}>
               <span className="so" style={{ fontWeight: 800, fontSize: 26, color: 'var(--mau-chu)' }}>
@@ -364,20 +558,27 @@ export function DashboardScreen({
             <ProgressBar percent={costRatioPercent} label={t('dashboard.costToday')} />
             {cost.limitPerDay > 0 && remainingBudget <= 0 ? (
               <div style={{ marginTop: 10 }}>
-                <Alert tone="error">{t('dashboard.costCapReached')}</Alert>
+                <Alert tone="error">
+                  <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>{t('dashboard.costCapReached')}</span>
+                    <Button variant="secondary" small onClick={() => goToSettingsTab('limits')}>
+                      {t('dashboard.openSettings')}
+                    </Button>
+                  </div>
+                </Alert>
               </div>
             ) : null}
 
             <div className="dashboard__cost-subgrid">
               <div className="dashboard__cost-box">
-                <div className="dashboard__cost-box-label">{t('nav.costs')}</div>
+                <div className="dashboard__cost-box-label">{t('dashboard.dailyLimit')}</div>
                 <div className="dashboard__cost-box-value">
                   {cost.limitPerDay > 0 ? formatCurrencyUsd(cost.limitPerDay) : '—'}
                 </div>
               </div>
               <div className="dashboard__cost-box">
                 <div className="dashboard__cost-box-label">
-                  {remainingBudget >= 0 ? 'Còn lại hôm nay' : 'Đã vượt trần'}
+                  {remainingBudget >= 0 ? t('dashboard.remainingToday') : t('dashboard.overLimit')}
                 </div>
                 <div
                   className="dashboard__cost-box-value"
@@ -389,7 +590,7 @@ export function DashboardScreen({
                 </div>
               </div>
               <div className="dashboard__cost-box">
-                <div className="dashboard__cost-box-label">30 ngày qua</div>
+                <div className="dashboard__cost-box-label">{t('dashboard.last30Days')}</div>
                 <div className="dashboard__cost-box-value">{formatCurrencyUsd(cost.last30Days)}</div>
               </div>
             </div>
@@ -491,7 +692,7 @@ export function DashboardScreen({
                 <div className="dashboard__action-tile-icon" aria-hidden="true">💬</div>
                 <div className="dashboard__action-tile-body">
                   <div className="dashboard__action-tile-title">{t('dashboard.openChat')}</div>
-                  <div className="dashboard__action-tile-sub">Trao đổi chiến lược và giao việc cho AI Leader</div>
+                  <div className="dashboard__action-tile-sub">{t('dashboard.openChatDesc')}</div>
                 </div>
                 <div className="dashboard__action-tile-arrow" aria-hidden="true">→</div>
               </button>
@@ -504,7 +705,7 @@ export function DashboardScreen({
                 <div className="dashboard__action-tile-icon" aria-hidden="true">🗂️</div>
                 <div className="dashboard__action-tile-body">
                   <div className="dashboard__action-tile-title">{t('dashboard.viewTasks')}</div>
-                  <div className="dashboard__action-tile-sub">Kiểm tra tiến độ và bảng kanban nhiệm vụ</div>
+                  <div className="dashboard__action-tile-sub">{t('dashboard.viewTasksDesc')}</div>
                 </div>
                 <div className="dashboard__action-tile-arrow" aria-hidden="true">→</div>
               </button>

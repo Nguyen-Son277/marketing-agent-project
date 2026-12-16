@@ -31,7 +31,14 @@ pub fn routes() -> Router<AppState> {
             "/api/companies/{company_id}",
             patch(rename_company).delete(delete_company),
         )
-        .route("/api/companies/{company_id}/members", get(list_members))
+        .route(
+            "/api/companies/{company_id}/members",
+            get(list_members).post(add_member),
+        )
+        .route(
+            "/api/companies/{company_id}/members/{member_user_id}",
+            patch(update_member_role).delete(remove_member),
+        )
 }
 
 #[derive(Deserialize)]
@@ -57,6 +64,17 @@ struct ChangePasswordBody {
 #[derive(Deserialize)]
 struct CompanyNameBody {
     name: String,
+}
+
+#[derive(Deserialize)]
+struct AddMemberBody {
+    email: String,
+    role: String,
+}
+
+#[derive(Deserialize)]
+struct UpdateMemberRoleBody {
+    role: String,
 }
 
 fn can_view_companies(user: &PublicUser) -> bool {
@@ -241,6 +259,17 @@ async fn change_password(
         .map_err(|e| ApiError::from_headers(e, &headers))?
         .ok_or_else(|| ApiError::from_headers(AppError::not_found("User not found."), &headers))?;
 
+    let public_user = PublicUser::from(&refreshed);
+    let companies = if can_view_companies(&public_user) {
+        state
+            .repos
+            .auth
+            .list_companies_for_user(&user.id)
+            .map_err(|e| ApiError::from_headers(e, &headers))?
+    } else {
+        Vec::new()
+    };
+
     let mut resp_headers = HeaderMap::new();
     resp_headers.insert(
         header::SET_COOKIE,
@@ -250,8 +279,8 @@ async fn change_password(
         StatusCode::OK,
         resp_headers,
         Json(json!({
-            "user": PublicUser::from(&refreshed),
-            "companies": [],
+            "user": public_user,
+            "companies": companies,
         })),
     ))
 }
@@ -420,6 +449,194 @@ async fn list_members(
 ) -> ApiResult<impl IntoResponse> {
     let user = require_auth_user(&ext, &headers)?;
     let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    let members = state
+        .repos
+        .auth
+        .list_company_members(&company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok(Json(json!({ "members": members })))
+}
+
+async fn add_member(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    ext: Extensions,
+    headers: HeaderMap,
+    Json(body): Json<AddMemberBody>,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let caller_role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&caller_role, &headers)?;
+    assert_same_origin(&headers)?;
+
+    let role = body.role.trim();
+    if !matches!(role, "owner" | "admin" | "member" | "viewer") {
+        return Err(ApiError::from_headers(
+            AppError::validation("Role must be one of: owner, admin, member, viewer."),
+            &headers,
+        ));
+    }
+    if role == "owner" && caller_role != "owner" {
+        return Err(ApiError::from_headers(
+            AppError::forbidden("Only a company owner can grant the owner role."),
+            &headers,
+        ));
+    }
+    let email = body.email.trim().to_lowercase();
+    if email.is_empty() || !email.contains('@') {
+        return Err(ApiError::from_headers(
+            AppError::validation("Enter a valid member email address."),
+            &headers,
+        ));
+    }
+    let target = state
+        .repos
+        .auth
+        .find_user_by_email(&email)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| {
+            ApiError::from_headers(
+                AppError::not_found("No account exists for that email address."),
+                &headers,
+            )
+        })?;
+    if target.approval_status != "approved" || target.is_admin || target.account_type != "user" {
+        return Err(ApiError::from_headers(
+            AppError::validation(
+                "That account is not an approved workspace user and cannot be added.",
+            ),
+            &headers,
+        ));
+    }
+    if let Some(existing) = state
+        .repos
+        .auth
+        .membership(&company_id, &target.id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+    {
+        if existing.role == "owner" && caller_role != "owner" {
+            return Err(ApiError::from_headers(
+                AppError::forbidden("Only a company owner can change an owner's role."),
+                &headers,
+            ));
+        }
+        state
+            .repos
+            .auth
+            .update_membership_role(&company_id, &target.id, role)
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
+    } else {
+        state
+            .repos
+            .auth
+            .add_membership(&company_id, &target.id, role)
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
+    }
+    let _ = state.repos.accounting.write_audit(
+        Some(&company_id),
+        Some(&user.id),
+        "company.member.add",
+        Some(&target.email),
+        Some(json!({ "role": role })),
+    );
+    let members = state
+        .repos
+        .auth
+        .list_company_members(&company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok((StatusCode::CREATED, Json(json!({ "members": members }))))
+}
+
+async fn update_member_role(
+    State(state): State<AppState>,
+    Path((company_id, member_user_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+    Json(body): Json<UpdateMemberRoleBody>,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let caller_role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&caller_role, &headers)?;
+    assert_same_origin(&headers)?;
+
+    let role = body.role.trim();
+    if !matches!(role, "owner" | "admin" | "member" | "viewer") {
+        return Err(ApiError::from_headers(
+            AppError::validation("Role must be one of: owner, admin, member, viewer."),
+            &headers,
+        ));
+    }
+    let existing = state
+        .repos
+        .auth
+        .membership(&company_id, &member_user_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("Company member not found."), &headers)
+        })?;
+    if (existing.role == "owner" || role == "owner") && caller_role != "owner" {
+        return Err(ApiError::from_headers(
+            AppError::forbidden("Only a company owner can grant or revoke the owner role."),
+            &headers,
+        ));
+    }
+    state
+        .repos
+        .auth
+        .update_membership_role(&company_id, &member_user_id, role)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let _ = state.repos.accounting.write_audit(
+        Some(&company_id),
+        Some(&user.id),
+        "company.member.role",
+        Some(&member_user_id),
+        Some(json!({ "role": role })),
+    );
+    let members = state
+        .repos
+        .auth
+        .list_company_members(&company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok(Json(json!({ "members": members })))
+}
+
+async fn remove_member(
+    State(state): State<AppState>,
+    Path((company_id, member_user_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let caller_role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&caller_role, &headers)?;
+    assert_same_origin(&headers)?;
+
+    let existing = state
+        .repos
+        .auth
+        .membership(&company_id, &member_user_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("Company member not found."), &headers)
+        })?;
+    if existing.role == "owner" && caller_role != "owner" {
+        return Err(ApiError::from_headers(
+            AppError::forbidden("Only a company owner can remove an owner."),
+            &headers,
+        ));
+    }
+    state
+        .repos
+        .auth
+        .remove_membership(&company_id, &member_user_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let _ = state.repos.accounting.write_audit(
+        Some(&company_id),
+        Some(&user.id),
+        "company.member.remove",
+        Some(&member_user_id),
+        None,
+    );
     let members = state
         .repos
         .auth

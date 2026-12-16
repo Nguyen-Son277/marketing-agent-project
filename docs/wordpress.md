@@ -64,3 +64,9 @@ Sau khi job hoàn tất, dùng ID trang trong kết quả để tạo job SEO, x
 ## Kiểm thử
 
 `pnpm test` chạy unit/API tests và browser fixture nếu có Chrome. Chạy `bash tests/wordpress/run-fixture.sh` để dựng WordPress + MariaDB riêng, cài bridge/Yoast/Rank Math/UpdraftPlus/Elementor và kiểm tra REST thật. Script chỉ mở cổng loopback 8097, dùng credential giả, xóa volume fixture sau khi xong; không kết nối website production. Docker và khả năng tải image/plugin là bắt buộc. Browser fixture là HTML mô phỏng, chưa phải bộ kiểm thử end-to-end cho mọi phiên bản UI của plugin.
+
+## Bộ chọn tài nguyên & Bàn giao từ Kế hoạch SEO
+
+- **Bộ chọn tài nguyên (`GET /api/companies/:companyId/wordpress/sites/:siteId/resources?resource=posts|pages|media|categories|tags`):** Khi chạy thao tác `update`, `seo`, `trash` hoặc `optimize`, người dùng có thể bấm **Tải danh sách từ WordPress** để chọn trực tiếp bài viết/trang theo tiêu đề (tự điền ID số, tiêu đề và canonical URL) thay vì phải nhớ ID thủ công.
+- **Nhận bản nháp từ Kế hoạch SEO (`#/noi-dung` → `#/wordpress`):** Nút **Đẩy nháp sang WordPress →** trên ngăn chi tiết bài viết tự động nạp tiêu đề, loại nội dung (`posts`/`pages`), khung nội dung khởi đầu, Meta Description và Canonical URL sang màn hình WordPress ở trạng thái `draft`.
+- **Liên kết Browser Worker:** Khi chọn thao tác quản trị nâng cao (`backup`, `restore_backup`, `elementor`) mà site chưa liên kết kênh Trình duyệt tự động, giao diện hiển thị hướng dẫn kèm lối tắt mở thẳng `#/trinh-duyet-xa-hoi?tab=channels`.

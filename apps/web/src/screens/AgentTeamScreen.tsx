@@ -7,10 +7,12 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { MessageKey } from '@marketing-agent/i18n'
-import type { ModelTier, TeamMemberView, TeamResponse } from '@marketing-agent/shared'
+import type { DiagramNode, DiagramResponse, ModelTier, TeamMemberView, TeamResponse } from '@marketing-agent/shared'
 import { KB_CATEGORIES, MODEL_TIERS } from '@marketing-agent/shared'
 import { api, ApiError } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { useSession } from '../lib/session.tsx'
+import type { RouteId } from '../Shell.tsx'
 import { QuickModelConfigDialog } from '../components/QuickModelConfigDialog.tsx'
 import {
   Alert,
@@ -44,6 +46,39 @@ const CATEGORY_LABEL_KEY: Readonly<Record<string, MessageKey>> = {
 
 /** Checkmark prefix shown on selected skill and tool toggle buttons. */
 const CHECKMARK_PREFIX = '\u2713 '
+
+/** Ordered architecture layers for the integrated Team Architecture tab. */
+const TEAM_DIAGRAM_LAYERS: readonly { id: DiagramNode['layer']; label: MessageKey; description: MessageKey }[] = [
+  { id: 'leader', label: 'diagram.layer.leader.label', description: 'diagram.layer.leader.description' },
+  { id: 'research', label: 'diagram.layer.research.label', description: 'diagram.layer.research.description' },
+  { id: 'content', label: 'diagram.layer.content.label', description: 'diagram.layer.content.description' },
+  { id: 'channel', label: 'diagram.layer.channel.label', description: 'diagram.layer.channel.description' },
+  { id: 'measure', label: 'diagram.layer.measure.label', description: 'diagram.layer.measure.description' },
+]
+
+/** Localized role titles for the architecture diagram cards. */
+const DIAGRAM_ROLE_LABEL_KEY: Readonly<Record<string, MessageKey>> = {
+  'marketing-leader': 'diagram.role.marketingLeader',
+  'market-research': 'diagram.role.marketResearch',
+  'content-writer': 'diagram.role.contentWriter',
+  'seo-technical': 'diagram.role.seoTechnical',
+  'web-technical': 'diagram.role.webTechnical',
+  'social-media': 'diagram.role.socialMedia',
+  'paid-media': 'diagram.role.paidMedia',
+  'email-crm': 'diagram.role.emailCrm',
+  'design-video': 'diagram.role.designVideo',
+  analytics: 'diagram.role.analytics',
+  'community-care': 'diagram.role.communityCare',
+}
+
+type TeamTab = 'config' | 'diagram'
+
+function readTeamTabFromHash(): TeamTab {
+  const hash = window.location.hash.replace(/^#\/?/, '')
+  const [path, query = ''] = hash.split('?')
+  if (path !== 'doi-agent') return 'config'
+  return new URLSearchParams(query).get('tab') === 'diagram' ? 'diagram' : 'config'
+}
 
 interface KnowledgePermission {
   readonly category: string
@@ -106,9 +141,42 @@ function buildAgentDrafts(team: TeamResponse): Record<string, AgentDraft> {
   return map
 }
 
+function isMemberDraftDirty(member: TeamMemberView, draft: AgentDraft): boolean {
+  if (draft.enabled !== member.enabled) return true
+  if (draft.modelFk !== (member.modelFk ?? '')) return true
+  if (draft.tier !== member.tier) return true
+  if (draft.fallbackModelFks.join(',') !== member.fallbackModelFks.join(',')) return true
+  const memberSkills = [...member.skills.map((s) => s.name)].sort().join(',')
+  const draftSkills = [...draft.skills].sort().join(',')
+  if (memberSkills !== draftSkills) return true
+  const memberTools = [...member.tools].sort().join(',')
+  const draftTools = [...draft.tools].sort().join(',')
+  if (memberTools !== draftTools) return true
+  const baseKnowledge = buildFullKnowledgePermissions(member)
+  if (baseKnowledge.length !== draft.knowledge.length) return true
+  for (let i = 0; i < baseKnowledge.length; i += 1) {
+    if (
+      baseKnowledge[i]?.category !== draft.knowledge[i]?.category ||
+      baseKnowledge[i]?.canRead !== draft.knowledge[i]?.canRead ||
+      baseKnowledge[i]?.canWrite !== draft.knowledge[i]?.canWrite
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
 /** Screen for configuring the company's marketing agent roster. */
-export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode {
+export function AgentTeamScreen({
+  companyId,
+  onNavigate,
+}: {
+  companyId: string
+  onNavigate?: (route: RouteId) => void
+}): ReactNode {
   const { t, formatNumber } = useI18n()
+  const { company } = useSession()
+  const canManage = company?.role === 'owner' || company?.role === 'admin'
   const [data, setData] = useState<TeamResponse | null>(null)
   const [drafts, setDrafts] = useState<Record<string, AgentDraft>>({})
   const [loading, setLoading] = useState(true)
@@ -124,6 +192,55 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
   const [quickDialogOpen, setQuickDialogOpen] = useState(false)
   /** Summary from the most recent bulk quick-config save. */
   const [quickSavedCount, setQuickSavedCount] = useState(0)
+  const [activeTab, setActiveTab] = useState<TeamTab>(readTeamTabFromHash)
+  const [diagramData, setDiagramData] = useState<DiagramResponse | null>(null)
+  const [diagramLoading, setDiagramLoading] = useState(false)
+  const [diagramError, setDiagramError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const onHashChange = () => setActiveTab(readTeamTabFromHash())
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  const selectTeamTab = useCallback((tab: TeamTab) => {
+    setActiveTab(tab)
+    const nextHash = tab === 'diagram' ? '#/doi-agent?tab=diagram' : '#/doi-agent'
+    if (window.location.hash !== nextHash) {
+      history.replaceState(null, '', nextHash)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (activeTab !== 'diagram') return
+    let cancelled = false
+    setDiagramLoading(true)
+    setDiagramError(null)
+    api
+      .diagram(companyId)
+      .then((result) => {
+        if (!cancelled) setDiagramData(result)
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          setDiagramError(cause instanceof ApiError ? cause.message : t('common.cannotConnectServer'))
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setDiagramLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeTab, companyId, reloadTick, t])
+
+  const diagramLayers = useMemo(() => {
+    if (!diagramData) return []
+    return TEAM_DIAGRAM_LAYERS.map((layer) => ({
+      ...layer,
+      nodes: diagramData.nodes.filter((node) => node.layer === layer.id),
+    })).filter((layer) => layer.nodes.length > 0)
+  }, [diagramData])
 
   useEffect(() => {
     let cancelled = false
@@ -149,6 +266,32 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
   }, [companyId, reloadTick, t])
 
   const reload = useCallback(() => setReloadTick((tick) => tick + 1), [])
+
+  const dirtyRoles = useMemo(() => {
+    const set = new Set<string>()
+    for (const member of data?.members ?? []) {
+      const draft = drafts[member.role]
+      if (draft && isMemberDraftDirty(member, draft)) set.add(member.role)
+    }
+    return set
+  }, [data, drafts])
+
+  useEffect(() => {
+    if (dirtyRoles.size === 0) return
+    const warnUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    const warnLeave = (event: Event) => {
+      if (!window.confirm(t('team.unsavedConfirm'))) event.preventDefault()
+    }
+    window.addEventListener('beforeunload', warnUnload)
+    window.addEventListener('skill-leave', warnLeave)
+    return () => {
+      window.removeEventListener('beforeunload', warnUnload)
+      window.removeEventListener('skill-leave', warnLeave)
+    }
+  }, [dirtyRoles.size, t])
 
   const summary = useMemo(() => {
     if (!data) return null
@@ -296,17 +439,202 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
     <PageContainer wide>
       <PageHeader description={t('team.subtitle')}>{t('nav.team')}</PageHeader>
 
-      <div className="hang" style={{ marginBottom: 12 }}>
+      <div className="workflow__tabs" role="tablist" aria-label={t('nav.team')} style={{ marginBottom: 16 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'config'}
+          onClick={() => selectTeamTab('config')}
+        >
+          {t('team.tab.config')}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'diagram'}
+          onClick={() => selectTeamTab('diagram')}
+        >
+          {t('team.tab.diagram')}
+        </button>
+      </div>
+
+      {activeTab === 'diagram' ? (
+        <div className="cot" style={{ gap: 16 }}>
+          <div className="hang" style={{ justifyContent: 'flex-end' }}>
+            <Button variant="secondary" small onClick={() => selectTeamTab('config')}>
+              {t('team.editInConfig')}
+            </Button>
+          </div>
+          {diagramLoading && !diagramData ? (
+            <LoadingSpinner label={t('diagram.loading')} />
+          ) : diagramError ? (
+            <Alert tone="error">{diagramError}</Alert>
+          ) : diagramData ? (
+            <>
+              <Card title={t('diagram.structure.title')} subtitle={t('diagram.structure.subtitle')}>
+                <div className="so-do">
+                  {diagramLayers.map((layer) => (
+                    <div key={layer.id} className="so-do__lop">
+                      <div className="so-do__nhan-lop">{t(layer.label)}</div>
+                      <div style={{ fontSize: 12, color: 'var(--mau-chu-mo)', marginBottom: 8 }}>
+                        {t(layer.description)}
+                      </div>
+                      <div className="luoi luoi--3">
+                        {layer.nodes.map((node) => {
+                          const isLeader = node.layer === 'leader'
+                          const roleKey = DIAGRAM_ROLE_LABEL_KEY[node.role]
+                          const displayName = roleKey ? t(roleKey) : node.label
+                          const cardClass = [
+                            'so-do__nut',
+                            isLeader ? 'so-do__nut--leader' : '',
+                            node.enabled ? '' : 'so-do__nut--tat',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')
+                          return (
+                            <div
+                              key={node.id}
+                              className={cardClass}
+                              style={{ cursor: 'pointer' }}
+                              onClick={() => {
+                                setExpandedByRole((previous) => ({ ...previous, [node.role]: true }))
+                                selectTeamTab('config')
+                              }}
+                            >
+                              <div className="hang" style={{ justifyContent: 'space-between' }}>
+                                <span className="so-do__ten">
+                                  {isLeader ? `${t('diagram.agent.leaderMark')} ` : ''}
+                                  {displayName}
+                                </span>
+                                {node.enabled ? null : <Badge tone="muted">{t('diagram.agent.disabled')}</Badge>}
+                              </div>
+                              <div className="so-do__meta">{node.role}</div>
+                              <div className="so-do__meta">
+                                {t('diagram.agent.model', {
+                                  model: node.modelLabel ?? t('diagram.agent.modelUnassigned'),
+                                  tier: t(TIER_LABEL_KEY[node.tier]),
+                                })}
+                              </div>
+                              {node.skills.length > 0 ? (
+                                <div className="so-do__meta" title={node.skills.join(', ')}>
+                                  {t('diagram.agent.skills', { count: formatNumber(node.skills.length) })}
+                                </div>
+                              ) : (
+                                <div className="so-do__meta" style={{ color: 'var(--mau-canh-bao)' }}>
+                                  {t('diagram.agent.noSkills')}
+                                </div>
+                              )}
+                              {node.tools.length > 0 ? (
+                                <div className="so-do__meta" title={node.tools.join(', ')}>
+                                  {t('diagram.agent.tools', { count: formatNumber(node.tools.length) })}
+                                </div>
+                              ) : null}
+                              {node.knowledgeRead.length === 0 ? (
+                                <div className="so-do__meta" style={{ color: 'var(--mau-loi)' }}>
+                                  {t('diagram.agent.noKnowledge')}
+                                </div>
+                              ) : null}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+
+              <Card title={t('diagram.permissions.title')} subtitle={t('diagram.permissions.subtitle')}>
+                <table className="bang">
+                  <thead>
+                    <tr>
+                      <th>Agent</th>
+                      {diagramData.knowledge.map((category) => (
+                        <th key={category.code} title={category.label}>
+                          {category.code}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {diagramData.nodes.map((node) => (
+                      <tr key={node.id}>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{node.label}</div>
+                          <div style={{ fontSize: 11, color: 'var(--mau-chu-mo)' }}>{node.role}</div>
+                        </td>
+                        {diagramData.knowledge.map((category) => {
+                          const canRead = node.knowledgeRead.includes(category.code)
+                          const canWrite = node.knowledgeWrite.includes(category.code)
+                          return (
+                            <td key={category.code} style={{ textAlign: 'center' }}>
+                              {canWrite ? (
+                                <Badge tone="warning">{t('diagram.permissions.write')}</Badge>
+                              ) : canRead ? (
+                                <Badge tone="success">{t('diagram.permissions.read')}</Badge>
+                              ) : (
+                                <span style={{ color: 'var(--mau-chu-mo)' }}>{t('diagram.permissions.none')}</span>
+                              )}
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Card>
+            </>
+          ) : null}
+        </div>
+      ) : (
+      <>
+      {!canManage ? (
+        <div style={{ marginBottom: 12 }}>
+          <Alert tone="info">{t('team.readOnlyHint')}</Alert>
+        </div>
+      ) : null}
+
+      {data.models.length === 0 ? (
+        <div style={{ marginBottom: 12 }}>
+          <Alert tone="warning">
+            <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{t('team.noModelsAlert')}</span>
+              <Button
+                small
+                onClick={() => {
+                  window.location.hash = '#/cai-dat?tab=providers'
+                }}
+              >
+                {t('team.openSettingsProviders')}
+              </Button>
+            </div>
+          </Alert>
+        </div>
+      ) : null}
+
+      <div className="hang" style={{ marginBottom: 12, flexWrap: 'wrap' }}>
         <Button
           onClick={() => {
             setQuickSavedCount(0)
             setQuickDialogOpen(true)
           }}
-          disabled={data.models.length === 0}
+          disabled={!canManage || data.models.length === 0}
           title={data.models.length === 0 ? t('team.quickNoModels') : undefined}
         >
           {t('team.quickOpen')}
         </Button>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            window.location.hash = '#/cai-dat?tab=routes'
+          }}
+        >
+          {t('team.openSettingsRoutes')}
+        </Button>
+        {onNavigate ? (
+          <Button variant="secondary" onClick={() => onNavigate('ky-nang')}>
+            {t('nav.skills')} →
+          </Button>
+        ) : null}
       </div>
 
       {quickSavedCount > 0 ? (
@@ -364,6 +692,7 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
         const draft = drafts[member.role]
         if (!draft) return null
         const expanded = expandedByRole[member.role] === true
+        const dirty = dirtyRoles.has(member.role)
         const skillCount = draft.skills.length
         const readableCategoryCount = draft.knowledge.filter((permission) => permission.canRead).length
         return (
@@ -375,6 +704,7 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
                 {member.isLeader ? <Badge tone="primary">Leader</Badge> : null}
                 <Badge tone="muted">{member.role}</Badge>
                 {member.requireApproval ? <Badge tone="warning">{t('team.needsApproval')}</Badge> : null}
+                {dirty ? <Badge tone="warning">{t('team.unsavedBadge')}</Badge> : null}
               </span>
             }
             subtitle={member.description}
@@ -383,6 +713,7 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
                 <label className="hang" style={{ gap: 6, fontSize: 13 }}>
                   <input
                     type="checkbox"
+                    disabled={!canManage}
                     checked={draft.enabled}
                     onChange={(event) => updateDraft(member.role, { enabled: event.target.checked })}
                   />
@@ -391,9 +722,16 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
                 <Button variant="secondary" small onClick={() => setExpandedByRole((previous) => ({ ...previous, [member.role]: !expanded }))}>
                   {expanded ? t('team.collapse') : t('team.configure')}
                 </Button>
-                <Button small onClick={() => void saveMember(member)} loading={savingRole === member.role}>
-                  {t('common.save')}
-                </Button>
+                {canManage ? (
+                  <Button
+                    small
+                    variant={dirty ? 'primary' : 'secondary'}
+                    onClick={() => void saveMember(member)}
+                    loading={savingRole === member.role}
+                  >
+                    {t('common.save')}
+                  </Button>
+                ) : null}
               </span>
             }
           >
@@ -659,6 +997,8 @@ export function AgentTeamScreen({ companyId }: { companyId: string }): ReactNode
           reload()
         }}
       />
+      </>
+      )}
     </PageContainer>
   )
 }

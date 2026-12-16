@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ContentBook, ContentSource } from '@marketing-agent/shared'
-import { ApiError, request } from '../../lib/api.ts'
+import { api, ApiError, request } from '../../lib/api.ts'
 import { useSession } from '../../lib/session.tsx'
 import { useI18n } from '../../lib/i18n.tsx'
 import { entries, norm, sheetLink, type Entry } from './model.ts'
@@ -26,6 +26,25 @@ export function ContentScreen({ companyId }: { companyId: string }) {
   const [error, setError] = useState('')
   const [adding, setAdding] = useState(false)
   const [revision, setRevision] = useState(0)
+  const [sheetsOauthConnected, setSheetsOauthConnected] = useState(false)
+  useEffect(() => {
+    let cancelled = false
+    api
+      .integrations(companyId)
+      .then((res) => {
+        if (!cancelled) {
+          setSheetsOauthConnected(
+            res.integrations.some((i) => i.kind === 'google-sheets' && i.configured),
+          )
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSheetsOauthConnected(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [companyId])
   useEffect(() => {
     const controller = new AbortController()
     setError('')
@@ -93,7 +112,12 @@ export function ContentScreen({ companyId }: { companyId: string }) {
           <h2>{manage ? t('content.start') : t('content.member')}</h2>
           {manage && (
             <>
-              <p>{t('content.private')}</p>
+              <p>
+                {sheetsOauthConnected ? t('content.oauthConnected') : t('content.oauthHint')}{' '}
+                {!sheetsOauthConnected && (
+                  <a href="#/cai-dat?tab=integrations">{t('content.connectOauth')}</a>
+                )}
+              </p>
               <button className="ct-primary" onClick={() => setAdding(true)}>
                 ＋ {t('content.add')}
               </button>
@@ -104,6 +128,7 @@ export function ContentScreen({ companyId }: { companyId: string }) {
       {selected && (
         <Workspace
           key={selected}
+          companyId={companyId}
           sources={current}
           root={root}
           remove={manage ? remove : undefined}
@@ -127,6 +152,7 @@ export function ContentScreen({ companyId }: { companyId: string }) {
           root={root}
           sites={sites}
           website={selected}
+          oauthConnected={sheetsOauthConnected}
           close={() => setAdding(false)}
           saved={(book) => {
             setSources((old) => [...(old ?? []), book.source])
@@ -140,12 +166,14 @@ export function ContentScreen({ companyId }: { companyId: string }) {
 }
 
 function Workspace({
+  companyId,
   sources,
   root,
   picker,
   remove,
   toggleYmyl,
 }: {
+  companyId: string
   sources: ContentSource[]
   root: string
   picker: React.ReactNode
@@ -411,6 +439,7 @@ function Workspace({
       </section>
       {selected && (
         <Detail
+          companyId={companyId}
           item={selected}
           audit={audits.get(selected.key)}
           close={() => setDetail(undefined)}

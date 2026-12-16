@@ -150,4 +150,8 @@ export const vi_knowledge = {
   'knowledge.uploadNow': 'Tải lên ngay',
   'knowledge.previewThumbnails': 'Ảnh đã chọn chuẩn bị tải lên',
   'knowledge.switchToProductImages': 'Cần tải ảnh sản phẩm? Mở mục Hình ảnh sản phẩm',
+  'knowledge.uploadImagesNow': 'Tải lên & Phân tích ({{n}} ảnh)',
+  'knowledge.saveSectionTags': 'Lưu thẻ',
+  'knowledge.sectionSaved': 'Đã lưu phân đoạn.',
+  'knowledge.classificationFailedBanner': 'Có tài liệu phân loại thất bại. Bấm “Thử lại tất cả lỗi” để xếp hàng lại.',
 } as const

@@ -100,3 +100,10 @@ Khóa chính liên kết các tab là **`Post ID`**:
 
 - Mẫu hồ sơ KB B2B ẩn danh minh họa SSOT + OCPRA + Guardrails: [mau-ho-so-kb-b2b-ocpra.md](./mau-ho-so-kb-b2b-ocpra.md).
 - Khi bật **Chế độ YMYL / Pháp lý** trên một nguồn bảng (ví dụ nhóm LegalTech/Tài chính/Y tế), hệ thống bắt buộc hoàn thiện tab `Authors` (Author + Reviewer) và có vòng `Duyệt pháp lý` đạt trạng thái `Đã duyệt` trong `Review & Approvals` trước khi xuất bản.
+
+## Đọc Google Sheets riêng tư (OAuth) & Bàn giao 1-click
+
+- **Hỗ trợ Google Sheets riêng tư qua OAuth:** Nếu công ty đã kết nối tích hợp `google-sheets` trong *Cài đặt → Kết nối ngoài*, màn hình `Kế hoạch SEO` tự động ưu tiên đọc bảng tính qua Google Sheets API v4 (tự làm mới token khi hết hạn) để không bắt buộc mở công khai tài liệu nội bộ, và tự động dự phòng về chế độ đọc liên kết công khai (XLSX) khi chưa cấu hình OAuth.
+- **Bàn giao trực tiếp từ ngăn chi tiết bài viết:**
+  - **Giao đội AI viết / sửa bài →** chuyển sang `Trao đổi với Leader` (`#/trao-doi`) kèm prompt điền sẵn Post ID, tiêu đề, từ khóa chính, đối tượng đọc và toàn bộ lỗi SOP hiện có.
+  - **Đẩy nháp sang WordPress →** chuyển sang `WordPress` (`#/wordpress`) kèm tiêu đề SEO, loại nội dung (`posts`/`pages`), Meta Description, Canonical URL và khung bài nháp khởi đầu.

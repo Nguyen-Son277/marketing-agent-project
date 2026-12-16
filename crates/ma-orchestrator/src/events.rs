@@ -412,16 +412,22 @@ impl EventBus {
         let bus = self.clone();
         Arc::new(move |event_type: &str, mut payload: Value| {
             if let Some(obj) = payload.as_object_mut() {
-                obj.entry("companyId")
-                    .or_insert_with(|| json!(company_id));
-                if let Some(ref cid) = conversation_id {
-                    obj.entry("conversationId").or_insert_with(|| json!(cid));
-                }
-                obj.entry("agentDefId")
-                    .or_insert_with(|| json!(agent_def_id));
-                obj.entry("at").or_insert_with(|| json!(now_iso()));
-                if let Some(role) = obj.get("role").cloned() {
-                    obj.entry("agentRole").or_insert(role);
+                if event_type == "agent.message" {
+                    if let Some(ref cid) = conversation_id {
+                        obj.entry("conversationId").or_insert_with(|| json!(cid));
+                    }
+                } else {
+                    obj.entry("companyId")
+                        .or_insert_with(|| json!(company_id));
+                    if let Some(ref cid) = conversation_id {
+                        obj.entry("conversationId").or_insert_with(|| json!(cid));
+                    }
+                    obj.entry("agentDefId")
+                        .or_insert_with(|| json!(agent_def_id));
+                    obj.entry("at").or_insert_with(|| json!(now_iso()));
+                    if let Some(role) = obj.get("role").cloned() {
+                        obj.entry("agentRole").or_insert(role);
+                    }
                 }
             }
             bus.publish(AppEvent::new(event_type, company_id.clone(), payload));

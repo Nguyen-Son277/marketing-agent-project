@@ -17,16 +17,26 @@ export function ChangePasswordScreen(): ReactNode {
   const { t, translateError } = useI18n()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   async function handleSave(): Promise<void> {
-    setBusy(true)
     setError(null)
+    if (next.length < 10) {
+      setError(t('auth.passwordTooShort'))
+      return
+    }
+    if (next !== confirm) {
+      setError(t('auth.passwordMismatch'))
+      return
+    }
+    setBusy(true)
     try {
       const me = await api.changePassword(current, next)
       setCurrent('')
       setNext('')
+      setConfirm('')
       signIn(me.user, me.companies)
     } catch (cause) {
       setError(translateError(cause))
@@ -45,17 +55,27 @@ export function ChangePasswordScreen(): ReactNode {
         <div className="dang-nhap__logo"><Logo size={56} /></div>
         <h1>{t('auth.changePassword')}</h1>
         <p>{t('auth.passwordNote')}</p>
-        <FormField label={t('auth.currentPassword')}>
-          <TextInput type="password" value={current} onChange={setCurrent} disabled={busy} />
-        </FormField>
-        <FormField label={t('auth.newPassword')}>
-          <TextInput type="password" value={next} onChange={setNext} disabled={busy} />
-        </FormField>
-        {error ? <Alert tone="error">{error}</Alert> : null}
-        <div className="hang">
-          <Button onClick={() => void handleSave()} loading={busy}>{t('common.save')}</Button>
-          <Button variant="secondary" onClick={() => void signOut()}>{t('nav.signOut')}</Button>
-        </div>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            void handleSave()
+          }}
+        >
+          <FormField label={t('auth.currentPassword')}>
+            <TextInput type="password" value={current} onChange={setCurrent} disabled={busy} autoFocus />
+          </FormField>
+          <FormField label={t('auth.newPassword')}>
+            <TextInput type="password" value={next} onChange={setNext} disabled={busy} />
+          </FormField>
+          <FormField label={t('auth.confirmPassword')}>
+            <TextInput type="password" value={confirm} onChange={setConfirm} disabled={busy} />
+          </FormField>
+          {error ? <Alert tone="error">{error}</Alert> : null}
+          <div className="hang" style={{ marginTop: 12 }}>
+            <Button type="submit" loading={busy}>{t('common.save')}</Button>
+            <Button variant="secondary" onClick={() => void signOut()}>{t('nav.signOut')}</Button>
+          </div>
+        </form>
       </div>
     </div>
   )

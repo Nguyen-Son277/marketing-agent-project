@@ -1,5 +1,5 @@
 export const en_content = {
-  'content.nav': 'Website content',
+  'content.nav': 'SEO Content Plan',
   'content.add': 'Add Google Sheet',
   'content.intro': 'Track pages and posts from Google Sheets. Open the source row to edit in your browser.',
   'content.start': 'Paste your first editorial tracker link',
@@ -218,4 +218,9 @@ export const en_content = {
   'content.blFilter.linked_post': 'Linked Post ID',
   'content.blTruncatedBadge': 'Truncated URL',
   'content.blOffVerticalBadge': 'Off-vertical',
+  'content.oauthConnected': 'Google Sheets OAuth connected — can read both private and public spreadsheets.',
+  'content.oauthHint': 'Google Sheets OAuth is not connected (using public link mode). Need to import private spreadsheets?',
+  'content.connectOauth': 'Connect Google Sheets OAuth →',
+  'content.handoffAi': 'Hand off to AI Team →',
+  'content.handoffWordpress': 'Push draft to WordPress →',
 } as const

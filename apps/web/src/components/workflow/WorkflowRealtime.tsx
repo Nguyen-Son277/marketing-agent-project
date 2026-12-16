@@ -7,9 +7,15 @@ import { WorkflowCanvas } from './WorkflowCanvas.tsx'
 import { WorkflowDetails, WorkflowRunActivity, WorkflowRunHistory, workflowEventKey } from './WorkflowDetails.tsx'
 
 /** Read-only runtime view. Mounted only while the workflow tab is active. */
-export function WorkflowRealtime({ companyId }: { companyId: string }): ReactNode {
+export function WorkflowRealtime({
+  companyId,
+  initialConversationId = null,
+}: {
+  companyId: string
+  initialConversationId?: string | null
+}): ReactNode {
   const { t, translateError, formatNumber, formatDateTime } = useI18n()
-  const live = useLiveWorkflow(companyId)
+  const live = useLiveWorkflow(companyId, initialConversationId)
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
   const [view, setView] = useState<'graph' | 'list'>('graph')
   const chooserId = useId()

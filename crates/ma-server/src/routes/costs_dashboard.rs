@@ -1,6 +1,6 @@
 //! Costs/usage rollups, run logs, audit history, live agent team diagram, and company dashboard routes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use axum::extract::{Path, Query, State};
 use axum::http::{Extensions, HeaderMap};
@@ -51,7 +51,38 @@ async fn costs(
     let runs_raw = state
         .repos
         .accounting
-        .list_runs(&company_id, None, 100)
+        .list_runs_in_range(&company_id, q.from.as_deref(), q.to.as_deref(), 100)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let defs = state
+        .repos
+        .team
+        .list_agent_defs()
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let presets_by_def: HashMap<String, ma_db::AgentPresetRecord> = state
+        .repos
+        .team
+        .list_presets(&company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .into_iter()
+        .map(|p| (p.agent_def_id.clone(), p))
+        .collect();
+    let agent_info_by_id: HashMap<String, (String, String)> = defs
+        .into_iter()
+        .map(|def| {
+            let display_name = presets_by_def
+                .get(&def.id)
+                .and_then(|p| p.display_name.clone())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(def.name);
+            (def.id, (display_name, def.role))
+        })
+        .collect();
+    let limits = read_company_limits(&state.repos, &company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let used_today = state
+        .repos
+        .accounting
+        .daily_cost_usd(&company_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
 
     let mut total_in = 0i64;
@@ -90,15 +121,35 @@ async fn costs(
     let by_agent: Vec<Value> = by_agent_map
         .into_iter()
         .map(|(agent_def_id, (cost_usd, runs, tokens))| {
+            let info = agent_info_by_id.get(&agent_def_id);
             json!({
                 "agentDefId": agent_def_id,
+                "agentName": info.map(|(name, _)| name.as_str()),
+                "agentRole": info.map(|(_, role)| role.as_str()),
                 "costUsd": cost_usd,
                 "runs": runs,
                 "tokens": tokens,
             })
         })
         .collect();
-    let runs_json: Vec<Value> = runs_raw.iter().map(run_view).collect();
+    let runs_json: Vec<Value> = runs_raw
+        .iter()
+        .map(|r| {
+            let mut v = run_view(r);
+            if let Some(obj) = v.as_object_mut() {
+                let info = agent_info_by_id.get(&r.agent_def_id);
+                obj.insert(
+                    "agentName".to_string(),
+                    json!(info.map(|(name, _)| name.as_str())),
+                );
+                obj.insert(
+                    "agentRole".to_string(),
+                    json!(info.map(|(_, role)| role.as_str())),
+                );
+            }
+            v
+        })
+        .collect();
 
     Ok(Json(json!({
         "totals": {
@@ -106,6 +157,11 @@ async fn costs(
             "tokensOut": total_out,
             "costUsd": total_cost,
             "runs": total_runs,
+        },
+        "limits": {
+            "dailyCostUsd": limits.daily_cost_usd,
+            "taskCostUsd": limits.task_cost_usd,
+            "usedTodayUsd": used_today,
         },
         "daily": daily_json,
         "byAgent": by_agent,
@@ -343,6 +399,71 @@ async fn dashboard(
     let agents_enabled = presets.iter().filter(|p| p.enabled).count();
     let agents_total = presets.len();
 
+    let enabled_providers = state
+        .repos
+        .llm
+        .list_providers(&company_id, false)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let enabled_models = state
+        .repos
+        .llm
+        .list_models_for_company(&company_id, false)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let enabled_model_ids: HashSet<&str> = enabled_models.iter().map(|m| m.id.as_str()).collect();
+    let routes = state
+        .repos
+        .llm
+        .list_routes(&company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let defs = state
+        .repos
+        .team
+        .list_agent_defs()
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let leader_def_id = defs
+        .iter()
+        .find(|d| d.role == "marketing-leader")
+        .map(|d| d.id.as_str());
+
+    let preset_has_usable_model = |preset: &ma_db::AgentPresetRecord| -> bool {
+        if let Some(ref fk) = preset.model_fk {
+            if enabled_model_ids.contains(fk.as_str()) {
+                return true;
+            }
+        }
+        let allowed_tiers: &[&str] = match preset.tier.as_str() {
+            "light" => &["light", "standard", "deep"],
+            "standard" => &["standard", "deep"],
+            _ => &["deep"],
+        };
+        if routes.iter().any(|r| {
+            r.agent_def_id == preset.agent_def_id
+                && allowed_tiers.contains(&r.tier.as_str())
+                && enabled_model_ids.contains(r.model_fk.as_str())
+        }) {
+            return true;
+        }
+        state
+            .repos
+            .llm
+            .list_agent_fallbacks(&company_id, &preset.agent_def_id)
+            .unwrap_or_default()
+            .iter()
+            .any(|fb| enabled_model_ids.contains(fb.model_fk.as_str()))
+    };
+
+    let agents_with_model_count = presets
+        .iter()
+        .filter(|p| p.enabled && preset_has_usable_model(p))
+        .count();
+    let leader_has_model = leader_def_id
+        .and_then(|lid| presets.iter().find(|p| p.agent_def_id == lid))
+        .map(|p| p.enabled && preset_has_usable_model(p))
+        .unwrap_or(false);
+    let has_provider = !enabled_providers.is_empty();
+    let has_model = !enabled_models.is_empty();
+    let setup_ready = has_provider && has_model && leader_has_model;
+
     let today_cost = state
         .repos
         .accounting
@@ -375,6 +496,103 @@ async fn dashboard(
         })
         .collect();
 
+    let mut action_items: Vec<Value> = Vec::new();
+    // 1. Tasks awaiting review or blocked.
+    if let Ok(review_tasks) = state.repos.work.list_tasks(&company_id, Some("review"), None, 10) {
+        for t in review_tasks {
+            action_items.push(json!({
+                "id": format!("task-review:{}", t.id),
+                "kind": "task_review",
+                "severity": "warning",
+                "title": t.title,
+                "detail": "review",
+                "link": format!("#/cong-viec?task={}", t.id),
+                "at": t.updated_at,
+            }));
+        }
+    }
+    if let Ok(blocked_tasks) = state.repos.work.list_tasks(&company_id, Some("blocked"), None, 10) {
+        for t in blocked_tasks {
+            action_items.push(json!({
+                "id": format!("task-blocked:{}", t.id),
+                "kind": "task_blocked",
+                "severity": "error",
+                "title": t.title,
+                "detail": "blocked",
+                "link": format!("#/cong-viec?task={}", t.id),
+                "at": t.updated_at,
+            }));
+        }
+    }
+    // 2. WordPress jobs awaiting approval or uncertain.
+    if let Ok(wp_jobs) = state.repos.wordpress.list_jobs(&company_id, 50) {
+        for job in wp_jobs
+            .into_iter()
+            .filter(|j| j.status == "awaiting_approval" || j.status == "uncertain")
+            .take(5)
+        {
+            action_items.push(json!({
+                "id": format!("wp:{}", job.id),
+                "kind": "wordpress_approval",
+                "severity": if job.status == "uncertain" { "error" } else { "warning" },
+                "title": format!("WordPress: {}", job.action),
+                "detail": job.status,
+                "link": format!("#/wordpress?siteId={}", job.site_id),
+                "at": job.updated_at,
+            }));
+        }
+    }
+    // 3. Browser automation jobs paused for human action.
+    if let Ok(browser_jobs) = state.repos.social_browser.list_jobs(&company_id, 50) {
+        for job in browser_jobs
+            .into_iter()
+            .filter(|j| j.status == "waiting_human")
+            .take(5)
+        {
+            action_items.push(json!({
+                "id": format!("browser:{}", job.id),
+                "kind": "browser_human",
+                "severity": "warning",
+                "title": format!("Browser job ({})", job.kind),
+                "detail": job.result.unwrap_or_else(|| "waiting_human".to_string()),
+                "link": "#/trinh-duyet-xa-hoi",
+                "at": job.updated_at,
+            }));
+        }
+    }
+    // 4. Failed Knowledge Base classifications.
+    if let Ok(kb_failed) = state
+        .repos
+        .knowledge
+        .count_failed_classification_jobs(&company_id)
+    {
+        if kb_failed > 0 {
+            action_items.push(json!({
+                "id": "kb:failed",
+                "kind": "kb_failed",
+                "severity": "error",
+                "title": format!("{kb_failed}"),
+                "detail": "failed",
+                "link": "#/kho-kien-thuc",
+                "count": kb_failed,
+            }));
+        }
+    }
+    // 5. Budget warning (>= 80%) or cap reached (>= 100%).
+    if limits.daily_cost_usd > 0.0 && today_cost >= limits.daily_cost_usd * 0.8 {
+        let pct = ((today_cost / limits.daily_cost_usd) * 100.0).round() as i64;
+        action_items.push(json!({
+            "id": "budget:daily",
+            "kind": "budget_alert",
+            "severity": if today_cost >= limits.daily_cost_usd { "error" } else { "warning" },
+            "title": format!("{pct}%"),
+            "detail": format!("{today_cost:.4} / {:.2} USD", limits.daily_cost_usd),
+            "link": "#/chi-phi",
+            "count": pct,
+        }));
+    }
+    action_items.truncate(25);
+
     Ok(Json(json!({
         "company": {
             "id": company.id,
@@ -394,6 +612,16 @@ async fn dashboard(
             "last30Days": last_30_cost,
             "limitPerDay": limits.daily_cost_usd,
         },
+        "setupReadiness": {
+            "hasProvider": has_provider,
+            "hasModel": has_model,
+            "leaderHasModel": leader_has_model,
+            "agentsWithModelCount": agents_with_model_count,
+            "agentsEnabledCount": agents_enabled,
+            "hasKnowledgeDocs": kb_stats.documents > 0,
+            "ready": setup_ready,
+        },
+        "actionItems": action_items,
         "recentActivity": recent_activity,
     })))
 }

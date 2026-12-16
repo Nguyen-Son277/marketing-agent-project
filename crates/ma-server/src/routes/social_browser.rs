@@ -37,7 +37,7 @@ pub fn routes() -> Router<AppState> {
         .route(&format!("{base}/desktops"), post(create_desktop))
         .route(
             &format!("{base}/desktops/{{desktop_id}}"),
-            patch(update_desktop),
+            patch(update_desktop).delete(delete_desktop),
         )
         .route(
             &format!("{base}/desktops/{{desktop_id}}/test"),
@@ -58,12 +58,12 @@ pub fn routes() -> Router<AppState> {
         .route(&format!("{base}/channels"), post(create_channel))
         .route(
             &format!("{base}/channels/{{channel_id}}"),
-            patch(update_channel),
+            patch(update_channel).delete(delete_channel),
         )
         .route(&format!("{base}/contents"), post(create_content))
         .route(
             &format!("{base}/contents/{{content_id}}"),
-            patch(update_content),
+            patch(update_content).delete(delete_content),
         )
         .route(
             &format!("{base}/contents/{{content_id}}/assets"),
@@ -73,7 +73,9 @@ pub fn routes() -> Router<AppState> {
             &format!("{base}/assets/{{asset_id}}"),
             get(download_asset).delete(delete_asset),
         )
-        .route(&format!("{base}/jobs"), post(create_job))
+        .route(&format!("{base}/jobs"), get(list_jobs).post(create_job))
+        .route(&format!("{base}/jobs/{{job_id}}"), get(get_job))
+        .route(&format!("{base}/jobs/{{job_id}}/run"), post(run_job))
         .route(
             &format!("{base}/jobs/{{job_id}}/approve"),
             post(approve_job),
@@ -664,4 +666,252 @@ async fn job_events(
         .list_job_events(&job_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     Ok(Json(json!({ "events": events })))
+}
+
+async fn list_jobs(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    let jobs = state
+        .repos
+        .social_browser
+        .list_jobs(&company_id, 100)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok(Json(json!({ "jobs": jobs })))
+}
+
+async fn get_job(
+    State(state): State<AppState>,
+    Path((company_id, job_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    let job = state
+        .repos
+        .social_browser
+        .find_job(&company_id, &job_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Job not found."), &headers))?;
+    let events = state
+        .repos
+        .social_browser
+        .list_job_events(&job_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok(Json(json!({ "job": job, "events": events })))
+}
+
+async fn run_job(
+    State(state): State<AppState>,
+    Path((company_id, job_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&role, &headers)?;
+    assert_same_origin(&headers)?;
+
+    let job = state
+        .repos
+        .social_browser
+        .find_job(&company_id, &job_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Job not found."), &headers))?;
+    if job.status != "queued" {
+        return Err(ApiError::from_headers(
+            AppError::conflict("Only queued browser jobs can be started."),
+            &headers,
+        ));
+    }
+    let channel = state
+        .repos
+        .social_browser
+        .find_channel(&company_id, &job.channel_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Channel not found."), &headers))?;
+    let desktop = state
+        .repos
+        .social_browser
+        .find_desktop(&company_id, &channel.desktop_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Desktop not found."), &headers))?;
+    if desktop.mode != "agent" {
+        return Err(ApiError::from_headers(
+            AppError::conflict(
+                "Switch this browser environment to Agent mode before running jobs.",
+            ),
+            &headers,
+        ));
+    }
+
+    let running = state
+        .repos
+        .social_browser
+        .update_job_status(&company_id, &job.id, "running", None, None)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let _ = state
+        .repos
+        .social_browser
+        .set_desktop_mode(&company_id, &desktop.id, "agent", Some(&job.id));
+    let _ = state
+        .repos
+        .social_browser
+        .add_job_event(&job.id, "run", "started");
+
+    let bg_state = state.clone();
+    let bg_company = company_id.clone();
+    let bg_job = running.clone();
+    let bg_channel = channel.clone();
+    let bg_desktop_id = desktop.id.clone();
+    tokio::spawn(async move {
+        let nav_payload = json!({
+            "operation": "navigate",
+            "url": bg_channel.entry_url,
+            "allowedHosts": bg_channel.allowed_hosts,
+        });
+        match bg_state
+            .tools
+            .browser_worker
+            .agent_step(&bg_state.repos, &bg_company, &bg_desktop_id, &nav_payload)
+            .await
+        {
+            Ok(resp) => {
+                let _ = bg_state
+                    .repos
+                    .social_browser
+                    .add_job_event(&bg_job.id, "navigate", "ok");
+                let summary = resp
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .or_else(|| resp.get("url").and_then(Value::as_str))
+                    .unwrap_or("Opened channel page");
+                let (next_status, detail) = if bg_job.kind == "read" {
+                    ("succeeded", format!("Read page: {summary}"))
+                } else {
+                    (
+                        "waiting_human",
+                        format!("Opened {summary}; human confirmation required to complete publish."),
+                    )
+                };
+                let _ = bg_state.repos.social_browser.update_job_status(
+                    &bg_company,
+                    &bg_job.id,
+                    next_status,
+                    resp.get("url").and_then(Value::as_str),
+                    Some(&detail),
+                );
+            }
+            Err(err) => {
+                let msg = err.to_string();
+                let _ = bg_state
+                    .repos
+                    .social_browser
+                    .add_job_event(&bg_job.id, "navigate", &msg);
+                let _ = bg_state.repos.social_browser.update_job_status(
+                    &bg_company,
+                    &bg_job.id,
+                    "failed",
+                    None,
+                    Some(&msg),
+                );
+            }
+        }
+        let _ = bg_state.repos.social_browser.set_desktop_mode(
+            &bg_company,
+            &bg_desktop_id,
+            "agent",
+            None,
+        );
+    });
+
+    Ok((StatusCode::ACCEPTED, Json(json!({ "job": running }))))
+}
+
+async fn delete_desktop(
+    State(state): State<AppState>,
+    Path((company_id, desktop_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&role, &headers)?;
+    assert_same_origin(&headers)?;
+    state
+        .repos
+        .social_browser
+        .delete_desktop(&company_id, &desktop_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let _ = state.repos.accounting.write_audit(
+        Some(&company_id),
+        Some(&user.id),
+        "browser.desktop.delete",
+        Some(&desktop_id),
+        None,
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_channel(
+    State(state): State<AppState>,
+    Path((company_id, channel_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&role, &headers)?;
+    assert_same_origin(&headers)?;
+    state
+        .repos
+        .social_browser
+        .delete_channel(&company_id, &channel_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let _ = state.repos.accounting.write_audit(
+        Some(&company_id),
+        Some(&user.id),
+        "browser.channel.delete",
+        Some(&channel_id),
+        None,
+    );
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn delete_content(
+    State(state): State<AppState>,
+    Path((company_id, content_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_manage(&role, &headers)?;
+    assert_same_origin(&headers)?;
+    let asset_ids = state
+        .repos
+        .social_browser
+        .delete_content(&company_id, &content_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    for asset_id in asset_ids {
+        let _ = tokio::fs::remove_file(browser_asset_path(
+            &state.config.companies_root,
+            &company_id,
+            &asset_id,
+        ))
+        .await;
+    }
+    let _ = state.repos.accounting.write_audit(
+        Some(&company_id),
+        Some(&user.id),
+        "browser.content.delete",
+        Some(&content_id),
+        None,
+    );
+    Ok(StatusCode::NO_CONTENT)
 }

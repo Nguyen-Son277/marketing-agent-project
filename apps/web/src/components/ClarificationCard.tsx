@@ -30,12 +30,14 @@ const EMPTY_SELECTION: QuestionSelection = { optionIds: [], custom: '' }
 export function ClarificationCard({
   clarify,
   disabled = false,
+  dismissed = false,
   submittedAnswers,
   onSubmit,
   onSkip,
 }: {
   clarify: ClarificationRequest
   disabled?: boolean
+  dismissed?: boolean
   submittedAnswers?: ClarificationAnswer[]
   onSubmit: (answers: ClarificationAnswer[]) => void
   onSkip: () => void
@@ -58,12 +60,23 @@ export function ClarificationCard({
     setSelections((previous) => {
       const current = previous[question.field] ?? EMPTY_SELECTION
       const isSelected = current.optionIds.includes(optionId)
-      const optionIds =
-        question.inputMode === 'multi'
-          ? isSelected
-            ? current.optionIds.filter((id) => id !== optionId)
-            : [...current.optionIds, optionId]
-          : [optionId]
+      let optionIds: string[]
+      if (question.inputMode === 'multi') {
+        if (isSelected) {
+          optionIds = current.optionIds.filter((id) => id !== optionId)
+        } else {
+          const pickedOption = question.options.find((opt) => opt.id === optionId)
+          if (pickedOption?.exclusive) {
+            // Selecting an exclusive option clears all other choices for this question.
+            optionIds = [optionId]
+          } else {
+            const exclusiveIds = new Set(question.options.filter((opt) => opt.exclusive).map((opt) => opt.id))
+            optionIds = [...current.optionIds.filter((id) => !exclusiveIds.has(id)), optionId]
+          }
+        }
+      } else {
+        optionIds = [optionId]
+      }
       return { ...previous, [question.field]: { ...current, optionIds } }
     })
   }
@@ -130,6 +143,16 @@ export function ClarificationCard({
             </div>
           )
         })}
+      </section>
+    )
+  }
+
+  if (dismissed && !isSubmitted) {
+    return (
+      <section className="hoi hoi--xong">
+        <div className="hoi__dau">
+          <div className="hoi__tieu-de">{t('chat.cardDismissed')}</div>
+        </div>
       </section>
     )
   }

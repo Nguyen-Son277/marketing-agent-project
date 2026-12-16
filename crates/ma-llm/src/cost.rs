@@ -71,6 +71,7 @@ pub struct CostMeter {
     repos: Repos,
     run_id: String,
     company_id: String,
+    task_id: Option<String>,
     limits: OrchestratorLimits,
     started_at: Instant,
     tokens_in: i64,
@@ -104,6 +105,7 @@ impl CostMeter {
             repos,
             run_id: run.id,
             company_id: company_id.to_string(),
+            task_id: task_id.map(str::to_string),
             limits,
             started_at: Instant::now(),
             tokens_in: 0,
@@ -121,16 +123,29 @@ impl CostMeter {
         &self.run_id
     }
 
-    /// Checks daily and per-run budget ceilings before issuing the next LLM request.
+    /// Returns cumulative USD cost accrued during this open run so far.
+    pub fn spent_usd(&self) -> f64 {
+        self.cost_usd
+    }
+
+    /// Checks daily and per-task budget ceilings (including finished sibling/sub-agent runs on the
+    /// same task) before issuing the next LLM request or spawning a peer inquiry.
     pub fn assert_within_budget(&self) -> AppResult<()> {
-        if self.limits.task_cost_usd > 0.0 && self.cost_usd >= self.limits.task_cost_usd {
-            return Err(AppError::new(
-                AppErrorCode::BudgetExceeded,
-                format!(
-                    "Per-task cost limit exceeded: {:.4} / {:.4} USD.",
-                    self.cost_usd, self.limits.task_cost_usd
-                ),
-            ));
+        if self.limits.task_cost_usd > 0.0 {
+            let prior_task_cost = match self.task_id.as_deref() {
+                Some(tid) => self.repos.accounting.task_cost_usd(&self.company_id, tid)?,
+                None => 0.0,
+            };
+            let total_task = prior_task_cost + self.cost_usd;
+            if total_task >= self.limits.task_cost_usd {
+                return Err(AppError::new(
+                    AppErrorCode::BudgetExceeded,
+                    format!(
+                        "Per-task cost limit exceeded: {:.4} / {:.4} USD.",
+                        total_task, self.limits.task_cost_usd
+                    ),
+                ));
+            }
         }
         if self.limits.daily_cost_usd > 0.0 {
             let daily_prior = self.repos.accounting.daily_cost_usd(&self.company_id)?;

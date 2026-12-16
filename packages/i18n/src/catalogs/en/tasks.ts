@@ -54,10 +54,45 @@ export const en_tasks = {
   'tasks.notePlaceholder': 'e.g. the budget section does not match the agreed KPI.',
   'tasks.approve': 'Approve',
   'tasks.requestChanges': 'Request changes',
+  'tasks.requestChangesAndRerun': 'Request changes & Re-run',
+  'tasks.runTask': 'Run / Re-run task',
+  'tasks.runQueued': 'Queued re-run for task “{{title}}”. Refresh shortly to inspect the updated output.',
+  'tasks.errorRun': 'Could not run the task.',
+  'tasks.openChat': 'Open Chat with the Leader →',
   'tasks.cancelTask': 'Cancel task',
   'tasks.decisionApproved': 'Approved task “{{title}}”.',
   'tasks.decisionChangesRequested': 'Requested changes to task “{{title}}”.',
   'tasks.decisionCancelled': 'Cancelled task “{{title}}”.',
   'tasks.terminalNotice': 'This task is “{{status}}”, so no review actions remain.',
   'tasks.errorReview': 'Could not submit the review decision.',
+
+  /* ------------------------------------------------ tabs, filters & live */
+  'tasks.tab.review': 'Needs review',
+  'tasks.tab.kanban': 'Kanban board',
+  'tasks.tab.workflow': 'Live workflow (DAG)',
+  'tasks.searchPlaceholder': 'Search tasks by title or brief…',
+  'tasks.filterAllAgents': 'All agents',
+  'tasks.filterAllStatuses': 'All statuses',
+  'tasks.showEmptyColumns': 'Show empty columns',
+  'tasks.reviewEmpty': 'No tasks are waiting for review, blocked, or failed.',
+  'tasks.liveConnected': 'Live updates connected',
+  'tasks.noMatches': 'No tasks match the current filters.',
+
+  /* --------------------------------------- inter-agent Q&A & blocked reply */
+  'tasks.blockedPromptTitle': 'The agent needs your input to continue',
+  'tasks.blockedPromptHint':
+    'The Leader checked the Knowledge Base and brief, but this information is not available yet. Enter your answer below to resume the task.',
+  'tasks.blockedAnswerPlaceholder':
+    'Provide the missing details, numbers, or decision (e.g. monthly budget cap $1,500, focus on SMB segment)…',
+  'tasks.resumeDownstreamLabel': 'Automatically resume dependent downstream tasks once this task finishes',
+  'tasks.sendAnswerAndResume': 'Send info & Resume',
+  'tasks.answerRequired': 'Please enter your answer before submitting to the agent.',
+  'tasks.answerQueued': 'Sent your clarification and queued “{{title}}” to resume.',
+  'tasks.answerQueuedWithDownstream':
+    'Sent your clarification for “{{title}}”. Once completed, {{count}} dependent downstream task(s) will resume automatically.',
+  'tasks.senderUser': 'You (User)',
+  'tasks.messageKind.request': 'Inquiry',
+  'tasks.messageKind.reply': 'Reply',
+  'tasks.messageKind.blocker': 'Blocker / Missing info',
+  'tasks.messageKind.handoff': 'Handoff',
 } as const

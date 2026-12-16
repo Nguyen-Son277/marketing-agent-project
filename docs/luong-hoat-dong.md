@@ -43,11 +43,17 @@ sequenceDiagram
         T->>EXT: Firecrawl / GSC / GA4 / Meta / LinkedIn
         EXT-->>T: Dữ liệu hoặc lỗi có cấu trúc
         T-->>X: ToolResult
-        alt Bị chặn hoặc thiếu dữ liệu
-            X->>L: agent_messages (kind=blocker)
-            L->>X: Bổ sung ngữ cảnh hoặc đổi hướng
-        else Cần thông tin từ chuyên môn khác
-            X->>X: agent_messages (kind=request, tối đa 3 vòng)
+        alt Thiếu dữ liệu doanh nghiệp / cần quyết định (agent_escalate)
+            X->>L: Tầng 1: Leader kiểm tra Brief + toàn bộ KB [*]
+            alt Leader tìm thấy thông tin (RESOLVED)
+                L-->>X: Trả lời kèm nguồn (agent_messages kind=reply)
+            else Thông tin chưa có (NEED_USER)
+                L-->>X: Dừng task ở trạng thái blocked + bật chuông thông báo
+                U->>S: Trả lời qua POST /api/tasks/:id/respond
+                S->>W: Chạy lại task + tự mở khoá các việc phụ thuộc phía sau
+            end
+        else Cần thông tin từ chuyên môn khác (agent_ask)
+            X->>X: Chạy sub-agent chỉ đọc (depth=1, tối đa maxPeerRounds vòng)
         end
         X->>K: artifact_publish + result_md
         X->>L: handoff — kết quả + nguồn + chi phí
@@ -111,7 +117,8 @@ stateDiagram-v2
     draft --> assigned: giao cho chuyên môn
     assigned --> in_progress: worker nhận slot
     in_progress --> blocked: thiếu dữ liệu / tool lỗi / vượt ngân sách
-    blocked --> in_progress: Leader gỡ chặn
+    blocked --> assigned: Người dùng trả lời qua /respond (kèm tự chạy tiếp nhánh phụ thuộc)
+    assigned --> in_progress: worker nhận slot chạy lại
     in_progress --> review: chuyên môn bàn giao
     review --> in_progress: yêu cầu sửa (revision_count +1)
     review --> done: Leader duyệt
@@ -151,17 +158,11 @@ chứ không giao việc rồi mới phát hiện.
 
 ### 4.3 ReviewGate — chặn ở đầu ra
 
-Leader kiểm tra theo checklist 6 mục trước khi duyệt: đủ đầu ra đã cam kết? mọi
-số liệu có nguồn? đúng brand voice? đạt KPI? khả thi trong ngân sách? có tuyên
-bố cần rà soát pháp lý? Không đạt thì trả lại **kèm lý do cụ thể và ví dụ trong
-nội dung**, tối đa 2 vòng.
+Leader kiểm tra tự động (lỗi kỹ thuật, đầu ra thiếu/quá ngắn, thiếu trích dẫn nguồn) kết hợp đánh giá chất lượng trước khi duyệt. Nếu có lỗi có thể tự khắc phục (`missing_artifact`, `no_sources`, `failed`), hệ thống tự động chạy vòng sửa có mục tiêu kèm ghi chú từ Leader tối đa `min(maxRevisionsPerTask, 2)` vòng (không tự chạy lại các task đang `blocked` chờ người dùng).
 
 ### 4.4 Budget guard — chặn chi phí
 
-Ba trần: chi phí một task, chi phí một công ty mỗi ngày, số bước model một lượt
-chạy. Vượt trần thì run dừng ngay với trạng thái `budget_exceeded`, task chuyển
-`blocked`, và người dùng được thông báo kèm số đã dùng. Không có đường nào để một
-vòng lặp agent tiêu hết ngân sách trong im lặng.
+Ba trần: chi phí một task (cộng gộp cả lượt chạy cha và toàn bộ lượt hỏi-đáp con `agent_ask` / Leader triage trên cùng `task_id`, không ghi trùng vào `usage_daily`), chi phí một công ty mỗi ngày, và số bước model một lượt chạy. Vượt trần thì run dừng ngay với trạng thái `budget_exceeded`, task chuyển `blocked`, và người dùng được thông báo kèm số đã dùng. Không có đường nào để một vòng lặp agent tiêu hết ngân sách trong im lặng.
 
 ---
 
@@ -174,7 +175,7 @@ vòng lặp agent tiêu hết ngân sách trong im lặng.
 | Vượt context | Nén phần cũ thành tóm tắt có cấu trúc, thu nhỏ top-K tri thức | Không thấy gì; bản ghi nén lưu trong `messages.meta_json` |
 | Vượt ngân sách | Dừng run, task `blocked` | Thông báo kèm số token/chi phí đã dùng và cách tăng trần |
 | Tool ngoài chưa kết nối | Trả lỗi cấu trúc `needs_configuration` | Agent đề nghị bạn kết nối; **không** bịa số liệu |
-| Agent hỏi agent vô hạn | Giới hạn 3 vòng `request/reply` cho mỗi cặp trong một task | Task `blocked` kèm nội dung còn vướng |
+| Agent hỏi agent vô hạn | Khoá cứng độ sâu `call_depth = 1` (sub-agent bị tước `agent_ask`/`agent_escalate` và mọi tool ghi/duyệt ngoài) + giới hạn `maxPeerRounds` cho từng cặp trên mỗi task | Hết lượt hỏi thì hệ thống trả thông báo giới hạn để agent chốt kết quả hoặc leo thang |
 | DAG có chu trình | Planner từ chối, trả lỗi cho Leader | Leader trình kế hoạch đã sửa |
 | Truy cập chéo công ty | Lớp repo bắt buộc `companyId`; middleware trả 404 | "Không tìm thấy công ty" |
 | SQLite bị khoá | WAL + `busy_timeout` 5s + hàng đợi ghi tuần tự | Không thấy gì ở tải bình thường |
@@ -183,21 +184,15 @@ vòng lặp agent tiêu hết ngân sách trong im lặng.
 
 ---
 
-## 6. Trao đổi giữa các agent
+## 6. Trao đổi giữa các agent (Hỏi-Đáp 2 chiều thật & Gỡ chặn 2 tầng)
 
-Có hai kênh, cả hai đều được lưu lại để đọc được lịch sử:
+Hệ thống hỗ trợ trao đổi 2 chiều thực sự giữa các agent, lưu đầy đủ vào bảng `agent_messages` (xem tại chi tiết **Công việc**) và phát sự kiện metadata-only `agent.message` (không kèm nội dung nhạy cảm) cho **Văn phòng AI 3D**:
 
-**Handoff (bàn giao dọc).** Chuyên môn → Leader, khi task xong hoặc bị chặn.
-Gồm: tóm tắt 3–7 gạch đầu dòng, danh sách artifact, rủi ro, và nếu bị chặn thì
-"đang thiếu gì, đã thử gì, 2 phương án".
-
-**Peer ask (hỏi ngang).** Chuyên môn ↔ chuyên môn, khi cần thông tin cụ thể mà
-bên kia đang giữ. Dùng `agent_messages` với `kind = request`/`reply`, giới hạn 3
-vòng cho mỗi cặp trong một task. Ví dụ thực tế: `content-writer` cần số liệu thị
-trường → hỏi `market-research` thay vì tự bịa.
-
-*Vì sao giới hạn số vòng:* hai agent lịch sự có thể hỏi qua lại mãi. Giới hạn
-biến một vòng lặp vô hạn thành một task `blocked` mà Leader nhìn thấy và xử lý.
+1. **Hỏi ngang giữa chuyên viên (`agent_ask`):** Khi Agent A cần dữ liệu thuộc phạm vi chuyên môn của Agent B (ví dụ `content-writer` hỏi `seo-technical` từ khóa chính hoặc hỏi `analytics` chỉ số GA4), runtime chạy trực tiếp sub-agent B ở chế độ **chỉ đọc (`read_only_tools = true`, `call_depth = 1`, tối đa 3 bước, timeout 45s)** với đúng ACL Kho kiến thức của B, lưu cặp `request`/`reply` vào `agent_messages` và trả câu trả lời thật ngay trong tool output của A. Giới hạn bởi `maxPeerRounds` (cấu hình trong **Cài đặt → Giới hạn**, mặc định `2` vòng/cặp/task) và ngân sách gộp của task.
+2. **Leo thang 2 tầng (`agent_escalate` / `blocker_report`):**
+   - **Tầng 1 — Gỡ chặn nội bộ qua Leader:** Hệ thống gọi `marketing-leader` (có quyền đọc toàn bộ Kho kiến thức `["*"]`, Brief đã chốt và lịch sử hội thoại) kiểm tra xem thông tin đã tồn tại trong công ty chưa. Nếu có (`RESOLVED:`), Leader trả lời ngay để chuyên viên tiếp tục làm việc không bị gián đoạn.
+   - **Tầng 2 — Chặn thật để hỏi Người dùng (`NEED_USER:`):** Nếu thông tin thực sự thiếu từ phía người dùng hoặc cần quyết định kinh doanh, task chuyển sang trạng thái `blocked` kèm 1–3 câu hỏi cụ thể, bật chuông thông báo `ActionRequired` trên Dashboard và dừng sớm vòng lặp. Người dùng vào màn **Công việc** nhập câu trả lời (`POST /api/tasks/:id/respond`) để bơm thông tin vào prompt chạy lại task và tự động giải tỏa chạy tiếp các task phụ thuộc phía sau.
+3. **Handoff (bàn giao dọc):** Khi task hoàn tất hoặc lỗi, kết quả được ghi nhận `handoff`/`blocker` về Leader và truyền vào `## Upstream Task Results` cho các task phụ thuộc ở mức tiếp theo.
 
 ---
 
@@ -217,3 +212,14 @@ Mọi hành vi hướng ra ngoài (đăng bài, gửi email, chạy quảng cáo
 bản nháp và chờ bạn phê duyệt**. Đây là lựa chọn có chủ đích: hệ thống chưa đủ
 tin cậy để tự phát ngôn thay thương hiệu của bạn, và một bài đăng sai không rút
 lại được.
+
+---
+
+## 8. Không gian điều hành hợp nhất & Liên thông kênh xuất bản
+
+Trên giao diện web (`apps/web`), thanh điều hướng được tổ chức theo **4 vòng đời**:
+
+1. **Điều hành:** `Bảng điều khiển` (Setup Readiness Checklist + Hộp thư Hành động), `Trao đổi với Leader`, `Công việc` (gộp 3 tab: **Cần duyệt**, **Bảng Kanban** có lọc + cập nhật trực tiếp qua SSE, và **Sơ đồ chạy trực tiếp DAG**), `Văn phòng AI` (giao việc lẻ bỏ qua BriefGate, dùng chung thang ưu tiên `1..4` và preflight model/ngân sách; task bị yêu cầu sửa có thể chạy lại ngay trên màn Công việc qua `POST /api/tasks/:id/run`).
+2. **Nội dung & Kênh:** `Kế hoạch SEO` (`#/noi-dung`) có 2 nút bàn giao 1-click sang `Trao đổi với Leader` (điền sẵn Post ID, từ khóa & lỗi SOP) và `WordPress` (điền sẵn tiêu đề, khung bài, meta description, canonical); phân định rạch ròi giữa `Chiến dịch Tự động` (API/SMTP theo lịch) và `Trình duyệt Tự động` (Chrome thật cho nền tảng không API & WordPress nâng cao).
+3. **Tri thức & Đội AI:** `Kho kiến thức` tách riêng 2 tab *Tài liệu RAG* và *Ảnh sản phẩm*; `Đội Agent` tích hợp tab *Sơ đồ & Phân quyền* (redirect tự động từ bookmark `#/so-do` cũ).
+4. **Quản trị:** `Chi phí`, `Công ty & Thành viên` (quản lý thành viên công ty có bảo vệ owner cuối cùng), `Cài đặt`.

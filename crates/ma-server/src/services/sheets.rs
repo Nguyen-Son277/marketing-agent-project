@@ -1,9 +1,11 @@
 //! Read-only import of anonymously accessible Google Sheets. No browser credentials.
 use calamine::{Data, Reader, SheetVisible, Xlsx};
 use ma_core::{AppError, AppResult};
+use ma_db::Repos;
 use regex::Regex;
 use reqwest::{redirect::Policy, Client, Url};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::{collections::BTreeMap, io::Cursor, time::Duration};
 
 #[derive(Serialize, Deserialize)]
@@ -167,6 +169,199 @@ fn parse(bytes: Vec<u8>, html: &str) -> AppResult<Vec<Tab>> {
     Ok(tabs)
 }
 
+/// Parses a Google Sheets REST API v4 `spreadsheets.get?includeGridData=true` response
+/// into the canonical `Tab` model while enforcing the same cell and payload limits.
+pub(crate) fn parse_sheets_api_json(payload: &Value) -> AppResult<Vec<Tab>> {
+    let sheets = payload
+        .get("sheets")
+        .and_then(Value::as_array)
+        .ok_or_else(unreadable)?;
+    let mut tabs = Vec::new();
+    let mut text_size = 0usize;
+    let mut total_cells = 0usize;
+
+    for sheet in sheets {
+        let Some(props) = sheet.get("properties") else {
+            continue;
+        };
+        if props.get("hidden").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        let Some(name) = props.get("title").and_then(Value::as_str) else {
+            continue;
+        };
+        let gid = props
+            .get("sheetId")
+            .and_then(|v| v.as_i64().map(|n| n.to_string()));
+        let mut records = BTreeMap::<u32, Vec<String>>::new();
+        if let Some(grid_data) = sheet.get("data").and_then(Value::as_array) {
+            if let Some(row_data) = grid_data
+                .first()
+                .and_then(|g| g.get("rowData"))
+                .and_then(Value::as_array)
+            {
+                for (r_idx, row_val) in row_data.iter().enumerate() {
+                    let Some(values) = row_val.get("values").and_then(Value::as_array) else {
+                        continue;
+                    };
+                    for (c_idx, cell) in values.iter().enumerate() {
+                        let text = cell
+                            .get("formattedValue")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        if text.trim().is_empty() {
+                            continue;
+                        }
+                        text_size += text.len();
+                        if c_idx >= 256 || text_size > 6 * 1024 * 1024 {
+                            return Err(large());
+                        }
+                        let row = records.entry(r_idx as u32 + 1).or_default();
+                        let len = c_idx + 1;
+                        if len > row.len() {
+                            total_cells += len - row.len();
+                            if total_cells > 250_000 {
+                                return Err(large());
+                            }
+                            row.resize(len, String::new());
+                        }
+                        row[c_idx] = text.to_string();
+                    }
+                }
+            }
+        }
+        let headers = records
+            .pop_first()
+            .map(|(_, cells)| cells)
+            .unwrap_or_default();
+        let rows = records
+            .into_iter()
+            .map(|(number, cells)| Row { number, cells })
+            .collect();
+        tabs.push(Tab {
+            name: name.to_string(),
+            gid,
+            headers,
+            rows,
+        });
+    }
+    if tabs.iter().all(|t| t.headers.is_empty()) {
+        return Err(unreadable());
+    }
+    Ok(tabs)
+}
+
+async fn fetch_sheets_api_with_token(
+    client: &Client,
+    sheet_id: &str,
+    access_token: &str,
+) -> Result<Value, u16> {
+    let url = format!(
+        "https://sheets.googleapis.com/v4/spreadsheets/{sheet_id}?includeGridData=true&fields=sheets(properties(title,sheetId,hidden),data.rowData.values.formattedValue)"
+    );
+    let resp = client
+        .get(&url)
+        .bearer_auth(access_token)
+        .timeout(Duration::from_secs(22))
+        .send()
+        .await
+        .map_err(|_| 0u16)?;
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(status);
+    }
+    resp.json::<Value>().await.map_err(|_| 502u16)
+}
+
+async fn refresh_google_access_token(
+    client: &Client,
+    client_id: &str,
+    client_secret: &str,
+    refresh_token: &str,
+) -> Option<String> {
+    let resp = client
+        .post("https://oauth2.googleapis.com/token")
+        .timeout(Duration::from_secs(15))
+        .form(&[
+            ("client_id", client_id),
+            ("client_secret", client_secret),
+            ("refresh_token", refresh_token),
+            ("grant_type", "refresh_token"),
+        ])
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body: Value = resp.json().await.ok()?;
+    body.get("access_token")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+/// Reads a Google Sheet using the company's connected `google-sheets` OAuth integration
+/// when available (supporting private spreadsheets with automatic token refresh), and
+/// falls back seamlessly to the anonymous public XLSX export.
+pub(crate) async fn read_for_company(
+    client: &Client,
+    repos: &Repos,
+    company_id: &str,
+    id: &str,
+) -> AppResult<Vec<Tab>> {
+    if let Ok(Some(rec)) = repos
+        .accounting
+        .find_integration_by_kind(company_id, "google-sheets")
+    {
+        if let Ok(Some(Value::Object(mut cfg))) = repos.accounting.decrypt_integration_config(&rec) {
+            if let Some(access_token) = cfg
+                .get("accessToken")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .filter(|s| !s.is_empty())
+            {
+                let api_res = fetch_sheets_api_with_token(client, id, &access_token).await;
+                let payload = match api_res {
+                    Ok(v) => Some(v),
+                    Err(401) => {
+                        let cid = cfg.get("clientId").and_then(Value::as_str);
+                        let csec = cfg.get("clientSecret").and_then(Value::as_str);
+                        let rt = cfg.get("refreshToken").and_then(Value::as_str);
+                        if let (Some(cid), Some(csec), Some(rt)) = (cid, csec, rt) {
+                            if let Some(new_token) =
+                                refresh_google_access_token(client, cid, csec, rt).await
+                            {
+                                cfg.insert("accessToken".into(), json!(new_token));
+                                let _ = repos.accounting.upsert_integration(
+                                    company_id,
+                                    &rec.kind,
+                                    &rec.name,
+                                    &Value::Object(cfg),
+                                    "connected",
+                                );
+                                fetch_sheets_api_with_token(client, id, &new_token)
+                                    .await
+                                    .ok()
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    }
+                    Err(_) => None,
+                };
+                if let Some(json_val) = payload {
+                    if let Ok(tabs) = parse_sheets_api_json(&json_val) {
+                        return Ok(tabs);
+                    }
+                }
+            }
+        }
+    }
+    read(id).await
+}
+
 pub(crate) async fn read(id: &str) -> AppResult<Vec<Tab>> {
     static IMPORTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
     let _permit = IMPORTS.acquire().await.map_err(|_| unreadable())?;
@@ -254,5 +449,34 @@ mod tests {
         assert_eq!(tabs[0].rows[0].number, 6);
         assert_eq!(tabs[0].rows[0].cells, ["A", "", "Example"]);
         assert!(parse(data, "").unwrap()[0].gid.is_none());
+    }
+    #[test]
+    fn parses_google_sheets_api_v4_json_and_skips_hidden_tabs() {
+        let payload = json!({
+            "sheets": [
+                {
+                    "properties": { "title": "Hidden", "sheetId": 9, "hidden": true },
+                    "data": [{ "rowData": [{ "values": [{ "formattedValue": "Secret" }] }] }]
+                },
+                {
+                    "properties": { "title": "Blog Master", "sheetId": 42, "hidden": false },
+                    "data": [{
+                        "rowData": [
+                            { "values": [{ "formattedValue": "Post ID" }, {}, { "formattedValue": "Title" }] },
+                            {},
+                            { "values": [{ "formattedValue": "P-01" }, {}, { "formattedValue": "Private Plan" }] }
+                        ]
+                    }]
+                }
+            ]
+        });
+        let tabs = parse_sheets_api_json(&payload).unwrap();
+        assert_eq!(tabs.len(), 1);
+        assert_eq!(tabs[0].name, "Blog Master");
+        assert_eq!(tabs[0].gid.as_deref(), Some("42"));
+        assert_eq!(tabs[0].headers, ["Post ID", "", "Title"]);
+        assert_eq!(tabs[0].rows.len(), 1);
+        assert_eq!(tabs[0].rows[0].number, 3);
+        assert_eq!(tabs[0].rows[0].cells, ["P-01", "", "Private Plan"]);
     }
 }

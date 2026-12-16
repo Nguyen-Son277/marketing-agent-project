@@ -57,4 +57,9 @@ export const en_costs = {
   'costs.steps': 'Steps',
   'costs.error': 'Error',
   'costs.empty': 'No cost data yet.',
+  'costs.dailyBudgetTitle': "Today's budget limit",
+  'costs.dailyBudgetSummary': 'Used {{used}} / {{limit}} today · Per-task cap: {{taskLimit}}',
+  'costs.openLimits': 'Spending limits →',
+  'costs.openModels': 'Update model pricing →',
+  'costs.openTeam': 'Agent team →',
 } as const

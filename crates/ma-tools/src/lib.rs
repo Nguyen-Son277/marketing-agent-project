@@ -20,4 +20,4 @@ pub use registry::{ToolCatalogItem, ToolContext, ToolOutput, ToolRegistry};
 pub use smtp::{send_smtp_email, verify_smtp_connection, EmailPayload, SmtpConfig};
 pub use social_browser::BrowserWorkerClient;
 pub use ssrf::{assert_browser_worker_origin, assert_public_url, is_private_ip};
-pub use wordpress::{probe_wordpress_site, spawn_wordpress_worker};
+pub use wordpress::{list_wordpress_resources, probe_wordpress_site, spawn_wordpress_worker};

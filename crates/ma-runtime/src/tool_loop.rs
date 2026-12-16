@@ -15,6 +15,9 @@ use ma_llm::{
 };
 use ma_tools::{ToolContext, ToolRegistry};
 
+use crate::collaboration::{
+    execute_collaboration_tool, is_collaboration_tool, CollaborationState,
+};
 use crate::context::{compact_messages, estimate_message_tokens, estimate_messages_tokens};
 use crate::prompt::build_system_prompt;
 
@@ -43,6 +46,10 @@ pub struct AgentRunInput {
     pub allow_tools: bool,
     pub max_steps: Option<usize>,
     pub limits: Option<OrchestratorLimits>,
+    /// Nesting depth (`0` for primary task/leader turns; `>= 1` for peer Q&A / triage sub-calls).
+    pub call_depth: u8,
+    /// When `true` (or when `call_depth > 0`), restricts tools to read-only inspection only.
+    pub read_only_tools: bool,
 }
 
 /// Complete execution result produced by [`run_agent`].
@@ -78,11 +85,16 @@ pub async fn run_agent(
     };
     let max_steps = input.max_steps.unwrap_or(limits.max_steps_per_run).max(1);
 
-    let granted_tools = if input.allow_tools {
+    let mut granted_tools = if input.allow_tools {
         tools.tools_for_agent(&input.agent)
     } else {
         Vec::new()
     };
+    if input.read_only_tools || input.call_depth > 0 {
+        granted_tools.retain(ToolRegistry::is_read_only_tool);
+    }
+    let allowed_tool_names: std::collections::HashSet<String> =
+        granted_tools.iter().map(|t| t.name.clone()).collect();
     let llm_tool_defs: Vec<LlmToolDefinition> = granted_tools
         .iter()
         .map(|t| LlmToolDefinition {
@@ -119,6 +131,7 @@ pub async fn run_agent(
                 "runId": run_id,
                 "conversationId": input.conversation_id,
                 "taskId": input.task_id,
+                "agentDefId": input.agent.agent_def.id,
                 "role": input.agent.role,
             }),
         );
@@ -134,6 +147,7 @@ pub async fn run_agent(
     let mut final_output = String::new();
     let mut final_reasoning = String::new();
     let mut stop_reason = "completed".to_string();
+    let mut collab_state = CollaborationState::default();
 
     for step_idx in 0..max_steps {
         if let Err(budget_err) = meter.assert_within_budget() {
@@ -208,9 +222,12 @@ pub async fn run_agent(
 
         if response.tool_calls.is_empty() {
             final_output = response.text;
-            stop_reason = response
-                .finish_reason
-                .unwrap_or_else(|| "completed".to_string());
+            stop_reason = match response.finish_reason.as_deref().map(str::trim) {
+                None | Some("" | "stop" | "end_turn" | "stop_sequence" | "completed") => {
+                    "completed".to_string()
+                }
+                Some(other) => other.to_string(),
+            };
             break;
         }
 
@@ -224,7 +241,8 @@ pub async fn run_agent(
             name: None,
         });
 
-        // Execute all tool calls in this step concurrently.
+        // Partition regular tools (run concurrently) and collaboration tools (run sequentially to
+        // enforce peer-round caps, unified task budget, and clean short-circuit on blocker).
         let tool_ctx = ToolContext {
             company_id: input.company_id.clone(),
             actor_user_id: input.actor_user_id.clone(),
@@ -233,30 +251,63 @@ pub async fn run_agent(
             conversation_id: input.conversation_id.clone(),
         };
 
-        let mut handles = Vec::with_capacity(response.tool_calls.len());
+        let mut regular_calls = Vec::new();
+        let mut collab_calls = Vec::new();
         for tc in response.tool_calls {
+            if is_collaboration_tool(&tc.name) {
+                collab_calls.push(tc);
+            } else {
+                regular_calls.push(tc);
+            }
+        }
+
+        let mut handles = Vec::with_capacity(regular_calls.len());
+        for tc in regular_calls {
             let registry = tools.clone();
             let ctx = tool_ctx.clone();
             let obs_clone = observer.clone();
             let run_id_clone = run_id.clone();
+            let permitted = allowed_tool_names.contains(&tc.name);
             handles.push(tokio::spawn(async move {
                 if let Some(ref obs) = obs_clone {
                     obs(
                         "tool.started",
-                        json!({ "runId": run_id_clone, "tool": tc.name, "callId": tc.id }),
+                        json!({
+                            "runId": run_id_clone,
+                            "tool": tc.name,
+                            "toolName": tc.name,
+                            "toolInvocationId": tc.id,
+                            "callId": tc.id,
+                            "agentRole": ctx.agent.role,
+                        }),
                     );
                 }
-                let parsed_args: Value =
-                    serde_json::from_str(&tc.arguments_json).unwrap_or_else(|_| json!({}));
-                let output = registry.execute(&tc.name, &parsed_args, &ctx).await;
+                let output = if !permitted {
+                    ma_tools::ToolOutput {
+                        content: format!(
+                            "[ERROR] Tool '{}' is not permitted in this execution mode.",
+                            tc.name
+                        ),
+                        is_error: true,
+                        data: None,
+                    }
+                } else {
+                    let parsed_args: Value =
+                        serde_json::from_str(&tc.arguments_json).unwrap_or_else(|_| json!({}));
+                    registry.execute(&tc.name, &parsed_args, &ctx).await
+                };
                 if let Some(ref obs) = obs_clone {
                     obs(
                         "tool.finished",
                         json!({
                             "runId": run_id_clone,
                             "tool": tc.name,
+                            "toolName": tc.name,
+                            "toolInvocationId": tc.id,
                             "callId": tc.id,
+                            "agentRole": ctx.agent.role,
                             "ok": !output.is_error,
+                            "outcome": if output.is_error { "failed" } else { "succeeded" },
                         }),
                     );
                 }
@@ -293,6 +344,99 @@ pub async fn run_agent(
                     name: Some(tc.name),
                 });
             }
+        }
+
+        let mut blocked_now: Option<String> = None;
+        for tc in collab_calls {
+            if let Some(ref obs) = observer {
+                obs(
+                    "tool.started",
+                    json!({
+                        "runId": run_id,
+                        "tool": tc.name,
+                        "toolName": tc.name,
+                        "toolInvocationId": tc.id,
+                        "callId": tc.id,
+                        "agentRole": tool_ctx.agent.role,
+                    }),
+                );
+            }
+            let outcome = if !allowed_tool_names.contains(&tc.name) {
+                crate::collaboration::CollaborationOutcome {
+                    output: ma_tools::ToolOutput {
+                        content: format!(
+                            "[ERROR] Tool '{}' is not permitted in this execution mode.",
+                            tc.name
+                        ),
+                        is_error: true,
+                        data: None,
+                    },
+                    task_blocked: false,
+                    blocker_summary: None,
+                }
+            } else {
+                let parsed_args: Value =
+                    serde_json::from_str(&tc.arguments_json).unwrap_or_else(|_| json!({}));
+                execute_collaboration_tool(
+                    repos,
+                    tools,
+                    client,
+                    observer.as_ref(),
+                    &tc.name,
+                    &parsed_args,
+                    &tool_ctx,
+                    input.call_depth,
+                    &limits,
+                    meter.spent_usd(),
+                    &mut collab_state,
+                )
+                .await
+            };
+            if let Some(ref obs) = observer {
+                obs(
+                    "tool.finished",
+                    json!({
+                        "runId": run_id,
+                        "tool": tc.name,
+                        "toolName": tc.name,
+                        "toolInvocationId": tc.id,
+                        "callId": tc.id,
+                        "agentRole": tool_ctx.agent.role,
+                        "ok": !outcome.output.is_error,
+                        "outcome": if outcome.output.is_error { "failed" } else { "succeeded" },
+                    }),
+                );
+            }
+            all_tool_logs.push(AgentToolCallLog {
+                id: tc.id.clone(),
+                name: tc.name.clone(),
+                arguments_json: tc.arguments_json.clone(),
+                ok: !outcome.output.is_error,
+                output_preview: ma_core::truncate_str(&outcome.output.content, 400),
+                data: outcome.output.data,
+            });
+            messages.push(LlmMessage {
+                role: "tool".to_string(),
+                content: outcome.output.content,
+                images: Vec::new(),
+                tool_calls: Vec::new(),
+                tool_call_id: Some(tc.id),
+                name: Some(tc.name),
+            });
+            if outcome.task_blocked {
+                blocked_now = Some(
+                    outcome
+                        .blocker_summary
+                        .unwrap_or_else(|| "Task blocked awaiting user input.".to_string()),
+                );
+                break;
+            }
+        }
+
+        if let Some(blocker_md) = blocked_now {
+            final_output = blocker_md;
+            stop_reason = "blocked".to_string();
+            break;
         }
 
         if step_idx + 1 == max_steps {

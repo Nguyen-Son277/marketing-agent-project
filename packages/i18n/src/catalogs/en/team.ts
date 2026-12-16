@@ -72,7 +72,14 @@ export const en_team = {
   'team.fallbackDown': 'Down',
   'team.fallbackMax': 'At most 5 fallback models.',
   'team.noPrimaryModel':
-    'This agent has no primary model yet; runs will report a configuration error until you pick one in Settings.',
+    'This agent has no primary model yet; click “Configure” on this card or use “Quick model setup” above.',
+  'team.noModelsAlert':
+    'This company has no LLM models yet. Add a provider and fetch models in Settings first.',
+  'team.openSettingsProviders': 'Open Settings → Providers →',
+  'team.openSettingsRoutes': 'Tier fallback routes →',
+  'team.unsavedBadge': 'Unsaved',
+  'team.unsavedConfirm': 'You have unsaved Agent Team changes. Discard them?',
+  'team.readOnlyHint': 'Only company owners or admins can modify Agent Team configuration.',
 
   /* ------------------------------------------------ quick model setup */
   'team.quickOpen': 'Quick model setup',
@@ -110,4 +117,7 @@ export const en_team = {
   'team.write': 'Write',
   'team.matrixHint':
     'Read permission is filtered BEFORE search ranking: an agent without permission receives no knowledge snippet from that category.',
+  'team.tab.config': 'Team configuration',
+  'team.tab.diagram': 'Architecture & Permissions',
+  'team.editInConfig': 'Edit in Team configuration →',
 } as const

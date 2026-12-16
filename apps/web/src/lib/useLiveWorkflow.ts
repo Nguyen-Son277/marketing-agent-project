@@ -105,13 +105,16 @@ const emptyDetail = (companyId: string, conversationId: string | null): DetailSt
   error: null, connection: conversationId ? 'connecting' : 'disconnected', events: [],
 })
 
-export function useLiveWorkflow(companyId: string): LiveWorkflow {
+export function useLiveWorkflow(companyId: string, initialConversationId?: string | null): LiveWorkflow {
   const [list, setList] = useState<ListState>(() => ({ companyId, conversations: [], selected: null, loading: true, error: null, blocked: false }))
   const [detail, setDetail] = useState<DetailState>(() => emptyDetail(companyId, null))
   const listCoordinator = useRef<RefreshCoordinator | null>(null)
   const detailCoordinator = useRef<RefreshCoordinator | null>(null)
   const listGeneration = useRef(0)
   const detailGeneration = useRef(0)
+  const preferredInitialRef = useRef<string | null>(initialConversationId ?? null)
+  const appliedInitialRef = useRef<string | null>(null)
+  preferredInitialRef.current = initialConversationId ?? null
   const conversationId = list.companyId === companyId ? list.selected : null
 
   useEffect(() => {
@@ -126,11 +129,26 @@ export function useLiveWorkflow(companyId: string): LiveWorkflow {
         if (!current()) return
         const conversations = [...result.conversations].sort((a, b) =>
           (Date.parse(b.updatedAt) || Date.parse(b.createdAt) || 0) - (Date.parse(a.updatedAt) || Date.parse(a.createdAt) || 0))
-        setList(previous => ({ companyId, conversations,
-          selected: previous.companyId === companyId && conversations.some(item => item.id === previous.selected)
-            ? previous.selected : conversations[0]?.id ?? null,
-          loading: false, error: null, blocked: false,
-        }))
+        setList(previous => {
+          const preferred = preferredInitialRef.current
+          const keepExisting =
+            previous.companyId === companyId && conversations.some(item => item.id === previous.selected)
+          const usePreferred =
+            !keepExisting && preferred !== null && conversations.some(item => item.id === preferred)
+          if (usePreferred) appliedInitialRef.current = preferred
+          return {
+            companyId,
+            conversations,
+            selected: keepExisting
+              ? previous.selected
+              : usePreferred
+                ? preferred
+                : conversations[0]?.id ?? null,
+            loading: false,
+            error: null,
+            blocked: false,
+          }
+        })
       } catch (error) {
         if (!current()) return
         const blocked = terminalError(error)
@@ -258,6 +276,14 @@ export function useLiveWorkflow(companyId: string): LiveWorkflow {
     setDetail(emptyDetail(companyId, id))
     setList(previous => previous.companyId === companyId && previous.selected !== id ? { ...previous, selected: id } : previous)
   }, [companyId, conversationId])
+
+  useEffect(() => {
+    if (!initialConversationId || appliedInitialRef.current === initialConversationId) return
+    if (list.companyId !== companyId) return
+    if (!list.conversations.some((item) => item.id === initialConversationId)) return
+    appliedInitialRef.current = initialConversationId
+    selectConversation(initialConversationId)
+  }, [companyId, initialConversationId, list.companyId, list.conversations, selectConversation])
   const refresh = useCallback(() => detailCoordinator.current?.request(true), [])
   const refreshList = useCallback(() => listCoordinator.current?.request(true), [])
   const visibleList = list.companyId === companyId ? list : null

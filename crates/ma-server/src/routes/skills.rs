@@ -686,6 +686,8 @@ async fn run_skill_trial(
                 allow_tools: body.knowledge,
                 max_steps: Some(limits.max_steps_per_run),
                 limits: Some(limits),
+                call_depth: 0,
+                read_only_tools: false,
             },
             None,
         )

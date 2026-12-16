@@ -11,6 +11,7 @@ import type {
 } from '@marketing-agent/shared'
 import { useI18n } from '../../lib/i18n.tsx'
 import { ApiError, request } from '../../lib/api.ts'
+import { saveChatPrefill, saveWordpressHandoff } from '../../lib/handoff.ts'
 import {
   detect,
   fields,
@@ -77,12 +78,14 @@ export function AddSheet({
   root,
   website,
   sites,
+  oauthConnected = false,
   close,
   saved,
 }: {
   root: string
   website: string
   sites: string[]
+  oauthConnected?: boolean
   close: () => void
   saved: (book: ContentBook) => void
 }) {
@@ -146,7 +149,16 @@ export function AddSheet({
           void submit()
         }}
       >
-        <p>{t('content.private')}</p>
+        <p>
+          {oauthConnected ? (
+            <strong>✓ {t('content.oauthConnected')}</strong>
+          ) : (
+            <>
+              {t('content.oauthHint')}{' '}
+              <a href="#/cai-dat?tab=integrations">{t('content.connectOauth')}</a>
+            </>
+          )}
+        </p>
         <label>
           {t('content.urlLabel')}
           <input
@@ -345,20 +357,87 @@ function RecordView({ tab, row }: { tab: SheetTab; row: SheetRow }) {
     </dl>
   )
 }
+function readJoinedCell(tab: SheetTab | undefined, row: SheetRow | undefined, candidates: readonly string[]): string {
+  if (!tab || !row) return ''
+  for (let i = 0; i < tab.headers.length; i += 1) {
+    const header = norm(tab.headers[i] ?? '')
+    if (candidates.some((c) => header === c || header.includes(c))) {
+      const val = (row.cells[i] ?? '').trim()
+      if (val) return val
+    }
+  }
+  return ''
+}
+
 export function Detail({
+  companyId,
   item,
   audit,
   close,
 }: {
+  companyId: string
   item: Entry
   audit?: EntrySeoAudit
   close: () => void
 }) {
   const { t } = useI18n()
   const id = item.book.source.sheetId
+
+  function handleHandoffToAi(): void {
+    const issues = (audit?.findings ?? [])
+      .filter((f) => f.severity === 'blocker' || f.severity === 'warning')
+      .map((f) => `- [${f.severity.toUpperCase()}] ${t(`content.finding.${f.code}` as MessageKey, f.params)}`)
+    const lines = [
+      `Website: ${item.book.source.website} (${item.book.source.kind})`,
+      item.id ? `Post ID: ${item.id}` : null,
+      item.title ? `Tiêu đề / Title: ${item.title}` : null,
+      item.keyword ? `Từ khóa chính / Focus keyword: ${item.keyword}` : null,
+      item.audience ? `Đối tượng / Audience: ${item.audience}` : null,
+      item.stage || item.status ? `Trạng thái / Status: ${[item.stage, item.status].filter(Boolean).join(' · ')}` : null,
+      item.draft ? `Bản nháp / Draft: ${item.draft}` : null,
+      issues.length > 0 ? `\nCác lỗi SEO SOP cần xử lý:\n${issues.join('\n')}` : null,
+      `\nHãy viết hoặc chỉnh sửa nội dung chuẩn SEO cho bài này dựa trên Kho kiến thức công ty và giải quyết toàn bộ lỗi ở trên.`,
+    ].filter(Boolean)
+    saveChatPrefill(companyId, lines.join('\n'))
+    close()
+    window.location.hash = '#/trao-doi'
+  }
+
+  function handleHandoffToWordpress(): void {
+    const seoTab = item.book.tabs.find((v) => norm(v.name) === 'seo & keywords')
+    const seoRow = seoTab ? related(item, seoTab)[0] : undefined
+    const seoTitle = readJoinedCell(seoTab, seoRow, ['title tag', 'seo title']) || item.title
+    const metaDesc = readJoinedCell(seoTab, seoRow, ['meta description', 'mo ta'])
+    const slug = readJoinedCell(seoTab, seoRow, ['slug'])
+    const starterLines = [
+      `<h1>${item.title || item.id}</h1>`,
+      item.keyword ? `<!-- Focus keyword: ${item.keyword} -->` : '',
+      slug ? `<!-- Target slug: ${slug} -->` : '',
+      item.draft ? `<p>Draft reference: ${item.draft}</p>` : '',
+    ].filter(Boolean)
+    saveWordpressHandoff(companyId, {
+      resource: item.book.source.kind === 'page' ? 'pages' : 'posts',
+      title: seoTitle || item.title || item.id,
+      content: starterLines.join('\n'),
+      ...(metaDesc ? { seoDescription: metaDesc } : {}),
+      ...(item.url ? { canonical: item.url } : {}),
+      sourceLabel: [item.book.source.website, item.id || item.title].filter(Boolean).join(' · '),
+    })
+    close()
+    window.location.hash = '#/wordpress'
+  }
+
   return (
     <Panel drawer title={item.title || item.id} close={close}>
       <Actions item={item} />
+      <div className="ct-row" style={{ marginTop: 8, marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+        <button type="button" className="ct-primary" onClick={handleHandoffToAi}>
+          {t('content.handoffAi')}
+        </button>
+        <button type="button" onClick={handleHandoffToWordpress}>
+          {t('content.handoffWordpress')}
+        </button>
+      </div>
       {audit && <EntrySeoChecklist item={item} audit={audit} />}
       <p>{t('content.editHint')}</p>
       <RecordView tab={item.tab} row={item.row} />

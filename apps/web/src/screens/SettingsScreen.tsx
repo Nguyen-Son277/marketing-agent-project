@@ -147,7 +147,7 @@ function SectionStatus({
 /* --------------------------------------------------------------- providers */
 
 /** Settings panel for managing LLM providers and opening per-provider key drawers. */
-function ProvidersSection({ companyId }: { companyId: string }): ReactNode {
+function ProvidersSection({ companyId, canManage = true }: { companyId: string; canManage?: boolean }): ReactNode {
   const tabActive = useSettingsTabActive()
   const { t, formatNumber } = useI18n()
   const { begin } = useSettingsNotifications(companyId)
@@ -333,7 +333,7 @@ function ProvidersSection({ companyId }: { companyId: string }): ReactNode {
       <SectionStatus loading={loading} error={error} reload={reload} />
 
       <div className="hang" style={{ marginBottom: 10 }}>
-        <Button small onClick={openCreate}>
+        <Button small onClick={openCreate} disabled={!canManage}>
           {t('settings.providers.add')}
         </Button>
       </div>
@@ -408,12 +408,13 @@ function ProvidersSection({ companyId }: { companyId: string }): ReactNode {
                   </td>
                   <td>
                     <div className="hang" style={{ gap: 6 }}>
-                      <Button variant="secondary" small onClick={() => openEdit(provider)}>
+                      <Button variant="secondary" small onClick={() => openEdit(provider)} disabled={!canManage}>
                         {t('common.edit')}
                       </Button>
                       <Button
                         variant="secondary"
                         small
+                        disabled={!canManage}
                         onClick={() =>
                           setExpandedProviderId((current) =>
                             current === provider.id ? null : provider.id,
@@ -427,6 +428,7 @@ function ProvidersSection({ companyId }: { companyId: string }): ReactNode {
                       <Button
                         variant="secondary"
                         small
+                        disabled={!canManage}
                         onClick={() => void testProvider(provider)}
                         loading={testingId === provider.id}
                       >
@@ -435,6 +437,7 @@ function ProvidersSection({ companyId }: { companyId: string }): ReactNode {
                       <Button
                         variant="danger"
                         small
+                        disabled={!canManage}
                         onClick={() => setProviderToDelete(provider)}
                       >
                         {t('settings.providers.delete')}
@@ -916,7 +919,7 @@ function ProviderKeysSection({
 /* ------------------------------------------------------------------ models */
 
 /** Settings panel for inspecting, discovering, manually adding, pricing, and deleting models. */
-function ModelsSection({ companyId }: { companyId: string }): ReactNode {
+function ModelsSection({ companyId, canManage = true }: { companyId: string; canManage?: boolean }): ReactNode {
   const tabActive = useSettingsTabActive()
   const { t, formatNumber } = useI18n()
   const { begin } = useSettingsNotifications(companyId)
@@ -1115,10 +1118,10 @@ function ModelsSection({ companyId }: { companyId: string }): ReactNode {
       subtitle={t('settings.models.subtitle')}
       action={
         <div className="hang" style={{ gap: 8 }}>
-          <Button variant="secondary" small onClick={openAddModelDialog}>
+          <Button variant="secondary" small onClick={openAddModelDialog} disabled={!canManage}>
             {t('settings.models.add')}
           </Button>
-          <Button small onClick={() => setPickerOpen(true)}>
+          <Button small onClick={() => setPickerOpen(true)} disabled={!canManage}>
             {t('settings.models.fetch.open')}
           </Button>
         </div>
@@ -1127,14 +1130,21 @@ function ModelsSection({ companyId }: { companyId: string }): ReactNode {
       <SectionStatus loading={loading} error={error} reload={reload} />
 
       {providers && providers.length === 0 ? (
-        <EmptyState>{t('settings.models.emptyNoProvider')}</EmptyState>
+        <EmptyState>
+          <div className="cot" style={{ alignItems: 'center', gap: 10 }}>
+            <div>{t('settings.models.emptyNoProvider')}</div>
+            <Button small onClick={() => { window.location.hash = '#/cai-dat?tab=providers' }}>
+              {t('settings.models.openProviders')}
+            </Button>
+          </div>
+        </EmptyState>
       ) : null}
 
       {providers && providers.length > 0 && allModels.length === 0 ? (
         <EmptyState>{t('settings.models.empty')}</EmptyState>
       ) : null}
 
-      {providers && providers.length > 0 ? (
+      {providers && providers.length > 0 && canManage ? (
         <div className="hang" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
           {providers
             .filter((provider) => provider.models.length > 0)
@@ -1196,7 +1206,7 @@ function ModelsSection({ companyId }: { companyId: string }): ReactNode {
                     <input
                       type="checkbox"
                       checked={model.supportsVision ?? false}
-                      disabled={togglingVisionId !== null}
+                      disabled={!canManage || togglingVisionId !== null}
                       aria-label={t('settings.models.visionLabel', {
                         model: model.label,
                       })}
@@ -1225,6 +1235,7 @@ function ModelsSection({ companyId }: { companyId: string }): ReactNode {
                     <Button
                       variant="secondary"
                       small
+                      disabled={!canManage}
                       onClick={() => setPricingTarget({ companyId, model })}
                     >
                       {t('settings.models.pricing.title')}
@@ -1232,7 +1243,7 @@ function ModelsSection({ companyId }: { companyId: string }): ReactNode {
                     <Button
                       variant="danger"
                       small
-                      disabled={model.usedByAgentCount > 0}
+                      disabled={!canManage || model.usedByAgentCount > 0}
                       title={
                         model.usedByAgentCount > 0
                           ? t('settings.models.deleteFailed')
@@ -1390,7 +1401,7 @@ function ModelsSection({ companyId }: { companyId: string }): ReactNode {
 /* ----------------------------------------------------------- tier routes */
 
 /** Settings panel mapping agents and capability tiers to specific models. */
-function RoutesSection({ companyId }: { companyId: string }): ReactNode {
+function RoutesSection({ companyId, canManage = true }: { companyId: string; canManage?: boolean }): ReactNode {
   const tabActive = useSettingsTabActive()
   const { t, formatNumber } = useI18n()
   const { begin } = useSettingsNotifications(companyId)
@@ -1484,7 +1495,22 @@ function RoutesSection({ companyId }: { companyId: string }): ReactNode {
     <Card
       title={t('settings.routes.title')}
       subtitle={t('settings.routes.subtitle')}
+      action={
+        <Button small variant="secondary" onClick={() => { window.location.hash = '#/doi-agent' }}>
+          {t('settings.routes.openAgentTeam')}
+        </Button>
+      }
     >
+      <div style={{ marginBottom: 12 }}>
+        <Alert tone="info">
+          <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>{t('settings.routes.primaryHint')}</span>
+            <Button small onClick={() => { window.location.hash = '#/doi-agent' }}>
+              {t('settings.routes.openAgentTeam')}
+            </Button>
+          </div>
+        </Alert>
+      </div>
       <SectionStatus loading={loading} error={error} reload={reload} />
 
       {saveError ? (
@@ -1569,7 +1595,7 @@ function RoutesSection({ companyId }: { companyId: string }): ReactNode {
         <Button
           onClick={() => void saveRoute()}
           loading={saving}
-          disabled={agents.length === 0 || models.length === 0}
+          disabled={!canManage || agents.length === 0 || models.length === 0}
         >
           {t('settings.routes.form.submit')}
         </Button>
@@ -1581,7 +1607,7 @@ function RoutesSection({ companyId }: { companyId: string }): ReactNode {
 /* --------------------------------------------------- external integrations */
 
 /** Settings panel for OAuth channels, Firecrawl, SMTP, and MCP servers. */
-function IntegrationsSection({ companyId }: { companyId: string }): ReactNode {
+function IntegrationsSection({ companyId, canManage = true }: { companyId: string; canManage?: boolean }): ReactNode {
   const { t, formatDateTime } = useI18n()
   const { begin } = useSettingsNotifications(companyId)
   const [integrations, setIntegrations] = useState<readonly IntegrationView[] | null>(null)
@@ -1872,6 +1898,7 @@ function IntegrationsSection({ companyId }: { companyId: string }): ReactNode {
       action={
         <Button
           small
+          disabled={!canManage}
           onClick={() => {
             reset()
             setAddModalOpen(true)
@@ -1882,7 +1909,7 @@ function IntegrationsSection({ companyId }: { companyId: string }): ReactNode {
       }
     >
       <SectionStatus loading={loading} error={error} reload={reload} />
-      <McpServerSection companyId={companyId} />
+      <McpServerSection companyId={companyId} canManage={canManage} />
       <p style={{ fontSize: 13, color: 'var(--mau-chu-mo)' }}>
         {t('settings.integrations.simpleHint')}
       </p>
@@ -1929,13 +1956,14 @@ function IntegrationsSection({ companyId }: { companyId: string }): ReactNode {
                       <Button
                         variant="secondary"
                         small
+                        disabled={!canManage}
                         onClick={() => void test(integration)}
                         loading={testingId === integration.id}
                       >
                         {t('settings.integrations.test')}
                       </Button>
                       {integration.kind !== 'firecrawl' && integration.kind !== 'email-smtp' ? (
-                        <Button variant="secondary" small onClick={() => reconnect(integration)}>
+                        <Button variant="secondary" small disabled={!canManage} onClick={() => reconnect(integration)}>
                           {t('settings.integrations.reconnect')}
                         </Button>
                       ) : null}
@@ -1943,6 +1971,7 @@ function IntegrationsSection({ companyId }: { companyId: string }): ReactNode {
                         <Button
                           variant="secondary"
                           small
+                          disabled={!canManage}
                           onClick={() => void loadOptions(integration)}
                         >
                           {t('settings.integrations.resources')}
@@ -1951,6 +1980,7 @@ function IntegrationsSection({ companyId }: { companyId: string }): ReactNode {
                       <Button
                         variant="danger"
                         small
+                        disabled={!canManage}
                         onClick={() => setIntegrationToDelete(integration)}
                         loading={deletingId === integration.id}
                       >
@@ -2136,7 +2166,7 @@ function IntegrationsSection({ companyId }: { companyId: string }): ReactNode {
 }
 
 /** Inline sub-panel for adding, testing, and removing company-scoped MCP servers. */
-function McpServerSection({ companyId }: { companyId: string }): ReactNode {
+function McpServerSection({ companyId, canManage = true }: { companyId: string; canManage?: boolean }): ReactNode {
   const [servers, setServers] = useState<readonly Record<string, unknown>[]>([])
   const [name, setName] = useState('')
   const [endpoint, setEndpoint] = useState('')
@@ -2178,13 +2208,13 @@ function McpServerSection({ companyId }: { companyId: string }): ReactNode {
         Kết nối tool, resource và prompt từ MCP server theo công ty.
       </p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <TextInput value={name} onChange={setName} placeholder="Tên server" />
-        <TextInput value={endpoint} onChange={setEndpoint} placeholder="https://example.com/mcp" />
-        <select value={transport} onChange={(event) => setTransport(event.target.value)}>
+        <TextInput disabled={!canManage} value={name} onChange={setName} placeholder="Tên server" />
+        <TextInput disabled={!canManage} value={endpoint} onChange={setEndpoint} placeholder="https://example.com/mcp" />
+        <select disabled={!canManage} value={transport} onChange={(event) => setTransport(event.target.value)}>
           <option value="streamable_http">Streamable HTTP</option>
           <option value="sse">SSE</option>
         </select>
-        <Button small onClick={() => void add()} disabled={busy}>Thêm MCP</Button>
+        <Button small onClick={() => void add()} disabled={!canManage || busy}>Thêm MCP</Button>
       </div>
       {message ? <p style={{ fontSize: 12 }}>{message}</p> : null}
       {servers.map((server) => (
@@ -2194,6 +2224,7 @@ function McpServerSection({ companyId }: { companyId: string }): ReactNode {
             <Button
               small
               variant="secondary"
+              disabled={!canManage}
               onClick={() => {
                 window.location.href = `/api/companies/${encodeURIComponent(companyId)}/mcp-servers/${encodeURIComponent(String(server.id))}/oauth/start`
               }}
@@ -2204,6 +2235,7 @@ function McpServerSection({ companyId }: { companyId: string }): ReactNode {
           <Button
             small
             variant="secondary"
+            disabled={!canManage}
             onClick={() =>
               void api
                 .testMcpServer(companyId, String(server.id))
@@ -2215,6 +2247,7 @@ function McpServerSection({ companyId }: { companyId: string }): ReactNode {
           <Button
             small
             variant="secondary"
+            disabled={!canManage}
             onClick={() => void api.deleteMcpServer(companyId, String(server.id)).then(load)}
           >
             Xóa
@@ -2228,7 +2261,7 @@ function McpServerSection({ companyId }: { companyId: string }): ReactNode {
 /* ------------------------------------------------------------------ limits */
 
 /** Settings panel for company-scoped daily/task spend caps and execution step limits. */
-function LimitsSection({ companyId }: { companyId: string }): ReactNode {
+function LimitsSection({ companyId, canManage = true }: { companyId: string; canManage?: boolean }): ReactNode {
   const { t, formatCurrencyUsd } = useI18n()
   const { begin } = useSettingsNotifications(companyId)
   // Show the active company name clearly because limits are scoped per company.
@@ -2532,10 +2565,10 @@ function LimitsSection({ companyId }: { companyId: string }): ReactNode {
           </div>
 
           <div className="hang" style={{ marginTop: 12, gap: 8 }}>
-            <Button onClick={() => void save()} loading={saving}>
+            <Button onClick={() => void save()} loading={saving} disabled={!canManage}>
               {t('settings.limits.submit')}
             </Button>
-            <Button variant="secondary" onClick={toggleUnlimitCost}>
+            <Button variant="secondary" onClick={toggleUnlimitCost} disabled={!canManage}>
               {isUnlimitedCost
                 ? t('settings.limits.restoreDefaultCost')
                 : t('settings.limits.unlimitCosts')}
@@ -2550,21 +2583,29 @@ function LimitsSection({ companyId }: { companyId: string }): ReactNode {
 /** Tabbed company settings screen aggregating providers, models, routes, knowledge, integrations, WordPress, and limits. */
 export function SettingsScreen({ companyId }: { companyId: string }): ReactNode {
   const { t } = useI18n()
+  const { company } = useSession()
+  const canManage = company?.role === 'owner' || company?.role === 'admin'
   return (
     <PageContainer wide>
       <PageHeader description={t('settings.subtitle')}>
         {t('settings.title')}
       </PageHeader>
 
+      {!canManage ? (
+        <div style={{ marginBottom: 12 }}>
+          <Alert tone="info">{t('settings.readOnlyNotice')}</Alert>
+        </div>
+      ) : null}
+
       <SettingsTabs
         panels={{
-          providers: <ProvidersSection companyId={companyId} />,
-          models: <ModelsSection companyId={companyId} />,
-          routes: <RoutesSection companyId={companyId} />,
+          providers: <ProvidersSection companyId={companyId} canManage={canManage} />,
+          models: <ModelsSection companyId={companyId} canManage={canManage} />,
+          routes: <RoutesSection companyId={companyId} canManage={canManage} />,
           knowledge: <KnowledgeModelSettings companyId={companyId} />,
-          integrations: <IntegrationsSection companyId={companyId} />,
+          integrations: <IntegrationsSection companyId={companyId} canManage={canManage} />,
           wordpress: <WordpressSettings companyId={companyId} />,
-          limits: <LimitsSection companyId={companyId} />,
+          limits: <LimitsSection companyId={companyId} canManage={canManage} />,
         }}
       />
     </PageContainer>

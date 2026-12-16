@@ -128,4 +128,10 @@ export const en_chat = {
   'chat.skipAnswersMessage': "I'll answer in my own words.",
   'chat.answersSent': 'You answered this question.',
   'chat.answersRequired': 'Pick at least one option or write your own note to send.',
+  'chat.startFirst': 'Start a new conversation',
+  'chat.planNeedsBrief': 'Complete all 6 Brief fields before generating a plan.',
+  'chat.briefProgress': 'Brief progress: {{done}}/{{total}} fields',
+  'chat.openTasks': 'Open Tasks →',
+  'chat.openWorkflow': 'Live Workflow →',
+  'chat.cardDismissed': 'Switched to free-text reply in the message composer below.',
 } as const

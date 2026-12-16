@@ -24,7 +24,7 @@ export const en_companies = {
   /* ---------------------------------------------------------- create */
   'companies.createTitle': 'Create a company',
   'companies.createHint':
-    'Every new company gets the full team of 10 agents and knowledge permissions for all six categories. You are switched to it right after creation.',
+    'Every new company gets the full team of 11 agents and knowledge permissions for all six categories. You are switched to it right after creation.',
   'companies.name': 'Company name',
   'companies.namePlaceholder': 'Acme Retail Ltd',
   'companies.create': 'Create company',
@@ -53,6 +53,32 @@ export const en_companies = {
   'companies.errorCreate': 'Could not create the company.',
   'companies.errorRename': 'Could not rename the company.',
 
+  /* ------------------------------------------------------- members */
+  'companies.members.title': 'Current company members',
+  'companies.members.subtitle': 'Add approved user accounts to this company, assign roles, and revoke access when needed.',
+  'companies.members.addTitle': 'Add member',
+  'companies.members.emailLabel': 'Account email',
+  'companies.members.emailPlaceholder': 'teammate@company.com',
+  'companies.members.roleLabel': 'Role',
+  'companies.members.addSubmit': 'Add member',
+  'companies.members.adding': 'Adding…',
+  'companies.members.added': 'Member added to the company.',
+  'companies.members.roleUpdated': 'Member role updated.',
+  'companies.members.removed': 'Member removed from the company.',
+  'companies.members.removeButton': 'Remove',
+  'companies.members.removeConfirmTitle': 'Remove member from company?',
+  'companies.members.removeConfirm': 'Remove {{name}} ({{email}}) from this company? They will lose access to this company workspace.',
+  'companies.members.readOnlyHint': 'Read-only access. Only company owners or admins can add, change roles, or remove members.',
+  'companies.members.empty': 'No members yet.',
+  'companies.members.you': 'You',
+  'companies.members.errorLoad': 'Could not load company members.',
+  'companies.members.errorSave': 'Could not update company member.',
+  'companies.members.needEmail': 'Enter an account email.',
+  'companies.members.role.owner': 'Owner',
+  'companies.members.role.admin': 'Admin',
+  'companies.members.role.member': 'Member',
+  'companies.members.role.viewer': 'Viewer',
+
   /* ------------------------------------------------------ navigation */
-  'nav.companies': 'My companies',
+  'nav.companies': 'Companies & Members',
 } as const

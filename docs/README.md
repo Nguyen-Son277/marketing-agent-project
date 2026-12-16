@@ -45,87 +45,71 @@ Repo là một **hybrid Rust Cargo workspace + pnpm workspace**. Backend viết 
 | `apps/web` | Giao diện React + Vite | Mã nguồn chuẩn tiếng Anh + JSDoc, proxy `/api`, `/healthz`, `/readyz` sang Rust server |
 | `apps/browser-worker` | Sidecar trình duyệt Playwright | Tự động hoá phiên trình duyệt xã hội & kiểm tra WordPress cô lập |
 
-### 2.2 Quan hệ phụ thuộc (đọc từ `packages/*/package.json`)
+### 2.2 Quan hệ phụ thuộc (Rust Cargo workspace + pnpm workspace)
 
-Quy tắc bất biến: **tầng trên chỉ được import tầng dưới.** `shared` không import gì
-trong repo; `db` chỉ import `shared`. Không có import ngược.
+Quy tắc bất biến: **tầng trên chỉ được phụ thuộc tầng dưới (đồ thị hoàn toàn không có chu trình).** `ma-core` không phụ thuộc crate nào trong workspace; `ma-db` chỉ phụ thuộc `ma-core`.
 
 ```
-                         apps/web ──────────────► shared
-                                                     ▲
-   apps/server ─────────► shared, db ───────────────┤
-        │  (import động, tuỳ chọn)                   │
-        ├──► orchestrator ──► shared, db, llm, agent-runtime, kb, tools
-        │                          │         │         ▲       │
-        │                          ▼         ▼         │       ▼
-        ├──► kb ──────────► shared, db        │    agent-runtime ──► db, llm, shared
-        │                                     │         ▲
-        └──► tools ───────► shared, db        └── llm ──┘
-                                              llm ──► db, shared
-   seed ────────────────► shared, db
+                         apps/web ──────────────► packages/shared, packages/i18n
+                         apps/browser-worker ───► packages/shared
+
+   crates/ma-server ────► ma-core, ma-db, ma-seed, ma-llm, ma-kb, ma-tools, ma-runtime, ma-orchestrator
+        ├──► ma-orchestrator ──► ma-core, ma-db, ma-llm, ma-runtime, ma-kb, ma-tools
+        ├──► ma-runtime      ──► ma-core, ma-db, ma-llm, ma-tools
+        ├──► ma-kb           ──► ma-core, ma-db, ma-llm
+        ├──► ma-tools        ──► ma-core, ma-db
+        ├──► ma-llm          ──► ma-core, ma-db
+        └──► ma-seed         ──► ma-core, ma-db
+                                      └─► ma-core
 ```
 
-Bảng phụ thuộc trực tiếp (chính xác theo `package.json`):
+Bảng phụ thuộc trực tiếp theo `Cargo.toml` và `package.json`:
 
-| Package | Phụ thuộc workspace | Phụ thuộc ngoài |
+| Crate / Package | Phụ thuộc workspace | Công nghệ chính |
 |---|---|---|
-| `shared` | — | `zod` |
-| `db` | `shared` | `better-sqlite3`, `zod` |
-| `llm` | `shared`, `db` | `zod` |
-| `kb` | `shared`, `db` | `zod` |
-| `tools` | `shared`, `db` | `zod` |
-| `agent-runtime` | `shared`, `db`, `llm` | — |
-| `orchestrator` | `shared`, `db`, `llm`, `agent-runtime`, `kb`, `tools` | `zod` |
-| `apps/server` | `shared`, `db` | `zod` |
-| `apps/web` | `shared` | `react`, `react-dom` (dev: `vite`, `@vitejs/plugin-react`) |
-| `seed` | `shared`, `db` | — |
-
-**Lưu ý về `apps/server`:** `package.json` hiện chỉ khai báo `shared`, `db`, `zod`.
-`main.ts` nạp các module route và `@marketing-agent/tools` bằng `import()` **động,
-bọc `try/catch`** — cố ý, để một package chưa xong không làm sập boot. Nhờ vậy
-server vẫn khởi động được trong checkout từng phần. Giao diện dùng alias Vite trỏ
-thẳng vào `packages/shared/src/index.ts` (`vite.config.ts`), nên không cần build
-package trước khi chạy dev.
+| `crates/ma-core` | — | Cấu hình, domain (11 role, 6 danh mục KB), crypto, lỗi, i18n backend |
+| `crates/ma-db` | `ma-core` | `rusqlite` (SQLite bundled WAL + FTS5), AES-256-GCM, scrypt |
+| `crates/ma-seed` | `ma-core`, `ma-db` | Seed 11 agent + 39 skill (`seed/seo-skills/*/SKILL.md`) |
+| `crates/ma-llm` | `ma-core`, `ma-db` | Adapter OpenAI-compatible & Anthropic, router + cost meter |
+| `crates/ma-kb` | `ma-core`, `ma-db`, `ma-llm` | Chunker, embeddings, RRF hybrid retriever lọc ACL trước xếp hạng |
+| `crates/ma-tools` | `ma-core`, `ma-db` | SSRF guard, SMTP TLS, WordPress REST/Bridge, CampaignLoop, Browser worker client, MCP |
+| `crates/ma-runtime` | `ma-core`, `ma-db`, `ma-llm`, `ma-tools` | System prompt, compaction, tool-loop & failover key |
+| `crates/ma-orchestrator` | `ma-core`, `ma-db`, `ma-llm`, `ma-runtime`, `ma-kb`, `ma-tools` | EventBus, BriefGate 6 trường, Planner DAG, Dispatcher, ReviewGate, Reporter |
+| `crates/ma-server` | toàn bộ crate trên | Axum 0.8 + Tokio HTTP/SSE server, SPA fallback, CLI `marketing-agent` |
+| `packages/shared` | — | Kiểu API & domain TypeScript dùng chung, `zod` |
+| `packages/i18n` | — | Từ điển song ngữ `vi`/`en` (`i18next`) |
+| `apps/web` | `shared`, `i18n` | React 19 + Vite SPA |
+| `apps/browser-worker` | `shared` | Sidecar Playwright điều khiển Chrome cô lập |
 
 ### 2.3 Vòng đời một request (đường ngắn nhất để định vị mã)
 
 ```
 apps/web (fetch, cookie ma_session)
-  → apps/server/src/app.ts         định tuyến + error boundary
-  → http/middleware.ts             session → requireMembership → requireManage|requireWork
-  → routes/*.ts                    validate body (packages/shared/schemas.ts)
-  → packages/orchestrator          Leader / Planner / Dispatcher / Review / Report
-  → packages/agent-runtime         vòng lặp tool
-  → packages/llm + packages/tools + packages/kb
-  → packages/db (SQLite)           repos, companyId bắt buộc
-  → SSE: ctx.events → `event: <type>` + `data: <json>`
+  → crates/ma-server/src/lib.rs        router Axum + middleware bảo mật + SPA fallback
+  → crates/ma-server/src/http.rs       session → require_membership → require_manage|require_member
+  → crates/ma-server/src/routes/*.rs   validate JSON/multipart + anti-enumeration 404
+  → crates/ma-orchestrator             Leader / Planner / Dispatcher / ReviewGate / Reporter
+  → crates/ma-runtime                  vòng lặp model ↔ tool + budget guard
+  → crates/ma-llm + ma-tools + ma-kb
+  → crates/ma-db (SQLite WAL)          repository cô lập bắt buộc theo company_id
+  → SSE: EventBus → `data: <json>`
 ```
 
 ---
 
 ## 3. Trạng thái hiện tại — cái gì đã có, cái gì chưa
 
-Nói thẳng để người mới không mất thời gian đi tìm thứ chưa tồn tại:
-
-**Đã xong và đã commit**
-- Pha 0: `shared`, schema SQLite + repos, crypto, seed catalog 10 agent.
-- Pha 1: `llm`, `agent-runtime`, `kb`, `tools`, lõi `apps/server` (auth, tenancy,
-  health, phục vụ SPA).
-- Pha 2: `orchestrator` (Leader, Planner, DAG, ReviewGate, Reporter).
-
-**Đang hoàn thiện**
-- CampaignLoop (`packages/campaign-domain`, `packages/db/src/repos/campaign.ts`,
-  `apps/server/src/routes/campaign-loop-routes.ts`) đã có agency/client access,
-  consent, policy, durable jobs và giao diện. Connector metrics ngoài snapshot
-  thực thi vẫn là bước tiếp theo.
-- `apps/server/src/routes/*` và `apps/web/src/screens/*` đã có các module chính;
-  khi tài liệu cũ lệch với mã, mã nguồn và test là nguồn sự thật.
+**Đã hoàn thiện trong workspace hiện hành**
+- Kiến trúc Rust 9-crate (`ma-core` … `ma-server`) với 11 agent, 39 SEO skills, SQLite WAL + FTS5 (gồm migration `0031_drop_daily_reports` gỡ bỏ tính năng báo cáo ngày cũ).
+- Trải nghiệm điều hành 4 vòng đời trên `apps/web`:
+  - **Điều hành:** Trang chủ có Setup Readiness Checklist + Hộp thư Hành động tập trung (Action Inbox), Trao đổi Leader (BriefGate 6 trường + ClarificationCard), Công việc hợp nhất 3 tab (`Cần duyệt`, `Kanban` có lọc + SSE, `Sơ đồ DAG trực tiếp`), Văn phòng AI 3D.
+  - **Nội dung & Kênh:** Kế hoạch SEO (đọc Google Sheets công khai lẫn riêng tư qua OAuth, kiểm chuẩn SOP 7 bước, bàn giao 1-click sang Chat Leader & WordPress), WordPress (bộ chọn tài nguyên REST, tối ưu SEO, Lighthouse, duyệt xóa an toàn), Chiến dịch Tự động (CampaignLoop đa mục, DateTime picker, upload CSV), Trình duyệt Tự động (Stepper 4 bước, nhắc bàn giao Agent sau đăng nhập).
+  - **Tri thức & Đội AI:** Kho kiến thức tách sạch 2 tab (Tài liệu RAG & Ảnh sản phẩm), Đội Agent tích hợp Sơ đồ 5 lớp & Ma trận phân quyền, Thư viện Kỹ năng có phiên bản.
+  - **Quản trị:** Chi phí & Lượt chạy (lọc ngày đầy đủ, hạn mức ngân sách), Công ty & Thành viên (mời/đổi vai trò/gỡ an toàn), Cài đặt 7 tab.
 
 **Chưa có trong repo**
-- `Dockerfile` / `docker-compose.yml` — tài liệu [van-hanh.md](./van-hanh.md) §6 mô
-  tả thiết kế và ghi rõ file chưa tồn tại.
-- Render ảnh/video thật; ads thật (Google/Meta mới ở mức khuôn, mặc định chỉ trả
-  kế hoạch); billing nhiều tổ chức.
+- `Dockerfile` / `docker-compose.yml` — tài liệu [van-hanh.md](./van-hanh.md) §6 mô tả thiết kế và ghi rõ file chưa tồn tại.
+- Render ảnh/video thật; ads thật (Google/Meta mới ở mức khuôn, mặc định chỉ trả kế hoạch); billing nhiều tổ chức.
 
 ---
 
@@ -146,15 +130,15 @@ Nói thẳng để người mới không mất thời gian đi tìm thứ chưa 
    mỗi quyết định. Đọc hết; mọi thứ khác suy ra từ đây.
 2. `packages/shared/src/types.ts` + `domain.ts` — vốn từ của toàn hệ thống.
 3. `packages/shared/src/api.ts` — hợp đồng giữa web và server.
-4. `packages/db/src/migrations.ts` + `database.ts` — hình dạng dữ liệu và ràng buộc
+4. `crates/ma-db/src/migrations.rs` + `database.rs` — hình dạng dữ liệu và ràng buộc
    vận hành (append-only, WAL, một writer).
 5. [luong-hoat-dong.md](./luong-hoat-dong.md) — state machine và 4 cơ chế kiểm soát.
-6. `packages/orchestrator/src/service.ts` rồi `planner.ts` → `dispatcher.ts` →
-   `agent-runner.ts` → `review.ts` → `reporter.ts` — theo đúng thứ tự một lượt chạy.
-7. `packages/agent-runtime/src/tool-loop.ts` + `packages/llm/src/router.ts` — chỗ
+6. `crates/ma-orchestrator/src/service.rs` rồi `planner.ts` / `planner.rs` → `dispatcher.rs` →
+   `review.rs` → `reporter.rs` — theo đúng thứ tự một lượt chạy.
+7. `crates/ma-runtime/src/runner.rs` + `crates/ma-llm/src/router.rs` — chỗ
    dễ sai nhất: vòng lặp, ngân sách, chọn model.
-8. `apps/server/src/app.ts` + `http/middleware.ts` + `routes/` — ranh giới tin cậy.
-9. `packages/kb/src/retriever.ts` — lọc ACL **trước** khi xếp hạng; đọc kỹ trước
+8. `crates/ma-server/src/lib.rs` + `http.rs` + `routes/` — ranh giới tin cậy.
+9. `crates/ma-kb/src/retriever.rs` — lọc ACL **trước** khi xếp hạng; đọc kỹ trước
    khi sửa bất cứ thứ gì trong kho kiến thức.
 10. [api.md](./api.md) — khi cần đụng vào route hoặc giao diện.
 
@@ -173,8 +157,8 @@ lời "vì sao không phải X".
 - Nguồn chân lý theo loại thông tin:
   - Hợp đồng API và hình dạng phản hồi → `packages/shared/src/api.ts`
   - Kiểu domain và danh mục → `packages/shared/src/domain.ts`, `types.ts`
-  - Schema DB → `packages/db/src/migrations.ts`
-  - Cấu hình và biến môi trường → `apps/server/src/config.ts`, `.env.example`
+  - Schema DB → `crates/ma-db/src/migrations.rs`
+  - Cấu hình và biến môi trường → `crates/ma-core/src/config.rs`, `.env.example`
   - Lệnh chạy → `package.json` (scripts)
 
 Quản trị website: [WordPress — cài bridge, kết nối, job, backup và kiểm thử](wordpress.md).

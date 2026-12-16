@@ -120,9 +120,9 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
 
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
-  const [imagesOnly, setImagesOnly] = useState(false)
   const [uploadProductName, setUploadProductName] = useState('')
   const [uploadBrandName, setUploadBrandName] = useState('')
+  const [uploadImageDescription, setUploadImageDescription] = useState('')
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null)
   const [form, setForm] = useState<DocumentFormState>(() => createEmptyDocumentForm(t))
   const [editImageProduct, setEditImageProduct] = useState('')
@@ -136,6 +136,7 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
   const [uploadingImages, setUploadingImages] = useState(false)
   const [imageSearchQuery, setImageSearchQuery] = useState('')
   const [sections, setSections] = useState<KnowledgeSectionView[]>([])
+  const [sectionTagDrafts, setSectionTagDrafts] = useState<Record<string, string>>({})
   const [classificationError, setClassificationError] = useState<string | null>(null)
   const [savingSection, setSavingSection] = useState<string | null>(null)
   const [uploadedContent, setUploadedContent] = useState<string | null>(null)
@@ -164,7 +165,9 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
     setEditImageProduct('')
     setEditImageBrand('')
     setEditImageDescription('')
+    setUploadImageDescription('')
     setUploadImageTags('')
+    setSectionTagDrafts({})
     setCreatingNew(false)
     setUploadingFiles(false)
     setUploadingImages(false)
@@ -218,7 +221,7 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
     const normalizedQuery = searchQuery.trim().toLowerCase()
     const matchesFilter = (doc: KnowledgeDocumentView): boolean => {
       const isImage = Boolean(doc.mimeType && doc.mimeType.startsWith('image/'))
-      if (imagesOnly && !isImage) return false
+      if (isImage) return false
       if (selectedCategory !== 'all' && !(doc.categories ?? [doc.category]).includes(selectedCategory)) return false
       if (normalizedQuery.length === 0) return true
       return (
@@ -241,7 +244,7 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
         documents: [...documents].sort((a, b) => a.title.localeCompare(b.title, locale)),
       }))
       .sort((a, b) => a.code.localeCompare(b.code))
-  }, [data, searchQuery, selectedCategory, imagesOnly, t, locale])
+  }, [data, searchQuery, selectedCategory, t, locale])
 
   const visibleDocumentCount = documentsByCategory.reduce((sum, group) => sum + group.documents.length, 0)
 
@@ -273,7 +276,6 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
     setEditImageProduct(doc.imageProduct ?? '')
     setEditImageBrand(doc.imageBrand ?? '')
     setEditImageDescription(doc.imageDescription ?? '')
-    setUploadImageTags(doc.tags.join(', '))
     if (!uploaded) return
     try {
       const response = await api.knowledgeDocument(selectedCompany, selectedId)
@@ -294,10 +296,9 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
     const accepted: QueuedFile[] = []
     for (const file of incoming) {
       const extension = file.name.split('.').pop()?.toLowerCase() ?? ''
-      const isImage = ALLOWED_IMAGE_EXTENSIONS.has(extension)
-      const invalid = !ALLOWED_UPLOAD_EXTENSIONS.has(extension) && !isImage
+      const invalid = !ALLOWED_UPLOAD_EXTENSIONS.has(extension)
         ? t('knowledge.invalidFileType', { name: file.name })
-        : file.size > (isImage ? MAX_IMAGE_UPLOAD_BYTES : MAX_UPLOAD_BYTES)
+        : file.size > MAX_UPLOAD_BYTES
           ? t('knowledge.fileTooLarge', { name: file.name })
           : undefined
       if (invalid) {
@@ -324,10 +325,7 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
         if (item.status !== 'queued') continue
         setUploadQueue((current) => current.map((entry) => entry.id === item.id ? { ...entry, status: 'uploading', message: undefined } : entry))
         try {
-          const isImage = item.file.type.startsWith('image/') || ALLOWED_IMAGE_EXTENSIONS.has(item.file.name.split('.').pop()?.toLowerCase() ?? '')
-          const result = isImage
-            ? await api.uploadKnowledgeImage(batchCompany, { file: item.file, product: uploadProductName.trim() || undefined, brand: uploadBrandName.trim() || undefined })
-            : await api.uploadKnowledge(batchCompany, { file: item.file })
+          const result = await api.uploadKnowledge(batchCompany, { file: item.file })
           if (activeCompany.current !== batchCompany) return
           setUploadQueue((current) => current.map((entry) => entry.id === item.id ? { ...entry, status: 'success', message: result.warning } : entry))
           if (result.warning) setNotice(result.warning)
@@ -423,6 +421,7 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
             file: item.file,
             product: item.productName || uploadProductName.trim() || undefined,
             brand: item.brandName || uploadBrandName.trim() || undefined,
+            description: uploadImageDescription.trim() || undefined,
             tags: uploadImageTags.split(',').map((tag) => tag.trim()).filter(Boolean),
           })
           if (activeCompany.current !== batchCompany) return
@@ -452,14 +451,9 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
   }
 
   useEffect(() => {
-    if (!imageUploadQueue.some((item) => item.status === 'queued') || uploadingImages) return
-    void processImageUploadQueue()
-  }, [imageUploadQueue, uploadingImages, uploadProductName, uploadBrandName, uploadImageTags])
-
-  useEffect(() => {
     if (!uploadQueue.some((item) => item.status === 'queued') || uploadingFiles) return
     void processUploadQueue()
-  }, [uploadQueue, uploadingFiles, uploadProductName, uploadBrandName])
+  }, [uploadQueue, uploadingFiles])
 
   useEffect(() => {
     if (!selectedDocId || !isUploadedDoc) {
@@ -475,7 +469,15 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
       try {
         const detail = await api.knowledgeDocument(selectedCompany, docId)
         if (cancelled || activeCompany.current !== selectedCompany || selectedDocId !== docId) return
-        setSections(detail.sections ?? [])
+        const nextSections = detail.sections ?? []
+        setSections(nextSections)
+        setSectionTagDrafts((prev) => {
+          const next = { ...prev }
+          for (const section of nextSections) {
+            if (!(section.id in next)) next[section.id] = section.tags.join(', ')
+          }
+          return next
+        })
         const status = (detail.document as KnowledgeDocumentView & KnowledgeClassificationFields).classificationStatus
         const errText = formatClassificationError(
           (detail.document as KnowledgeDocumentView & KnowledgeClassificationFields).classificationError,
@@ -518,7 +520,16 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
     setSavingSection(sectionId)
     try {
       const result = await api.updateKnowledgeSection(companyId, selectedDocId, sectionId, { category, tags })
-      setSections(result.sections ?? [])
+      const updatedSections = result.sections ?? []
+      setSections(updatedSections)
+      setSectionTagDrafts((prev) => {
+        const next = { ...prev }
+        for (const section of updatedSections) {
+          next[section.id] = section.tags.join(', ')
+        }
+        return next
+      })
+      setNotice(t('knowledge.sectionSaved'))
       setData((current) =>
         current ? { ...current, documents: current.documents.map((doc) => doc.id === selectedDocId ? { ...doc, ...result.document } : doc) } : current,
       )
@@ -571,7 +582,9 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
     setEditImageProduct('')
     setEditImageBrand('')
     setEditImageDescription('')
+    setUploadImageDescription('')
     setUploadImageTags('')
+    setSectionTagDrafts({})
   }
 
   async function saveDocument(): Promise<void> {
@@ -711,25 +724,6 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
         <div className="hang" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 600 }}>{t('knowledge.activeCompany')}</span>
           <Badge tone="primary">{currentCompany?.name ?? companyId}</Badge>
-          {companies.length > 1 && session ? (
-            <span className="hang" style={{ gap: 6, alignItems: 'center' }}>
-              <span style={{ fontSize: 13, color: 'var(--mau-chu-mo)' }}>({t('knowledge.switchCompany')}:</span>
-              <select
-                className="o-chon"
-                style={{ width: 'auto', padding: '4px 8px', fontSize: 13 }}
-                value={companyId}
-                aria-label={t('knowledge.switchCompany')}
-                onChange={(event) => session.selectCompany(event.target.value)}
-              >
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-              <span style={{ fontSize: 13, color: 'var(--mau-chu-mo)' }}>)</span>
-            </span>
-          ) : null}
         </div>
 
         <div className="knowledge-tabs" style={{ margin: 0, padding: 0, borderBottom: 'none' }}>
@@ -774,7 +768,11 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                   <TextInput value={uploadImageTags} onChange={setUploadImageTags} placeholder={t('knowledge.imageTagsPlaceholder')} />
                 </FormField>
                 <FormField label={t('knowledge.imageDescription')}>
-                  <TextInput value={editImageDescription} onChange={setEditImageDescription} placeholder={t('knowledge.imageDescriptionPlaceholder')} />
+                  <TextInput
+                    value={uploadImageDescription}
+                    onChange={setUploadImageDescription}
+                    placeholder={t('knowledge.imageDescriptionPlaceholder')}
+                  />
                 </FormField>
               </div>
               <div>
@@ -856,6 +854,18 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                     </div>
                   ))}
                   <div className="hang" style={{ marginTop: 8 }}>
+                    {(() => {
+                      const queuedImageCount = imageUploadQueue.filter((item) => item.status === 'queued').length
+                      return queuedImageCount > 0 ? (
+                        <Button
+                          onClick={() => void processImageUploadQueue()}
+                          loading={uploadingImages}
+                          disabled={uploadingImages}
+                        >
+                          {t('knowledge.uploadImagesNow', { n: formatNumber(queuedImageCount) })}
+                        </Button>
+                      ) : null
+                    })()}
                     {uploadingImages ? <LoadingSpinner label={t('knowledge.uploading')} /> : null}
                     <Button variant="secondary" onClick={clearImageQueue} disabled={uploadingImages}>
                       {t('knowledge.clearQueue')}
@@ -992,10 +1002,7 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                   <FormField label={t('knowledge.imageTags')}>
                     <TextInput
                       value={form.tags}
-                      onChange={(value) => {
-                        setForm((previous) => ({ ...previous, tags: value }))
-                        setUploadImageTags(value)
-                      }}
+                      onChange={(value) => setForm((previous) => ({ ...previous, tags: value }))}
                       placeholder="tag1, tag2"
                     />
                   </FormField>
@@ -1080,7 +1087,7 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
             ) : null}
             {reindexResult ? (
               <Alert tone={reindexResult.errors.length > 0 || (reindexResult.classificationFailed ?? 0) > 0 || (reindexResult.queued ?? 0) > 0 || (reindexResult.processing ?? 0) > 0 ? 'warning' : 'success'}>
-                {(reindexResult.queued ?? 0) > 0 || (reindexResult.processing ?? 0) > 0
+                {(reindexResult.queued ?? 0) > 0 || (reindexResult.processing ?? 0) > 0 || (reindexResult.classificationFailed ?? 0) > 0
                   ? t('knowledge.reindexClassificationResult', {
                       queued: formatNumber(reindexResult.queued ?? 0),
                       processing: formatNumber(reindexResult.processing ?? 0),
@@ -1093,9 +1100,6 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                         skipped: formatNumber(reindexResult.skipped),
                         chunks: formatNumber(reindexResult.chunks),
                       })}
-                {(reindexResult.queued ?? 0) > 0 || (reindexResult.processing ?? 0) > 0 || (reindexResult.classificationFailed ?? 0) > 0
-                  ? ` ${t('knowledge.reindexClassificationResult', { queued: formatNumber(reindexResult.queued ?? 0), processing: formatNumber(reindexResult.processing ?? 0), failed: formatNumber(reindexResult.classificationFailed ?? 0) })}`
-                  : ''}
                 {reindexResult.errors.length > 0
                   ? ` ${t('knowledge.reindexErrors', { errors: reindexResult.errors.map((err) => formatClassificationError(err, t('knowledge.classificationError'))).join('; ') })}`
                   : ''}
@@ -1111,10 +1115,6 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
               <div style={{ fontSize: 13, color: 'var(--mau-chu-mo)' }}>
                 💡 <Button small variant="secondary" onClick={() => setViewMode('product-images')}>{t('knowledge.switchToProductImages')}</Button>
               </div>
-              <div className="luoi luoi--2">
-                <TextInput value={uploadProductName} onChange={setUploadProductName} placeholder={t('knowledge.imageProductPlaceholder')} />
-                <TextInput value={uploadBrandName} onChange={setUploadBrandName} placeholder={t('knowledge.imageBrandPlaceholder')} />
-              </div>
               <div>
                 <Button className="knowledge__choose-files" onClick={() => fileInputRef.current?.click()} ariaLabel={t('knowledge.chooseFiles')}>
                   <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1126,7 +1126,7 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+                  accept=".pdf,.docx,.txt,.md"
                   hidden
                   onChange={(event) => {
                     if (event.currentTarget.files) enqueueFiles(event.currentTarget.files)
@@ -1188,10 +1188,6 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                   onChange={setSelectedCategory}
                   options={[{ value: 'all', label: t('knowledge.allCategories') }, ...categoryOptions]}
                 />
-                <label className="hang" style={{ gap: 6, fontSize: 14 }}>
-                  <input type="checkbox" checked={imagesOnly} onChange={(event) => setImagesOnly(event.target.checked)} />
-                  {t('knowledge.imagesOnly')}
-                </label>
               </div>
 
               {data.documents.length === 0 ? (
@@ -1219,20 +1215,7 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                             }}
                             onClick={() => void selectDocument(doc)}
                           >
-                            {doc.mimeType?.startsWith('image/') ? (
-                              <img
-                                src={api.knowledgeImageUrl(companyId, doc.id)}
-                                alt={doc.title}
-                                loading="lazy"
-                                style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 6, float: 'right', marginLeft: 8 }}
-                              />
-                            ) : null}
                             <div style={{ fontWeight: 600 }}>{doc.title}</div>
-                            {doc.mimeType?.startsWith('image/') && (doc.imageProduct || doc.imageBrand) ? (
-                              <div style={{ fontSize: 12, color: 'var(--mau-chu-mo)' }}>
-                                {[doc.imageBrand, doc.imageProduct].filter(Boolean).join(' · ')}
-                              </div>
-                            ) : null}
                             {doc.source === 'upload-auto' ? (
                               <div style={{ fontSize: 12 }}>
                                 {(doc.categories ?? []).map((code) => getCategoryLabel(code, t)).join(' · ')}
@@ -1249,38 +1232,8 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                               const classifiedDoc = doc as KnowledgeDocumentView & KnowledgeClassificationFields
                               const pending = classifiedDoc.classificationStatus === 'pending' || classifiedDoc.classificationStatus === 'running'
                               const classErr = formatClassificationError(classifiedDoc.classificationError, t('knowledge.classificationError'))
-                              const image = doc as KnowledgeDocumentView & { imageAnalysisStatus?: string; imageAnalysisError?: string | null }
-                              const imagePending = image.imageAnalysisStatus === 'pending' || image.imageAnalysisStatus === 'running'
-                              const imageFailed = image.imageAnalysisStatus === 'failed'
                               return (
                                 <>
-                                  {doc.mimeType?.startsWith('image/') ? (
-                                    <div style={{ fontSize: 12, color: imageFailed ? 'var(--mau-loi)' : 'var(--mau-chu-mo)' }}>
-                                      {imagePending
-                                        ? t('knowledge.imageAnalysisPending')
-                                        : imageFailed
-                                          ? (image.imageAnalysisError ?? t('knowledge.imageAnalysisFailed'))
-                                          : image.imageAnalysisStatus === 'ready'
-                                            ? t('knowledge.imageAnalysisReady')
-                                            : t('knowledge.imageAnalysisUnavailable')}
-                                      {imageFailed ? (
-                                        <Button
-                                          small
-                                          variant="secondary"
-                                          onClick={() => {
-                                            void api
-                                              .retryKnowledgeImageAnalysis(companyId, doc.id)
-                                              .then(() => reload())
-                                              .catch((cause) =>
-                                                setSaveError(cause instanceof ApiError ? cause.message : t('knowledge.imageAnalysisFailed')),
-                                              )
-                                          }}
-                                        >
-                                          {t('common.retry')}
-                                        </Button>
-                                      ) : null}
-                                    </div>
-                                  ) : null}
                                   {pending ? (
                                     <div style={{ fontSize: 12 }}>
                                       {t('knowledge.processingNoSearch')}
@@ -1375,20 +1328,50 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
               {isUploadedDoc && sections.length ? (
                 <div className="cot" style={{ gap: 10 }}>
                   <strong>{t('knowledge.sections')}</strong>
-                  {sections.map((section) => (
-                    <div key={section.id} className="cot" style={{ border: '1px solid var(--mau-vien)', padding: 10, borderRadius: 6 }}>
-                      <strong>{section.title}</strong>
-                      <div className="luoi luoi--2">
-                        <SelectInput value={section.category} onChange={(category) => void saveSection(section.id, category, section.tags)} options={categoryOptions} />
-                        <TextInput
-                          value={section.tags.join(', ')}
-                          onChange={(value) => void saveSection(section.id, section.category, value.split(',').map((tag) => tag.trim()).filter(Boolean))}
-                          placeholder={t('knowledge.sectionTags')}
-                        />
+                  {sections.map((section) => {
+                    const draftTagText = sectionTagDrafts[section.id] ?? section.tags.join(', ')
+                    const saveDraftTags = () => {
+                      const nextTags = draftTagText.split(',').map((tag) => tag.trim()).filter(Boolean)
+                      void saveSection(section.id, section.category, nextTags)
+                    }
+                    return (
+                      <div key={section.id} className="cot" style={{ border: '1px solid var(--mau-vien)', padding: 10, borderRadius: 6, gap: 8 }}>
+                        <strong>{section.title}</strong>
+                        <div className="luoi luoi--2">
+                          <SelectInput
+                            value={section.category}
+                            onChange={(category) =>
+                              void saveSection(
+                                section.id,
+                                category,
+                                draftTagText.split(',').map((tag) => tag.trim()).filter(Boolean),
+                              )
+                            }
+                            options={categoryOptions}
+                          />
+                          <div className="hang" style={{ gap: 6, alignItems: 'center' }}>
+                            <div style={{ flex: 1 }}>
+                              <TextInput
+                                value={draftTagText}
+                                onChange={(value) =>
+                                  setSectionTagDrafts((prev) => ({ ...prev, [section.id]: value }))
+                                }
+                                placeholder={t('knowledge.sectionTags')}
+                              />
+                            </div>
+                            <Button
+                              small
+                              variant="secondary"
+                              loading={savingSection === section.id}
+                              onClick={saveDraftTags}
+                            >
+                              {t('knowledge.saveSectionTags')}
+                            </Button>
+                          </div>
+                        </div>
                       </div>
-                      {savingSection === section.id ? <span>{t('knowledge.processing')}</span> : null}
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               ) : null}
               {!selectedDocId && !creatingNew ? (

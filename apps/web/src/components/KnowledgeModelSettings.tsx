@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ModelOptionView, ProviderView } from '@marketing-agent/shared'
 import { ApiError, api, type ClassificationModelSettings } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { useSession } from '../lib/session.tsx'
 import { useSettingsNotifications } from '../lib/settings-notifications.ts'
 import { Alert, Button, Card, FormField, LoadingSpinner, SelectInput } from './ui.tsx'
 import { useSettingsTabActive } from './SettingsTabs.tsx'
@@ -13,6 +14,8 @@ export function KnowledgeModelSettings({ companyId }: { companyId: string }): Re
   const tabActive = useSettingsTabActive()
   const wasActive = useRef(tabActive)
   const { t } = useI18n()
+  const { company } = useSession()
+  const canManage = company?.role === 'owner' || company?.role === 'admin'
   const { begin } = useSettingsNotifications(companyId)
   const activeCompany=useRef(companyId)
   activeCompany.current=companyId
@@ -115,33 +118,35 @@ export function KnowledgeModelSettings({ companyId }: { companyId: string }): Re
         {error ? <><Alert tone="error">{error}</Alert><Button variant="secondary" onClick={() => setLoadAttempt((attempt) => attempt + 1)}>{t('common.retry')}</Button></> : null}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
           <FormField label={t('settings.knowledgeModel.mode')}>
-            <SelectInput value={draft.mode} onChange={(value) => { setDraft({ ...draft, mode: value as 'leader' | 'custom' }) }} options={[
+            <SelectInput disabled={!canManage} value={draft.mode} onChange={(value) => { setDraft({ ...draft, mode: value as 'leader' | 'custom' }) }} options={[
               { value: 'leader', label: t('settings.knowledgeModel.modeLeader') },
               { value: 'custom', label: t('settings.knowledgeModel.modeCustom') },
             ]} />
           </FormField>
           {draft.mode === 'custom' ? <>
             <FormField label={t('settings.knowledgeModel.primary')}>
-              <SelectInput value={draft.modelFk ?? ''} onChange={(value) => { setDraft({ ...draft, modelFk: value || null, fallbackModelFks: draft.fallbackModelFks.filter((id) => id !== value) }) }} options={[
+              <SelectInput disabled={!canManage} value={draft.modelFk ?? ''} onChange={(value) => { setDraft({ ...draft, modelFk: value || null, fallbackModelFks: draft.fallbackModelFks.filter((id) => id !== value) }) }} options={[
                 { value: '', label: t('settings.knowledgeModel.chooseModel') },
                 ...models.filter((model) => !draft.fallbackModelFks.includes(model.id)).map((model) => ({ value: model.id, label: `${model.providerName} · ${model.label} (${model.modelId})` })),
               ]} />
             </FormField>
             {draft.fallbackModelFks.map((id, index) => <FormField key={`${index}-${id}`} label={t('settings.knowledgeModel.fallback', { number: index + 1 })}>
-              <SelectInput value={id} onChange={(value) => updateFallback(index, value)} options={[
+              <SelectInput disabled={!canManage} value={id} onChange={(value) => updateFallback(index, value)} options={[
                 { value: '', label: t('settings.knowledgeModel.chooseModel') },
                 ...models.filter((model) => model.id === id || (model.id !== draft.modelFk && !draft.fallbackModelFks.some((other, i) => i !== index && other === model.id))).map((model) => ({ value: model.id, label: `${model.providerName} · ${model.label} (${model.modelId})` })),
               ]} />
             </FormField>)}
-            {draft.fallbackModelFks.length < 3 ? <div style={{ alignSelf: 'end' }}><Button variant="secondary" small disabled={models.length === 0} onClick={() => { setDraft({ ...draft, fallbackModelFks: [...draft.fallbackModelFks, ''] }) }}>{t('settings.knowledgeModel.addFallback')}</Button></div> : null}
+            {canManage && draft.fallbackModelFks.length < 3 ? <div style={{ alignSelf: 'end' }}><Button variant="secondary" small disabled={models.length === 0} onClick={() => { setDraft({ ...draft, fallbackModelFks: [...draft.fallbackModelFks, ''] }) }}>{t('settings.knowledgeModel.addFallback')}</Button></div> : null}
           </> : null}
         </div>
         <p className="card__phu" style={{ marginTop: 12 }}>{t('settings.knowledgeModel.costWarning')}</p>
         {issues.map((issue, index) => <Alert key={`${index}-${issue}`} tone="warning">{issue}</Alert>)}
-        <div className="hang" style={{ marginTop: 12 }}>
-          <Button onClick={() => void save()} loading={saving} disabled={!changed || (draft.mode === 'custom' && (!draft.modelFk || draft.fallbackModelFks.some((id) => !id)))}>{t('settings.knowledgeModel.save')}</Button>
-          <Button variant="secondary" onClick={() => void test()} loading={testing} disabled={changed}>{t('settings.knowledgeModel.test')}</Button>
-        </div>
+        {canManage ? (
+          <div className="hang" style={{ marginTop: 12 }}>
+            <Button onClick={() => void save()} loading={saving} disabled={!changed || (draft.mode === 'custom' && (!draft.modelFk || draft.fallbackModelFks.some((id) => !id)))}>{t('settings.knowledgeModel.save')}</Button>
+            <Button variant="secondary" onClick={() => void test()} loading={testing} disabled={changed}>{t('settings.knowledgeModel.test')}</Button>
+          </div>
+        ) : null}
       </>}
     </Card>
   )

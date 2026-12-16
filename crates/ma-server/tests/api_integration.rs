@@ -947,3 +947,1717 @@ fn skill_import_rejects_excess_expansion() {
     .unwrap_err();
     assert!(err.to_string().contains("15 MiB"));
 }
+
+#[tokio::test]
+async fn phase1_onboarding_readiness_change_password_office_preflight_task_rerun_and_costs_filter() {
+    let state = test_state();
+    let app = build_router(state.clone());
+
+    // Create two approved users: Alice (owner of Company A) and Bob (owner of Company B).
+    let alice = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "phase1-alice@example.com".to_string(),
+            password: "initial-password-123".to_string(),
+            name: "Alice Phase1".to_string(),
+            is_admin: false,
+            approval_status: "approved".to_string(),
+            account_type: "user".to_string(),
+            must_change_password: true,
+        })
+        .unwrap();
+    let bob = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "phase1-bob@example.com".to_string(),
+            password: "bob-password-12345".to_string(),
+            name: "Bob Phase1".to_string(),
+            is_admin: false,
+            approval_status: "approved".to_string(),
+            account_type: "user".to_string(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let company_a = state
+        .repos
+        .auth
+        .create_company("Phase1 Alpha Co", &alice.id)
+        .unwrap();
+    state
+        .repos
+        .team
+        .ensure_presets_for_company(&company_a.id)
+        .unwrap();
+    let company_b = state
+        .repos
+        .auth
+        .create_company("Phase1 Beta Co", &bob.id)
+        .unwrap();
+    state
+        .repos
+        .team
+        .ensure_presets_for_company(&company_b.id)
+        .unwrap();
+
+    // 1. Login as Alice (must_change_password = true), then change password and verify companies are returned.
+    let (st, alice_cookie, _) = send(
+        &app,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        None,
+        Some(json!({
+            "email": "phase1-alice@example.com",
+            "password": "initial-password-123"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let alice_cookie = alice_cookie.expect("alice session");
+
+    let (st, new_alice_cookie, changed) = send(
+        &app,
+        Method::POST,
+        "/api/auth/change-password",
+        Some(&alice_cookie),
+        None,
+        Some(json!({
+            "currentPassword": "initial-password-123",
+            "newPassword": "rotated-password-456"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(changed["user"]["mustChangePassword"], json!(false));
+    let returned_companies = changed["companies"].as_array().expect("companies array");
+    assert_eq!(returned_companies.len(), 1);
+    assert_eq!(returned_companies[0]["id"], json!(company_a.id));
+    let alice_cookie = new_alice_cookie.expect("rotated session cookie");
+
+    // 2. Dashboard initially reports setupReadiness.ready == false.
+    let (st, _, dash) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{}/dashboard", company_a.id),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(dash["setupReadiness"]["hasProvider"], json!(false));
+    assert_eq!(dash["setupReadiness"]["hasModel"], json!(false));
+    assert_eq!(dash["setupReadiness"]["leaderHasModel"], json!(false));
+    assert_eq!(dash["setupReadiness"]["ready"], json!(false));
+
+    // 3. Office dispatch fails synchronously with 424 NeedsConfiguration before model is assigned.
+    let (st, _, dispatch_err) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{}/office/dispatch", company_a.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({
+            "assigneeRole": "marketing-leader",
+            "title": "Unconfigured dispatch",
+            "briefMd": "Should fail preflight synchronously"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FAILED_DEPENDENCY);
+    assert_eq!(dispatch_err["error"]["code"], json!("needs_configuration"));
+
+    // 4. Configure provider + model + assign to marketing-leader -> dashboard becomes ready == true.
+    let provider = state
+        .repos
+        .llm
+        .create_provider(ma_db::repos::llm::CreateProviderInput {
+            company_id: Some(company_a.id.clone()),
+            name: "Local Mock".to_string(),
+            kind: "openai_compatible".to_string(),
+            base_url: "http://127.0.0.1:19999/v1".to_string(),
+            key_usage_mode: Some("failover".to_string()),
+            extra: None,
+            enabled: Some(true),
+        })
+        .unwrap();
+    let model = state
+        .repos
+        .llm
+        .create_model(ma_db::repos::llm::CreateModelInput {
+            provider_id: provider.id.clone(),
+            model_id: "mock-leader-v1".to_string(),
+            label: "Mock Leader V1".to_string(),
+            context_window: 32_000,
+            max_output: 4_000,
+            supports_tools: true,
+            supports_vision: false,
+            cost_in_per_mtok: 1.0,
+            cost_out_per_mtok: 2.0,
+            enabled: true,
+        })
+        .unwrap();
+    let (st, _, _) = send(
+        &app,
+        Method::PATCH,
+        &format!("/api/companies/{}/team/marketing-leader", company_a.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "modelFk": model.id, "enabled": true })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let (st, _, dash_ready) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{}/dashboard", company_a.id),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(dash_ready["setupReadiness"]["hasProvider"], json!(true));
+    assert_eq!(dash_ready["setupReadiness"]["hasModel"], json!(true));
+    assert_eq!(dash_ready["setupReadiness"]["leaderHasModel"], json!(true));
+    assert_eq!(dash_ready["setupReadiness"]["ready"], json!(true));
+
+    // 5. Task re-run endpoint checks tenant isolation, terminal status rejection, and queues assigned tasks.
+    let leader_def = state
+        .repos
+        .team
+        .find_agent_def_by_role("marketing-leader")
+        .unwrap()
+        .unwrap();
+    let task = state
+        .repos
+        .work
+        .create_task(ma_db::repos::work::CreateTaskInput {
+            company_id: company_a.id.clone(),
+            conversation_id: None,
+            parent_task_id: None,
+            title: "Standalone office task".to_string(),
+            brief_md: "Draft launch outline".to_string(),
+            assignee_agent_def_id: Some(leader_def.id.clone()),
+            status: Some("review".to_string()),
+            priority: 3,
+            deadline: None,
+            deliverable_spec: None,
+        })
+        .unwrap();
+
+    // Bob (another tenant) receives 404 anti-enumeration on Alice's task.
+    let (_, bob_cookie, _) = send(
+        &app,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        None,
+        Some(json!({
+            "email": "phase1-bob@example.com",
+            "password": "bob-password-12345"
+        })),
+    )
+    .await;
+    let bob_cookie = bob_cookie.expect("bob session");
+    let (st, _, _) = send(
+        &app,
+        Method::POST,
+        &format!("/api/tasks/{}/run", task.id),
+        Some(&bob_cookie),
+        None,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Alice requests changes -> task becomes assigned -> POST /api/tasks/{id}/run returns 202 Accepted.
+    let (st, _, _) = send(
+        &app,
+        Method::POST,
+        &format!("/api/tasks/{}/review", task.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "decision": "request_changes", "note": "Add KPI numbers" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let (st, _, rerun_body) = send(
+        &app,
+        Method::POST,
+        &format!("/api/tasks/{}/run", task.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    assert_eq!(rerun_body["queued"], json!(true));
+
+    // Terminal task (`done`) cannot be re-run (409 Conflict).
+    let done_task = state
+        .repos
+        .work
+        .create_task(ma_db::repos::work::CreateTaskInput {
+            company_id: company_a.id.clone(),
+            conversation_id: None,
+            parent_task_id: None,
+            title: "Finished task".to_string(),
+            brief_md: "Done".to_string(),
+            assignee_agent_def_id: Some(leader_def.id.clone()),
+            status: Some("done".to_string()),
+            priority: 2,
+            deadline: None,
+            deliverable_spec: None,
+        })
+        .unwrap();
+    let (st, _, _) = send(
+        &app,
+        Method::POST,
+        &format!("/api/tasks/{}/run", done_task.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    // 6. Costs endpoint returns human-readable agentName/agentRole, limits, and filters runs by date.
+    let run = state
+        .repos
+        .accounting
+        .open_run(
+            &company_a.id,
+            Some(&done_task.id),
+            None,
+            &leader_def.id,
+            Some(&provider.id),
+            Some("mock-leader-v1"),
+        )
+        .unwrap();
+    state
+        .repos
+        .accounting
+        .finish_run(
+            &run.id,
+            "succeeded",
+            500,
+            250,
+            0.05,
+            120,
+            1,
+            None,
+            Some(&provider.id),
+            Some("mock-leader-v1"),
+        )
+        .unwrap();
+
+    let (st, _, costs_all) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{}/costs", company_a.id),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(costs_all["byAgent"][0]["agentRole"], json!("marketing-leader"));
+    assert!(!costs_all["byAgent"][0]["agentName"].as_str().unwrap().is_empty());
+    assert_eq!(costs_all["runs"][0]["agentRole"], json!("marketing-leader"));
+    assert!(costs_all["limits"]["dailyCostUsd"].is_number());
+
+    // Filtering to an empty historical date range must filter out today's runs too.
+    let (st, _, costs_empty) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{}/costs?from=2000-01-01&to=2000-01-02", company_a.id),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(costs_empty["runs"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn phase2_members_notifications_action_inbox_and_kb_image_description() {
+    let state = test_state();
+    let app = build_router(state.clone());
+
+    // 1. Seed users: Alice (owner of A), Bob (approved, no company yet), Charlie (pending),
+    //    Outsider (owner of B).
+    let alice = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "alice.p2@example.com".into(),
+            password: "alice-password-123".into(),
+            name: "Alice Owner".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let bob = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "bob.p2@example.com".into(),
+            password: "bob-password-12345".into(),
+            name: "Bob Member".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let _charlie_pending = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "charlie.p2@example.com".into(),
+            password: "charlie-password-12".into(),
+            name: "Charlie Pending".into(),
+            is_admin: false,
+            approval_status: "pending".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let outsider = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "outsider.p2@example.com".into(),
+            password: "outsider-pass-1234".into(),
+            name: "Outsider".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+
+    let company_a = state
+        .repos
+        .auth
+        .create_company("Phase2 Co A", &alice.id)
+        .unwrap();
+    let _company_b = state
+        .repos
+        .auth
+        .create_company("Phase2 Co B", &outsider.id)
+        .unwrap();
+
+    let login = |email: &'static str, password: &'static str| {
+        let app = app.clone();
+        async move {
+            let (st, cookie, _) = send(
+                &app,
+                Method::POST,
+                "/api/auth/login",
+                None,
+                None,
+                Some(json!({ "email": email, "password": password })),
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK);
+            cookie.expect("login cookie")
+        }
+    };
+    let alice_cookie = login("alice.p2@example.com", "alice-password-123").await;
+    let bob_cookie = login("bob.p2@example.com", "bob-password-12345").await;
+    let outsider_cookie = login("outsider.p2@example.com", "outsider-pass-1234").await;
+
+    // 2. Member CRUD + tenant isolation + last-owner protection.
+    // Anti-enumeration: outsider gets 404 on Company A members.
+    let (st, _, _) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{}/members", company_a.id),
+        Some(&outsider_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Pending user cannot be added.
+    let (st, _, _) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{}/members", company_a.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "email": "charlie.p2@example.com", "role": "member" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    // Unknown user returns 404.
+    let (st, _, _) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{}/members", company_a.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "email": "nobody@example.com", "role": "member" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Owner Alice adds approved Bob as `member`.
+    let (st, _, added) = send(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{}/members", company_a.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "email": "bob.p2@example.com", "role": "member" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(added["members"].as_array().unwrap().len(), 2);
+
+    // Regular `member` Bob gets 403 trying to manage members.
+    let (st, _, _) = send(
+        &app,
+        Method::PATCH,
+        &format!("/api/companies/{}/members/{}", company_a.id, alice.id),
+        Some(&bob_cookie),
+        None,
+        Some(json!({ "role": "viewer" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // Last-owner protection: Alice cannot demote or remove herself while she is the sole owner.
+    let (st, _, _) = send(
+        &app,
+        Method::PATCH,
+        &format!("/api/companies/{}/members/{}", company_a.id, alice.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "role": "admin" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    let (st, _, _) = send(
+        &app,
+        Method::DELETE,
+        &format!("/api/companies/{}/members/{}", company_a.id, alice.id),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    // Alice promotes Bob to `admin`; `admin` Bob still cannot modify/remove `owner` Alice (403).
+    let (st, _, patched) = send(
+        &app,
+        Method::PATCH,
+        &format!("/api/companies/{}/members/{}", company_a.id, bob.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "role": "admin" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let bob_row = patched["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["userId"] == json!(bob.id))
+        .unwrap();
+    assert_eq!(bob_row["role"], json!("admin"));
+
+    let (st, _, _) = send(
+        &app,
+        Method::DELETE,
+        &format!("/api/companies/{}/members/{}", company_a.id, alice.id),
+        Some(&bob_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // Alice removes Bob cleanly.
+    let (st, _, after_remove) = send(
+        &app,
+        Method::DELETE,
+        &format!("/api/companies/{}/members/{}", company_a.id, bob.id),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(after_remove["members"].as_array().unwrap().len(), 1);
+
+    // 3. Seed attention items across tasks, WordPress, Browser, and daily budget + verify
+    //    Dashboard `actionItems` & deduplicated `ActionRequired` notifications.
+    let leader_def = state
+        .repos
+        .team
+        .list_agent_defs()
+        .unwrap()
+        .into_iter()
+        .find(|d| d.role == "marketing-leader")
+        .unwrap();
+    let review_task = state
+        .repos
+        .work
+        .create_task(ma_db::repos::work::CreateTaskInput {
+            company_id: company_a.id.clone(),
+            conversation_id: None,
+            parent_task_id: None,
+            title: "Approve launch post".into(),
+            brief_md: "Review copy".into(),
+            assignee_agent_def_id: Some(leader_def.id.clone()),
+            status: Some("review".into()),
+            priority: 1,
+            deadline: None,
+            deliverable_spec: None,
+        })
+        .unwrap();
+    let blocked_task = state
+        .repos
+        .work
+        .create_task(ma_db::repos::work::CreateTaskInput {
+            company_id: company_a.id.clone(),
+            conversation_id: None,
+            parent_task_id: None,
+            title: "Blocked ad sync".into(),
+            brief_md: "Missing token".into(),
+            assignee_agent_def_id: Some(leader_def.id.clone()),
+            status: Some("blocked".into()),
+            priority: 1,
+            deadline: None,
+            deliverable_spec: None,
+        })
+        .unwrap();
+
+    // WordPress job awaiting approval.
+    let wp_site = state
+        .repos
+        .wordpress
+        .create_site(
+            &company_a.id,
+            "Prod Site",
+            "https://example.com",
+            "production",
+            "wpadmin",
+            "app-pass-123",
+            None,
+            None,
+        )
+        .unwrap();
+    let wp_job = state
+        .repos
+        .wordpress
+        .create_job(
+            &company_a.id,
+            &wp_site.id,
+            &alice.id,
+            "delete_post",
+            &json!({ "id": 99 }),
+            "idem-wp-1",
+        )
+        .unwrap();
+    state
+        .repos
+        .wordpress
+        .finish_job(&wp_job.id, "awaiting_approval", None, None, None, Some("hash1"))
+        .unwrap();
+
+    // Browser job paused for human action (update_job_status also triggers notification!).
+    let desktop = state
+        .repos
+        .social_browser
+        .create_desktop(
+            &company_a.id,
+            "VN Chrome",
+            "http://127.0.0.1:4999",
+            "tok-secret-1234",
+            "VN",
+        )
+        .unwrap();
+    let channel = state
+        .repos
+        .social_browser
+        .create_channel(
+            &company_a.id,
+            &desktop.id,
+            "FB Page",
+            "facebook",
+            "https://facebook.com",
+            &["facebook.com".to_string()],
+            "Login required",
+            true,
+        )
+        .unwrap();
+    let browser_job = state
+        .repos
+        .social_browser
+        .create_job(
+            &company_a.id,
+            &channel.id,
+            None,
+            "publish",
+            "Publish post",
+            "idem-br-1",
+            &alice.id,
+        )
+        .unwrap();
+    state
+        .repos
+        .social_browser
+        .update_job_status(
+            &company_a.id,
+            &browser_job.id,
+            "waiting_human",
+            None,
+            Some("2FA checkpoint"),
+        )
+        .unwrap();
+
+    // Budget >= 80% of daily limit.
+    let (st, _, _) = send(
+        &app,
+        Method::PATCH,
+        &format!("/api/companies/{}/limits", company_a.id),
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "dailyCostUsd": 1.0 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let run = state
+        .repos
+        .accounting
+        .open_run(&company_a.id, None, None, &leader_def.id, None, Some("m1"))
+        .unwrap();
+    state
+        .repos
+        .accounting
+        .finish_run(&run.id, "succeeded", 100, 100, 0.9, 50, 1, None, None, Some("m1"))
+        .unwrap();
+
+    // Emit task & WP notifications twice to verify dedupe_key prevents duplicates.
+    for _ in 0..2 {
+        state
+            .repos
+            .notifications
+            .observe_task_attention(&company_a.id, &review_task.id, &review_task.title, "review")
+            .unwrap();
+        state
+            .repos
+            .notifications
+            .observe_task_attention(&company_a.id, &blocked_task.id, &blocked_task.title, "blocked")
+            .unwrap();
+        state
+            .repos
+            .notifications
+            .observe_wordpress_attention(
+                &company_a.id,
+                &wp_site.id,
+                &wp_job.id,
+                &wp_job.action,
+                "awaiting_approval",
+            )
+            .unwrap();
+    }
+
+    let (st, _, dash) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{}/dashboard", company_a.id),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let items = dash["actionItems"].as_array().unwrap();
+    let kinds: Vec<&str> = items
+        .iter()
+        .filter_map(|i| i["kind"].as_str())
+        .collect();
+    assert!(kinds.contains(&"task_review"));
+    assert!(kinds.contains(&"task_blocked"));
+    assert!(kinds.contains(&"wordpress_approval"));
+    assert!(kinds.contains(&"browser_human"));
+    assert!(kinds.contains(&"budget_alert"));
+
+    // Notifications list contains all 4 deduplicated ActionRequired items (review, blocked, WP, browser).
+    let (st, _, notifs) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{}/notifications", company_a.id),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let action_types: Vec<&str> = notifs["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["type"].as_str())
+        .filter(|t| {
+            matches!(
+                *t,
+                "task_review" | "task_blocked" | "wordpress_approval" | "browser_waiting_human"
+            )
+        })
+        .collect();
+    assert_eq!(action_types.len(), 4);
+
+    // 4. KB image upload persists optional multipart `description`.
+    // Minimal valid 1x1 PNG binary.
+    let png_bytes: Vec<u8> = vec![
+        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, b'I', b'H', b'D',
+        b'R', 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90,
+        0x77, 0x53, 0xDE, 0x00, 0x00, 0x00, 0x0C, b'I', b'D', b'A', b'T', 0x08, 0xD7, 0x63, 0xF8,
+        0xCF, 0xC0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D, 0xB4, 0x00, 0x00, 0x00,
+        0x00, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let boundary = "----ma-phase2-boundary";
+    let mut multipart_body = Vec::new();
+    multipart_body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"product\"\r\n\r\nSerum Vitamin C\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"brand\"\r\n\r\nGlowLab\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"description\"\r\n\r\n30ml amber glass bottle with dropper\r\n\
+             --{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"serum.png\"\r\nContent-Type: image/png\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    multipart_body.extend_from_slice(&png_bytes);
+    multipart_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/api/companies/{}/knowledge/upload", company_a.id))
+        .header(header::COOKIE, &alice_cookie)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(multipart_body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let resp_bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+    let upload_json: Value = serde_json::from_slice(&resp_bytes).unwrap();
+    assert_eq!(
+        upload_json["document"]["imageProduct"],
+        json!("Serum Vitamin C")
+    );
+    assert_eq!(upload_json["document"]["imageBrand"], json!("GlowLab"));
+    assert_eq!(
+        upload_json["document"]["imageDescription"],
+        json!("30ml amber glass bottle with dropper")
+    );
+}
+
+#[tokio::test]
+async fn phase3_browser_jobs_delete_guards_and_wordpress_resource_validation() {
+    let state = test_state();
+    let app = build_router(state.clone());
+
+    let alice = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "alice.p3@example.com".into(),
+            password: "alice-password-123".into(),
+            name: "Alice P3".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let bob = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "bob.p3@example.com".into(),
+            password: "bob-password-12345".into(),
+            name: "Bob Member".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let outsider = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "outsider.p3@example.com".into(),
+            password: "outsider-pass-1234".into(),
+            name: "Outsider P3".into(),
+            is_admin: false,
+            approval_status: "approved".into(),
+            account_type: "user".into(),
+            must_change_password: false,
+        })
+        .unwrap();
+
+    let company_a = state
+        .repos
+        .auth
+        .create_company("Phase3 Co A", &alice.id)
+        .unwrap();
+    state
+        .repos
+        .auth
+        .add_membership(&company_a.id, &bob.id, "member")
+        .unwrap();
+    let _company_b = state
+        .repos
+        .auth
+        .create_company("Phase3 Co B", &outsider.id)
+        .unwrap();
+
+    let login = |email: &'static str, password: &'static str| {
+        let app = app.clone();
+        async move {
+            let (st, cookie, _) = send(
+                &app,
+                Method::POST,
+                "/api/auth/login",
+                None,
+                None,
+                Some(json!({ "email": email, "password": password })),
+            )
+            .await;
+            assert_eq!(st, StatusCode::OK);
+            cookie.expect("login cookie")
+        }
+    };
+    let alice_cookie = login("alice.p3@example.com", "alice-password-123").await;
+    let bob_cookie = login("bob.p3@example.com", "bob-password-12345").await;
+    let outsider_cookie = login("outsider.p3@example.com", "outsider-pass-1234").await;
+
+    // 1. Seed browser desktop (starts in `human` mode), channel, content, and queued job.
+    let desktop = state
+        .repos
+        .social_browser
+        .create_desktop(
+            &company_a.id,
+            "Desktop P3",
+            "http://127.0.0.1:4999",
+            "tok-secret-p3",
+            "VN",
+        )
+        .unwrap();
+    let channel = state
+        .repos
+        .social_browser
+        .create_channel(
+            &company_a.id,
+            &desktop.id,
+            "TikTok Studio",
+            "tiktok",
+            "https://www.tiktok.com/tiktokstudio/upload",
+            &["tiktok.com".to_string()],
+            "Upload video",
+            true,
+        )
+        .unwrap();
+    let content = state
+        .repos
+        .social_browser
+        .create_content(&company_a.id, "Launch Video", "Caption text")
+        .unwrap();
+    let job = state
+        .repos
+        .social_browser
+        .create_job(
+            &company_a.id,
+            &channel.id,
+            Some(&content.id),
+            "publish",
+            "Post launch video",
+            "idem-p3-1",
+            &alice.id,
+        )
+        .unwrap();
+
+    // GET .../jobs & GET .../jobs/{id} work for tenant members and 404 for outsiders.
+    let (st, _, jobs_res) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{}/social-browser/jobs", company_a.id),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(jobs_res["jobs"].as_array().unwrap().len(), 1);
+
+    let (st, _, job_detail) = send(
+        &app,
+        Method::GET,
+        &format!(
+            "/api/companies/{}/social-browser/jobs/{}",
+            company_a.id, job.id
+        ),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(job_detail["job"]["id"], json!(job.id));
+    assert!(job_detail["events"].is_array());
+
+    let (st, _, _) = send(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{}/social-browser/jobs", company_a.id),
+        Some(&outsider_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // POST .../jobs/{id}/run rejects `member` with 403 and rejects `human` mode desktop with 409.
+    let (st, _, _) = send(
+        &app,
+        Method::POST,
+        &format!(
+            "/api/companies/{}/social-browser/jobs/{}/run",
+            company_a.id, job.id
+        ),
+        Some(&bob_cookie),
+        None,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, _, _) = send(
+        &app,
+        Method::POST,
+        &format!(
+            "/api/companies/{}/social-browser/jobs/{}/run",
+            company_a.id, job.id
+        ),
+        Some(&alice_cookie),
+        None,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    // DELETE guards: cannot delete desktop with channel, channel with queued job, or content with queued job.
+    for path in [
+        format!(
+            "/api/companies/{}/social-browser/desktops/{}",
+            company_a.id, desktop.id
+        ),
+        format!(
+            "/api/companies/{}/social-browser/channels/{}",
+            company_a.id, channel.id
+        ),
+        format!(
+            "/api/companies/{}/social-browser/contents/{}",
+            company_a.id, content.id
+        ),
+    ] {
+        let (st, _, _) = send(&app, Method::DELETE, &path, Some(&alice_cookie), None, None).await;
+        assert_eq!(st, StatusCode::CONFLICT, "expected 409 for {path}");
+        let (st, _, _) = send(&app, Method::DELETE, &path, Some(&outsider_cookie), None, None).await;
+        assert_eq!(st, StatusCode::NOT_FOUND, "expected 404 for outsider on {path}");
+    }
+
+    // Cancel queued job, then delete content -> channel -> desktop cleanly.
+    let (st, _, _) = send(
+        &app,
+        Method::POST,
+        &format!(
+            "/api/companies/{}/social-browser/jobs/{}/cancel",
+            company_a.id, job.id
+        ),
+        Some(&alice_cookie),
+        None,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    for path in [
+        format!(
+            "/api/companies/{}/social-browser/contents/{}",
+            company_a.id, content.id
+        ),
+        format!(
+            "/api/companies/{}/social-browser/channels/{}",
+            company_a.id, channel.id
+        ),
+        format!(
+            "/api/companies/{}/social-browser/desktops/{}",
+            company_a.id, desktop.id
+        ),
+    ] {
+        let (st, _, _) = send(&app, Method::DELETE, &path, Some(&alice_cookie), None, None).await;
+        assert_eq!(st, StatusCode::NO_CONTENT, "expected 204 for {path}");
+    }
+
+    // 2. WordPress resources endpoint validates allowed resource names and enforces tenant 404.
+    let wp_site = state
+        .repos
+        .wordpress
+        .create_site(
+            &company_a.id,
+            "Blog Site",
+            "https://example.com",
+            "staging",
+            "wpadmin",
+            "app-pass-1234",
+            None,
+            None,
+        )
+        .unwrap();
+    let (st, _, _) = send(
+        &app,
+        Method::GET,
+        &format!(
+            "/api/companies/{}/wordpress/sites/{}/resources?resource=users",
+            company_a.id, wp_site.id
+        ),
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+
+    let (st, _, _) = send(
+        &app,
+        Method::GET,
+        &format!(
+            "/api/companies/{}/wordpress/sites/{}/resources?resource=posts",
+            company_a.id, wp_site.id
+        ),
+        Some(&outsider_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn agent_qa_real_peer_inquiry_two_tier_escalation_and_blocked_task_resume() {
+    use std::sync::{Arc, Mutex};
+
+    // Spin up a local deterministic OpenAI-compatible mock server on 127.0.0.1:0.
+    let recorded_requests: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
+    let recorded_clone = recorded_requests.clone();
+
+    let mock_router = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move |axum::Json(payload): axum::Json<Value>| {
+            let recorded = recorded_clone.clone();
+            async move {
+                recorded.lock().unwrap().push(payload.clone());
+                let messages = payload["messages"].as_array().cloned().unwrap_or_default();
+                let sys = messages
+                    .first()
+                    .and_then(|m| m["content"].as_str())
+                    .unwrap_or("");
+                let user_first = messages
+                    .get(1)
+                    .and_then(|m| m["content"].as_str())
+                    .unwrap_or("");
+                let last_msg = messages.last().cloned().unwrap_or(Value::Null);
+                let last_role = last_msg["role"].as_str().unwrap_or("");
+                let last_content = last_msg["content"].as_str().unwrap_or("");
+
+                // 1. Peer inquiry responder (`seo-technical` answering `content-writer`).
+                if sys.contains("Technical role: `seo-technical`")
+                    && user_first.contains("is asking you a focused question")
+                {
+                    let tool_names: Vec<&str> = payload["tools"]
+                        .as_array()
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|t| t["function"]["name"].as_str())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    assert!(
+                        !tool_names.contains(&"agent_ask"),
+                        "nested sub-agent must not receive agent_ask: {tool_names:?}"
+                    );
+                    assert!(
+                        !tool_names.contains(&"agent_escalate"),
+                        "nested sub-agent must not receive agent_escalate: {tool_names:?}"
+                    );
+                    assert!(
+                        !tool_names.contains(&"kb_write"),
+                        "nested sub-agent must not receive kb_write: {tool_names:?}"
+                    );
+                    assert!(
+                        tool_names.contains(&"kb_search"),
+                        "nested sub-agent should retain read-only kb_search: {tool_names:?}"
+                    );
+                    return axum::Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "content": "Primary SEO keyword is 'phan mem ban hang spa' (source: 30-kenh/seo-plan.md)."
+                            },
+                            "finish_reason": "stop"
+                        }],
+                        "usage": { "prompt_tokens": 120, "completion_tokens": 30 }
+                    }));
+                }
+
+                // 2. Leader Tier-1 blocker triage.
+                if sys.contains("Technical role: `marketing-leader`")
+                    && user_first.contains("TIER-1 BLOCKER TRIAGE")
+                {
+                    let reply = if user_first.contains("discount rule") {
+                        "RESOLVED: Maximum promotional discount is 15% per 00-cong-ty/policy.md."
+                    } else {
+                        "NEED_USER:\n1. Ngân sách ra mắt Q4 là bao nhiêu?"
+                    };
+                    return axum::Json(json!({
+                        "choices": [{
+                            "message": { "role": "assistant", "content": reply },
+                            "finish_reason": "stop"
+                        }],
+                        "usage": { "prompt_tokens": 150, "completion_tokens": 25 }
+                    }));
+                }
+
+                // 3. Task 1 (`content-writer`): asks `seo-technical`, then tries a 2nd ask (blocked by max_peer_rounds=1), then completes.
+                if user_first.contains("SCENARIO_PEER_ASK") {
+                    if last_role == "user" {
+                        return axum::Json(json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "",
+                                    "tool_calls": [{
+                                        "id": "call_ask_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "agent_ask",
+                                            "arguments": "{\"toRole\":\"seo-technical\",\"question\":\"What is our primary SEO keyword?\"}"
+                                        }
+                                    }]
+                                },
+                                "finish_reason": "tool_calls"
+                            }],
+                            "usage": { "prompt_tokens": 100, "completion_tokens": 20 }
+                        }));
+                    }
+                    if last_role == "tool" && last_content.contains("phan mem ban hang spa") {
+                        // Attempt a 2nd ask to the same peer to verify `max_peer_rounds = 1` enforcement.
+                        return axum::Json(json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "",
+                                    "tool_calls": [{
+                                        "id": "call_ask_2",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "agent_ask",
+                                            "arguments": "{\"toRole\":\"seo-technical\",\"question\":\"Any secondary keyword?\"}"
+                                        }
+                                    }]
+                                },
+                                "finish_reason": "tool_calls"
+                            }],
+                            "usage": { "prompt_tokens": 140, "completion_tokens": 20 }
+                        }));
+                    }
+                    assert!(
+                        last_content.contains("Peer inquiry limit reached"),
+                        "expected max_peer_rounds guard message, got: {last_content}"
+                    );
+                    return axum::Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "content": "Completed SEO article targeting 'phan mem ban hang spa' (source: 30-kenh/seo-plan.md)."
+                            },
+                            "finish_reason": "stop"
+                        }],
+                        "usage": { "prompt_tokens": 160, "completion_tokens": 30 }
+                    }));
+                }
+
+                // 4. Task 2 (`content-writer`): escalates discount rule -> Leader resolves internally -> task finishes done.
+                if user_first.contains("SCENARIO_ESCALATE_RESOLVED") {
+                    if last_role == "user" {
+                        return axum::Json(json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "",
+                                    "tool_calls": [{
+                                        "id": "call_esc_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "agent_escalate",
+                                            "arguments": "{\"reason\":\"Need brand discount rule before writing promo copy\",\"questions\":[\"What is the maximum allowed discount?\"]}"
+                                        }
+                                    }]
+                                },
+                                "finish_reason": "tool_calls"
+                            }],
+                            "usage": { "prompt_tokens": 100, "completion_tokens": 20 }
+                        }));
+                    }
+                    assert!(
+                        last_content.contains("15%"),
+                        "expected Leader's RESOLVED answer in tool output, got: {last_content}"
+                    );
+                    return axum::Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "content": "Drafted promo copy using 15% maximum discount (source: 00-cong-ty/policy.md)."
+                            },
+                            "finish_reason": "stop"
+                        }],
+                        "usage": { "prompt_tokens": 150, "completion_tokens": 25 }
+                    }));
+                }
+
+                // 5. Task 3 (`content-writer`): escalates Q4 budget -> Leader returns NEED_USER -> blocks;
+                //    when resumed after user clarification ("50 triệu VND"), completes cleanly!
+                if user_first.contains("SCENARIO_ESCALATE_NEED_USER") {
+                    if user_first.contains("50 triệu VND") {
+                        return axum::Json(json!({
+                            "choices": [{
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "Completed Q4 campaign plan within 50 triệu VND budget (source: user clarification)."
+                                },
+                                "finish_reason": "stop"
+                            }],
+                            "usage": { "prompt_tokens": 140, "completion_tokens": 25 }
+                        }));
+                    }
+                    return axum::Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [{
+                                    "id": "call_esc_2",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "agent_escalate",
+                                        "arguments": "{\"reason\":\"Missing Q4 launch budget\",\"questions\":[\"What is the Q4 launch budget?\"]}"
+                                    }
+                                }]
+                            },
+                            "finish_reason": "tool_calls"
+                        }],
+                        "usage": { "prompt_tokens": 100, "completion_tokens": 20 }
+                    }));
+                }
+
+                // 6. Task 4 (`seo-technical` downstream): expects Task 3's output in Upstream Task Results.
+                if user_first.contains("SCENARIO_DOWNSTREAM_TASK") {
+                    assert!(
+                        user_first.contains("50 triệu VND"),
+                        "downstream resumed task must receive completed upstream output: {user_first}"
+                    );
+                    return axum::Json(json!({
+                        "choices": [{
+                            "message": {
+                                "role": "assistant",
+                                "content": "Downstream SEO plan aligned with 50 triệu VND Q4 campaign (source: upstream task)."
+                            },
+                            "finish_reason": "stop"
+                        }],
+                        "usage": { "prompt_tokens": 130, "completion_tokens": 25 }
+                    }));
+                }
+
+                axum::Json(json!({
+                    "choices": [{
+                        "message": { "role": "assistant", "content": "Default mock output." },
+                        "finish_reason": "stop"
+                    }],
+                    "usage": { "prompt_tokens": 50, "completion_tokens": 10 }
+                }))
+            }
+        }),
+    );
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mock_origin = format!("http://{addr}");
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, mock_router).await;
+    });
+
+    let tmp_dir = std::env::temp_dir().join(format!("ma-qa-test-{}", ma_core::new_id()));
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    let mut cfg = ServerConfig::load(ConfigOverrides {
+        host: Some("127.0.0.1".to_string()),
+        port: Some(0),
+        database_path: Some(":memory:".to_string()),
+        companies_root: Some(tmp_dir.join("companies")),
+        web_dist: Some(None),
+        app_secret: Some("agent-qa-test-secret-0123456789".to_string()),
+        admin_email: Some("admin@example.com".to_string()),
+        embedding_provider: Some(EmbeddingProviderKind::Hash),
+        ..Default::default()
+    })
+    .unwrap();
+    cfg.llm_allowed_private_origins = vec![mock_origin.clone()];
+    let state = AppState::build(cfg).unwrap();
+    let app = build_router(state.clone());
+
+    let alice = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "qa-alice@example.com".to_string(),
+            password: "qa-password-12345".to_string(),
+            name: "Alice QA".to_string(),
+            is_admin: false,
+            approval_status: "approved".to_string(),
+            account_type: "user".to_string(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let victor = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "qa-viewer@example.com".to_string(),
+            password: "qa-password-12345".to_string(),
+            name: "Victor Viewer".to_string(),
+            is_admin: false,
+            approval_status: "approved".to_string(),
+            account_type: "user".to_string(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let outsider = state
+        .repos
+        .auth
+        .create_user(ma_db::repos::auth::CreateUserInput {
+            email: "qa-outsider@example.com".to_string(),
+            password: "qa-password-12345".to_string(),
+            name: "Bob Outsider".to_string(),
+            is_admin: false,
+            approval_status: "approved".to_string(),
+            account_type: "user".to_string(),
+            must_change_password: false,
+        })
+        .unwrap();
+    let company_a = state.repos.auth.create_company("QA Alpha Co", &alice.id).unwrap();
+    state
+        .repos
+        .auth
+        .add_membership(&company_a.id, &victor.id, "viewer")
+        .unwrap();
+    let company_b = state.repos.auth.create_company("QA Beta Co", &outsider.id).unwrap();
+    state.repos.team.ensure_presets_for_company(&company_a.id).unwrap();
+    state.repos.team.ensure_presets_for_company(&company_b.id).unwrap();
+
+    // Configure local mock LLM provider + model for content-writer, seo-technical, marketing-leader.
+    let provider = state
+        .repos
+        .llm
+        .create_provider(ma_db::repos::llm::CreateProviderInput {
+            company_id: Some(company_a.id.clone()),
+            name: "Mock OpenAI".to_string(),
+            kind: "openai_compatible".to_string(),
+            base_url: format!("{mock_origin}/v1"),
+            key_usage_mode: Some("failover".to_string()),
+            extra: None,
+            enabled: Some(true),
+        })
+        .unwrap();
+    let model = state
+        .repos
+        .llm
+        .create_model(ma_db::repos::llm::CreateModelInput {
+            provider_id: provider.id.clone(),
+            model_id: "mock-qa-model".to_string(),
+            label: "Mock QA Model".to_string(),
+            context_window: 32_000,
+            max_output: 4_000,
+            supports_tools: true,
+            supports_vision: false,
+            cost_in_per_mtok: 1.0,
+            cost_out_per_mtok: 2.0,
+            enabled: true,
+        })
+        .unwrap();
+
+    // Limit `max_peer_rounds = 1` so we can verify round-cap enforcement in Scenario A.
+    let limits = ma_llm::OrchestratorLimits {
+        max_peer_rounds: 1,
+        ..Default::default()
+    };
+    ma_llm::write_company_limits(&state.repos, &company_a.id, &limits).unwrap();
+
+    let (_, alice_cookie, _) = send(
+        &app,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        None,
+        Some(json!({ "email": "qa-alice@example.com", "password": "qa-password-12345" })),
+    )
+    .await;
+    let alice_cookie = alice_cookie.unwrap();
+    let (_, viewer_cookie, _) = send(
+        &app,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        None,
+        Some(json!({ "email": "qa-viewer@example.com", "password": "qa-password-12345" })),
+    )
+    .await;
+    let viewer_cookie = viewer_cookie.unwrap();
+    let (_, outsider_cookie, _) = send(
+        &app,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        None,
+        Some(json!({ "email": "qa-outsider@example.com", "password": "qa-password-12345" })),
+    )
+    .await;
+    let outsider_cookie = outsider_cookie.unwrap();
+
+    for role in ["marketing-leader", "content-writer", "seo-technical"] {
+        let (st, _, _) = send(
+            &app,
+            Method::PATCH,
+            &format!("/api/companies/{}/team/{role}", company_a.id),
+            Some(&alice_cookie),
+            None,
+            Some(json!({ "modelFk": model.id, "enabled": true })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+    }
+
+    let writer_def = state
+        .repos
+        .team
+        .find_agent_def_by_role("content-writer")
+        .unwrap()
+        .unwrap();
+    let seo_def = state
+        .repos
+        .team
+        .find_agent_def_by_role("seo-technical")
+        .unwrap()
+        .unwrap();
+
+    // Scenario A: Real peer inquiry (`agent_ask`) + metadata-only SSE + `max_peer_rounds` cap.
+    let mut rx = state.events.subscribe();
+    let task1 = state
+        .repos
+        .work
+        .create_task(ma_db::repos::work::CreateTaskInput {
+            company_id: company_a.id.clone(),
+            conversation_id: None,
+            parent_task_id: None,
+            title: "Peer Ask SEO Article".to_string(),
+            brief_md: "SCENARIO_PEER_ASK Write landing copy.".to_string(),
+            assignee_agent_def_id: Some(writer_def.id.clone()),
+            status: Some("assigned".to_string()),
+            priority: 2,
+            deadline: None,
+            deliverable_spec: None,
+        })
+        .unwrap();
+    let out1 = state
+        .orchestrator
+        .dispatch_task(&company_a.id, &task1.id, Some(&alice.id))
+        .await
+        .unwrap();
+    assert_eq!(out1.status, "done");
+    assert!(out1.result_md.contains("phan mem ban hang spa"));
+
+    let msgs1 = state
+        .repos
+        .work
+        .list_agent_messages_for_task(&company_a.id, &task1.id)
+        .unwrap();
+    assert!(msgs1.iter().any(|m| m.from_agent == "content-writer" && m.to_agent == "seo-technical" && m.kind == "request"));
+    assert!(msgs1.iter().any(|m| m.from_agent == "seo-technical" && m.to_agent == "content-writer" && m.kind == "reply" && m.content_md.contains("phan mem ban hang spa")));
+
+    let mut peer_events = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if ev.event_type == "agent.message" && ev.payload.get("taskId").and_then(Value::as_str) == Some(task1.id.as_str()) {
+            assert!(
+                ev.payload.get("contentMd").is_none(),
+                "SSE agent.message must never leak message body"
+            );
+            peer_events.push(ev);
+        }
+    }
+    let req_ev = peer_events.iter().find(|e| e.payload["kind"] == json!("request")).expect("request SSE");
+    let rep_ev = peer_events.iter().find(|e| e.payload["kind"] == json!("reply")).expect("reply SSE");
+    assert_eq!(rep_ev.payload["replyToMessageId"], req_ev.payload["messageId"]);
+
+    // Scenario B: `agent_escalate` Tier 1 resolved internally by Marketing Leader.
+    let task2 = state
+        .repos
+        .work
+        .create_task(ma_db::repos::work::CreateTaskInput {
+            company_id: company_a.id.clone(),
+            conversation_id: None,
+            parent_task_id: None,
+            title: "Promo Copy Discount Check".to_string(),
+            brief_md: "SCENARIO_ESCALATE_RESOLVED Write promo copy.".to_string(),
+            assignee_agent_def_id: Some(writer_def.id.clone()),
+            status: Some("assigned".to_string()),
+            priority: 2,
+            deadline: None,
+            deliverable_spec: None,
+        })
+        .unwrap();
+    let out2 = state
+        .orchestrator
+        .dispatch_task(&company_a.id, &task2.id, Some(&alice.id))
+        .await
+        .unwrap();
+    assert_eq!(out2.status, "done");
+    assert!(out2.result_md.contains("15%"));
+
+    // Scenario C: `agent_escalate` Tier 2 -> blocks Task 3, fires notification bell,
+    // then `POST /api/tasks/{id}/respond` resumes Task 3 AND auto-resumes downstream Task 4.
+    let task3 = state
+        .repos
+        .work
+        .create_task(ma_db::repos::work::CreateTaskInput {
+            company_id: company_a.id.clone(),
+            conversation_id: None,
+            parent_task_id: None,
+            title: "Q4 Launch Campaign Plan".to_string(),
+            brief_md: "SCENARIO_ESCALATE_NEED_USER Plan Q4 launch.".to_string(),
+            assignee_agent_def_id: Some(writer_def.id.clone()),
+            status: Some("assigned".to_string()),
+            priority: 1,
+            deadline: None,
+            deliverable_spec: None,
+        })
+        .unwrap();
+    let task4 = state
+        .repos
+        .work
+        .create_task(ma_db::repos::work::CreateTaskInput {
+            company_id: company_a.id.clone(),
+            conversation_id: None,
+            parent_task_id: None,
+            title: "Downstream Q4 SEO Alignment".to_string(),
+            brief_md: "SCENARIO_DOWNSTREAM_TASK Align SEO with Q4 plan.".to_string(),
+            assignee_agent_def_id: Some(seo_def.id.clone()),
+            status: Some("blocked".to_string()),
+            priority: 2,
+            deadline: None,
+            deliverable_spec: None,
+        })
+        .unwrap();
+    state.repos.work.add_task_dep(&task4.id, &task3.id).unwrap();
+
+    let out3 = state
+        .orchestrator
+        .dispatch_task(&company_a.id, &task3.id, Some(&alice.id))
+        .await
+        .unwrap();
+    assert_eq!(out3.status, "blocked");
+    assert!(out3.result_md.contains("Ngân sách ra mắt Q4"));
+
+    // Verify notification bell was alerted for the blocked task.
+    let (notifs, _) = state
+        .repos
+        .notifications
+        .list(&company_a.id, &alice.id, 20, None)
+        .unwrap();
+    assert!(
+        notifs.iter().any(|n| n.link.as_deref().map(|h| h.contains(&task3.id)).unwrap_or(false)),
+        "expected ActionRequired notification for blocked task3"
+    );
+
+    // Access control & validation checks on POST /api/tasks/{id}/respond.
+    let respond_url = format!("/api/tasks/{}/respond", task3.id);
+    assert_eq!(
+        send(&app, Method::POST, &respond_url, Some(&outsider_cookie), None, Some(json!({ "answer": "x" }))).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&app, Method::POST, &respond_url, Some(&viewer_cookie), None, Some(json!({ "answer": "x" }))).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        send(&app, Method::POST, &respond_url, Some(&alice_cookie), None, Some(json!({ "answer": "   " }))).await.0,
+        StatusCode::BAD_REQUEST
+    );
+
+    let (st, _, resp_body) = send(
+        &app,
+        Method::POST,
+        &respond_url,
+        Some(&alice_cookie),
+        None,
+        Some(json!({ "answer": "Ngân sách Q4 là 50 triệu VND.", "resumeDownstream": true })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::ACCEPTED);
+    assert_eq!(resp_body["queued"], json!(true));
+    assert_eq!(resp_body["downstreamCount"], json!(1));
+
+    // Poll briefly until background dispatch finishes Task 3 and cascades to Task 4.
+    let mut t3_done = false;
+    let mut t4_done = false;
+    for _ in 0..40 {
+        let t3 = state.repos.work.find_task(&company_a.id, &task3.id).unwrap().unwrap();
+        let t4 = state.repos.work.find_task(&company_a.id, &task4.id).unwrap().unwrap();
+        t3_done = t3.status == "done";
+        t4_done = t4.status == "done";
+        if t3_done && t4_done {
+            assert!(t3.result_md.unwrap_or_default().contains("50 triệu VND"));
+            assert!(t4.result_md.unwrap_or_default().contains("50 triệu VND"));
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(t3_done, "task3 should finish done after user clarification");
+    assert!(t4_done, "downstream task4 should auto-resume and finish done");
+
+    // Responding to an already-done task must fail with 409 Conflict.
+    assert_eq!(
+        send(&app, Method::POST, &respond_url, Some(&alice_cookie), None, Some(json!({ "answer": "extra" }))).await.0,
+        StatusCode::CONFLICT
+    );
+    assert!(!recorded_requests.lock().unwrap().is_empty());
+}

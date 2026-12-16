@@ -146,4 +146,8 @@ export const en_knowledge = {
   'knowledge.uploadNow': 'Upload now',
   'knowledge.previewThumbnails': 'Selected images ready to upload',
   'knowledge.switchToProductImages': 'Need to upload product images? Open Product Images',
+  'knowledge.uploadImagesNow': 'Upload & Analyze ({{n}} images)',
+  'knowledge.saveSectionTags': 'Save tags',
+  'knowledge.sectionSaved': 'Section saved.',
+  'knowledge.classificationFailedBanner': 'Some documents failed classification. Use “Retry all failed” to re-queue them.',
 } as const

@@ -17,7 +17,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
 use ma_core::{now_iso, AppError};
-use ma_db::repos::work::CreateTaskInput;
+use ma_db::repos::work::{CreateTaskInput, UpdateTaskPatch};
 
 use crate::http::{require_auth_user, require_member, require_membership, ApiError, ApiResult};
 use crate::services::office::{get_agent_desk_detail, get_office_overview};
@@ -62,7 +62,7 @@ struct DispatchBody {
 }
 
 fn default_priority() -> i64 {
-    5
+    3
 }
 
 #[derive(Deserialize)]
@@ -187,6 +187,12 @@ async fn dispatch_task(
         ));
     }
 
+    // Validate agent enabled, model configured, and budget cap synchronously before accepting dispatch.
+    state
+        .orchestrator
+        .preflight_agent_dispatch(&company_id, &def.role)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+
     let task = state
         .repos
         .work
@@ -221,11 +227,42 @@ async fn dispatch_task(
 
     // Kick off asynchronous specialist execution in the background.
     let orch = state.orchestrator.clone();
+    let repos = state.repos.clone();
+    let events = state.events.clone();
     let cid = company_id.clone();
     let tid = task.id.clone();
     let uid = user.id.clone();
+    let task_title = task.title.clone();
+    let assignee_role = def.role.clone();
     tokio::spawn(async move {
-        let _ = orch.dispatch_task(&cid, &tid, Some(&uid)).await;
+        if let Err(err) = orch.dispatch_task(&cid, &tid, Some(&uid)).await {
+            tracing::warn!(company_id = %cid, task_id = %tid, error = %err, "Background office task dispatch failed");
+            let msg = err.to_string();
+            let _ = repos.work.update_task(
+                &tid,
+                &cid,
+                UpdateTaskPatch {
+                    status: Some("failed".to_string()),
+                    result_md: Some(Some(format!("Error: {msg}"))),
+                    ..Default::default()
+                },
+            );
+            let _ = repos
+                .work
+                .add_task_event(&tid, &cid, "error", Some(json!({ "message": msg })));
+            events.emit(
+                "task.updated",
+                &cid,
+                json!({
+                    "conversationId": null,
+                    "taskId": tid,
+                    "title": task_title,
+                    "assigneeRole": assignee_role,
+                    "status": "failed",
+                    "reason": msg,
+                }),
+            );
+        }
     });
 
     let defs_by_id: HashMap<String, ma_db::AgentDefRecord> = state

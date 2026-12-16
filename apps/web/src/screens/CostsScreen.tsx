@@ -7,6 +7,7 @@ import type { MessageKey } from '@marketing-agent/i18n'
 import type { CostAgentRow, CostsResponse, RunStatus, RunView } from '@marketing-agent/shared'
 import { api, ApiError } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import type { RouteId } from '../Shell.tsx'
 import {
   Alert,
   Badge,
@@ -74,7 +75,13 @@ interface DailyCostRow {
 }
 
 /** Displays LLM cost analytics, token usage totals, and per-run audit logs. */
-export function CostsScreen({ companyId }: { companyId: string }): ReactNode {
+export function CostsScreen({
+  companyId,
+  onNavigate,
+}: {
+  companyId: string
+  onNavigate?: (route: RouteId) => void
+}): ReactNode {
   const { t, formatNumber, formatDateTime, formatCurrencyUsd } = useI18n()
   const [data, setData] = useState<CostsResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -185,6 +192,47 @@ export function CostsScreen({ companyId }: { companyId: string }): ReactNode {
 
       {data ? (
         <>
+          {data.limits ? (
+            <div style={{ marginTop: 16 }}>
+              <Card
+                title={t('costs.dailyBudgetTitle')}
+                subtitle={t('costs.dailyBudgetSummary', {
+                  used: formatCurrencyUsd(data.limits.usedTodayUsd),
+                  limit: data.limits.dailyCostUsd > 0 ? formatCurrencyUsd(data.limits.dailyCostUsd) : t('dashboard.noDailyLimit'),
+                  taskLimit: data.limits.taskCostUsd > 0 ? formatCurrencyUsd(data.limits.taskCostUsd) : t('costs.noValue'),
+                })}
+                action={
+                  <div className="hang" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <Button small variant="secondary" onClick={() => { window.location.hash = '#/cai-dat?tab=limits' }}>
+                      {t('costs.openLimits')}
+                    </Button>
+                    <Button small variant="secondary" onClick={() => { window.location.hash = '#/cai-dat?tab=models' }}>
+                      {t('costs.openModels')}
+                    </Button>
+                    {onNavigate ? (
+                      <Button small variant="secondary" onClick={() => onNavigate('doi-agent')}>
+                        {t('costs.openTeam')}
+                      </Button>
+                    ) : null}
+                  </div>
+                }
+              >
+                {data.limits.dailyCostUsd > 0 ? (
+                  <div style={{ height: 8, borderRadius: 999, background: 'var(--mau-vien)', overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${Math.max(0, Math.min(100, (data.limits.usedTodayUsd / data.limits.dailyCostUsd) * 100))}%`,
+                        background: data.limits.usedTodayUsd >= data.limits.dailyCostUsd * 0.8 ? 'var(--mau-loi)' : 'var(--mau-chinh)',
+                        borderRadius: 999,
+                      }}
+                    />
+                  </div>
+                ) : null}
+              </Card>
+            </div>
+          ) : null}
+
           <div className="luoi luoi--4" style={{ marginTop: 16 }}>
             <StatCard label={t('costs.totalCost')} value={formatCurrencyUsd(data.totals.costUsd)} />
             <StatCard label={t('costs.runs')} value={formatNumber(data.totals.runs)} description={t('costs.runsHint')} />
@@ -256,7 +304,10 @@ export function CostsScreen({ companyId }: { companyId: string }): ReactNode {
                   {agentRows.map((row) => (
                     <tr key={row.agentDefId}>
                       <td>
-                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{row.agentDefId}</span>
+                        <div className="hang" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          <strong>{row.agentName ?? row.agentDefId}</strong>
+                          {row.agentRole ? <Badge tone="muted">{row.agentRole}</Badge> : null}
+                        </div>
                       </td>
                       <td className="so">{formatCurrencyUsd(row.costUsd)}</td>
                       <td>
@@ -309,7 +360,12 @@ export function CostsScreen({ companyId }: { companyId: string }): ReactNode {
                           <td>
                             <Badge tone={getRunStatusBadgeTone(run.status)}>{t(RUN_STATUS_KEY[run.status])}</Badge>
                           </td>
-                          <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{run.agentDefId}</td>
+                          <td>
+                            <div className="hang" style={{ gap: 6, flexWrap: 'wrap' }}>
+                              <span>{run.agentName ?? run.agentDefId}</span>
+                              {run.agentRole ? <Badge tone="muted">{run.agentRole}</Badge> : null}
+                            </div>
+                          </td>
                           <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
                             {run.modelId ?? t('costs.noValue')}
                           </td>

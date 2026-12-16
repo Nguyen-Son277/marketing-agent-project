@@ -138,6 +138,16 @@ export function SkillEditor({ initial, root, library, back, copy }: Props) {
     </div>}
     {tab === 4 && <SkillTrials key={skill.revision} url={url} skill={skill} agents={agents} />}
     {tab === 5 && <div className="sk-panel"><p>{l('Agent sử dụng bản đã phát hành hoặc mặc định.', 'Agents use published or default instructions.')}</p>
+      {!skill.version && !skill.builtin && (
+        <div role="status" style={{ padding: '10px 12px', borderRadius: 8, background: 'var(--mau-canh-bao-nen, #FEF3C7)', color: 'var(--mau-canh-bao, #92400E)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+          <span>{l('Kỹ năng tùy chỉnh cần được phát hành (v1.0) trước khi có thể gán cho Agent.', 'Custom skills must be published (v1.0) before they can be assigned to agents.')}</span>
+          {manage && !skill.archived && (
+            <button type="button" className="sk-primary" disabled={locked || !skill.draft} onClick={() => setPublishing(true)}>
+              {l('Phát hành ngay', 'Publish now')}
+            </button>
+          )}
+        </div>
+      )}
       {agents.map(a => <label key={a.role}><input type="checkbox" disabled={busy || (!skill.version && !skill.builtin)} checked={roles.includes(a.role)} onChange={e => setRoles(e.target.checked ? [...roles, a.role] : roles.filter(r => r !== a.role))} /> {a.label} · {a.role}</label>)}
       <button className="sk-primary" disabled={busy || dirty || !pending || (!skill.version && !skill.builtin)} onClick={() => update('/agents', { roles }, 'PUT')}>{l('Lưu phân công', 'Save assignment')}</button>
     </div>}

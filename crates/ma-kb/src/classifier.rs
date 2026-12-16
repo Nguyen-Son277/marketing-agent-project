@@ -141,6 +141,11 @@ async fn process_classification_job(
                 repos
                     .knowledge
                     .finish_classification_job(job_id, "failed", Some(&msg), None)?;
+                let _ = repos.notifications.observe_kb_classification_failed(
+                    company_id,
+                    document_id,
+                    &doc.title,
+                );
             }
             return Err(err);
         }

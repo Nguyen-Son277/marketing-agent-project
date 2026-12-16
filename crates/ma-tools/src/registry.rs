@@ -81,6 +81,29 @@ impl ToolRegistry {
         &self.catalog
     }
 
+    /// Returns `true` when `tool` is safe for read-only sub-agent Q&A and Leader triage runs.
+    ///
+    /// Strips all approval-gated outward actions, workspace/KB mutators, and recursive
+    /// collaboration tools so sub-agents can only inspect data and answer questions.
+    pub fn is_read_only_tool(tool: &ToolCatalogItem) -> bool {
+        if tool.requires_approval {
+            return false;
+        }
+        !matches!(
+            tool.name.as_str(),
+            "kb_write"
+                | "files_write"
+                | "artifact_publish"
+                | "browser_job_create"
+                | "browser_content"
+                | "agent_ask"
+                | "agent_escalate"
+                | "blocker_report"
+                | "task_create"
+                | "task_assign"
+        )
+    }
+
     /// Returns tool catalog items filtered strictly to those granted to `agent`.
     pub fn tools_for_agent(&self, agent: &ResolvedAgent) -> Vec<ToolCatalogItem> {
         let mut out: Vec<ToolCatalogItem> = self
@@ -744,9 +767,9 @@ fn build_builtin_catalog() -> Vec<ToolCatalogItem> {
         ("artifact_publish", "Publish a deliverable artifact (markdown, json, csv, html, link).", false, 15_000, json!({"type":"object","properties":{"name":{"type":"string"},"kind":{"type":"string"},"content":{"type":"string"},"path":{"type":"string"}},"required":["name"]})),
         ("task_create", "Create a structured specialist task.", false, 15_000, json!({"type":"object","properties":{"title":{"type":"string"},"briefMd":{"type":"string"},"assigneeRole":{"type":"string"}},"required":["title","briefMd"]})),
         ("task_assign", "Assign a task to a specialist role.", false, 15_000, json!({"type":"object","properties":{"taskId":{"type":"string"},"role":{"type":"string"}},"required":["taskId","role"]})),
-        ("agent_ask", "Ask another specialist agent a targeted question.", false, 30_000, json!({"type":"object","properties":{"toRole":{"type":"string"},"question":{"type":"string"}},"required":["toRole","question"]})),
-        ("agent_escalate", "Escalate a blocker or policy risk to the Marketing Leader.", false, 15_000, json!({"type":"object","properties":{"reason":{"type":"string"}},"required":["reason"]})),
-        ("blocker_report", "Report missing data or a blocker to the Marketing Leader.", false, 15_000, json!({"type":"object","properties":{"reason":{"type":"string"}},"required":["reason"]})),
+        ("agent_ask", "Ask another specialist agent (or marketing-leader) a targeted question and receive their real, evidence-backed reply. Use when missing information belongs to another role's knowledge scope.", false, 60_000, json!({"type":"object","properties":{"toRole":{"type":"string","description":"Canonical role to ask: market-research, seo-technical, web-technical, content-writer, social-media, paid-media, email-crm, design-video, analytics, community-care, or marketing-leader."},"question":{"type":"string","description":"Specific question the peer specialist can answer from their knowledge scope or read-only tools."},"context":{"type":"string","description":"Optional concise task context helping the peer give an exact answer."}},"required":["toRole","question"]})),
+        ("agent_escalate", "Escalate missing business context, policy risk, or a blocker to the Marketing Leader. The Leader checks the full company KB and campaign brief first; if still missing, the task pauses in 'blocked' status to ask the user.", false, 60_000, json!({"type":"object","properties":{"reason":{"type":"string","description":"Why you cannot complete the task without this information or decision."},"questions":{"type":"array","items":{"type":"string"},"description":"Optional 1-3 concrete questions needed to unblock the task."}},"required":["reason"]})),
+        ("blocker_report", "Report missing data or a blocker to the Marketing Leader. The Leader checks the full company KB and brief first; if still missing, the task pauses in 'blocked' status to ask the user.", false, 60_000, json!({"type":"object","properties":{"reason":{"type":"string","description":"Why the task is blocked."},"questions":{"type":"array","items":{"type":"string"},"description":"Optional 1-3 concrete questions needed to unblock the task."}},"required":["reason"]})),
         ("http_fetch", "Fetch a public HTTP/HTTPS web page (SSRF protected).", false, 25_000, json!({"type":"object","properties":{"url":{"type":"string"}},"required":["url"]})),
         ("web_search", "Search the web via Firecrawl.", false, 30_000, json!({"type":"object","properties":{"query":{"type":"string"},"limit":{"type":"integer"}},"required":["query"]})),
         ("web_scrape", "Scrape a public web page to Markdown via Firecrawl.", false, 45_000, json!({"type":"object","properties":{"url":{"type":"string"}},"required":["url"]})),

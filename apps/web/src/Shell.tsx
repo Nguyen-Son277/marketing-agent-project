@@ -23,7 +23,6 @@ import { KnowledgeBaseScreen } from './screens/KnowledgeBaseScreen.tsx'
 import { SettingsScreen } from './screens/SettingsScreen.tsx'
 import { MyCompaniesScreen } from './screens/MyCompaniesScreen.tsx'
 import { CostsScreen } from './screens/CostsScreen.tsx'
-import { AgentDiagramScreen } from './screens/AgentDiagramScreen.tsx'
 import { SocialBrowserScreen } from './screens/SocialBrowserScreen.tsx'
 import { Wordpress } from './screens/Wordpress.tsx'
 import { ContentScreen } from './screens/content/ContentScreen.tsx'
@@ -38,21 +37,20 @@ import { AiOfficeScreen } from './screens/AiOfficeScreen.tsx'
  * Route `id` slugs stay unchanged to preserve existing URLs and bookmarks.
  */
 export const ROUTES = [
-  { id: 'bang-dieu-khien', label: 'nav.dashboard', group: 'nav.group.work', icon: '📊' },
-  { id: 'van-phong', label: 'nav.office', group: 'nav.group.work', icon: '🏢' },
-  { id: 'trao-doi', label: 'nav.chat', group: 'nav.group.work', icon: '💬' },
-  { id: 'cong-viec', label: 'nav.tasks', group: 'nav.group.work', icon: '🗂️' },
-  { id: 'campaign-loop', label: 'campaign.nav', group: 'nav.group.work', icon: '🚀' },
-  { id: 'noi-dung', label: 'content.nav', group: 'nav.group.work', icon: '📝' },
-  { id: 'wordpress', label: 'nav.wordpress', group: 'nav.group.work', icon: '🌍' },
-  { id: 'trinh-duyet-xa-hoi', label: 'nav.socialBrowser', group: 'nav.group.work', icon: '🌐' },
-  { id: 'doi-agent', label: 'nav.team', group: 'nav.group.config', icon: '🎯' },
-  { id: 'ky-nang', label: 'nav.skills', group: 'nav.group.config', icon: '🧩' },
-  { id: 'kho-kien-thuc', label: 'nav.knowledge', group: 'nav.group.config', icon: '📚' },
-  { id: 'cong-ty', label: 'nav.companies', group: 'nav.group.config', icon: '🏢' },
-  { id: 'cai-dat', label: 'nav.settings', group: 'nav.group.config', icon: '⚙️' },
-  { id: 'chi-phi', label: 'nav.costs', group: 'nav.group.monitor', icon: '💰' },
-  { id: 'so-do', label: 'nav.diagram', group: 'nav.group.monitor', icon: '🗺️' },
+  { id: 'bang-dieu-khien', label: 'nav.dashboard', group: 'nav.group.operate', icon: '📊' },
+  { id: 'trao-doi', label: 'nav.chat', group: 'nav.group.operate', icon: '💬' },
+  { id: 'cong-viec', label: 'nav.tasks', group: 'nav.group.operate', icon: '🗂️' },
+  { id: 'van-phong', label: 'nav.office', group: 'nav.group.operate', icon: '🏢' },
+  { id: 'noi-dung', label: 'content.nav', group: 'nav.group.channels', icon: '📝' },
+  { id: 'wordpress', label: 'nav.wordpress', group: 'nav.group.channels', icon: '🌍' },
+  { id: 'campaign-loop', label: 'campaign.nav', group: 'nav.group.channels', icon: '🚀' },
+  { id: 'trinh-duyet-xa-hoi', label: 'nav.socialBrowser', group: 'nav.group.channels', icon: '🌐' },
+  { id: 'kho-kien-thuc', label: 'nav.knowledge', group: 'nav.group.brain', icon: '📚' },
+  { id: 'doi-agent', label: 'nav.team', group: 'nav.group.brain', icon: '🎯' },
+  { id: 'ky-nang', label: 'nav.skills', group: 'nav.group.brain', icon: '🧩' },
+  { id: 'chi-phi', label: 'nav.costs', group: 'nav.group.admin', icon: '💰' },
+  { id: 'cong-ty', label: 'nav.companies', group: 'nav.group.admin', icon: '🏛️' },
+  { id: 'cai-dat', label: 'nav.settings', group: 'nav.group.admin', icon: '⚙️' },
 ] as const satisfies readonly { id: string; label: MessageKey; group: MessageKey; icon: string }[]
 
 /** Valid hash route identifier. */
@@ -79,7 +77,27 @@ function storeNavCollapsed(value: boolean): void {
 
 export { NAV_COLLAPSED_KEY }
 
+/** Resolve legacy `#/so-do` hashes into their unified destinations. */
+export function resolveLegacyHashRedirect(hash: string): string | null {
+  const clean = hash.replace(/^#\/?/, '')
+  const [rawPath, queryString = ''] = clean.split('?')
+  if (rawPath !== 'so-do') return null
+  const params = new URLSearchParams(queryString)
+  if (params.get('tab') === 'workflow') {
+    const conversation = params.get('conversation')
+    return conversation
+      ? `#/cong-viec?view=workflow&conversation=${encodeURIComponent(conversation)}`
+      : '#/cong-viec?view=workflow'
+  }
+  return '#/doi-agent?tab=diagram'
+}
+
 function readRoute(): RouteId {
+  const redirect = resolveLegacyHashRedirect(window.location.hash)
+  if (redirect) {
+    history.replaceState(null, '', redirect)
+    return redirect.startsWith('#/cong-viec') ? 'cong-viec' : 'doi-agent'
+  }
   const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0]
   const found = ROUTES.find((route) => route.id === raw)
   return found ? found.id : 'bang-dieu-khien'
@@ -144,7 +162,7 @@ export function Shell(): ReactNode {
       case 'van-phong':
         return <AiOfficeScreen key={companyId} companyId={companyId} onNavigate={navigate} />
       case 'trao-doi':
-        return <ChatScreen companyId={companyId} />
+        return <ChatScreen companyId={companyId} onNavigate={navigate} />
       case 'noi-dung':
         return <ContentScreen key={companyId} companyId={companyId} />
       case 'wordpress':
@@ -152,13 +170,13 @@ export function Shell(): ReactNode {
       case 'campaign-loop':
         return <CampaignLoop companyId={companyId} />
       case 'cong-viec':
-        return <TasksScreen companyId={companyId} />
+        return <TasksScreen companyId={companyId} onNavigate={navigate} />
       case 'trinh-duyet-xa-hoi':
         return <SocialBrowserScreen key={`${user?.id}:${companyId}`} companyId={companyId} />
       case 'ky-nang':
         return <Skills key={companyId} companyId={companyId} />
       case 'doi-agent':
-        return <AgentTeamScreen companyId={companyId} />
+        return <AgentTeamScreen companyId={companyId} onNavigate={navigate} />
       case 'kho-kien-thuc':
         return <KnowledgeBaseScreen companyId={companyId} />
       case 'cong-ty':
@@ -166,9 +184,7 @@ export function Shell(): ReactNode {
       case 'cai-dat':
         return <SettingsScreen key={`${user?.id}:${companyId}`} companyId={companyId} />
       case 'chi-phi':
-        return <CostsScreen companyId={companyId} />
-      case 'so-do':
-        return <AgentDiagramScreen companyId={companyId} />
+        return <CostsScreen companyId={companyId} onNavigate={navigate} />
     }
   }, [route, companyId, user?.id, navigate])
 
@@ -193,6 +209,16 @@ export function Shell(): ReactNode {
         ) : null}
 
         {company ? <Badge tone="muted">{company.role}</Badge> : null}
+
+        <button
+          type="button"
+          className="btn btn--phu btn--nho"
+          aria-label={t('nav.companies')}
+          title={t('nav.companies')}
+          onClick={() => navigate('cong-ty')}
+        >
+          <span aria-hidden="true">🏛️</span>
+        </button>
 
         <span className="app__spacer" />
 

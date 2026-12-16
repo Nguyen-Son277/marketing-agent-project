@@ -110,6 +110,40 @@ pub fn source_checks(summary: &DispatchSummary) -> Vec<ReviewIssue> {
     issues
 }
 
+/// Returns `(task_title, joined_issue_details)` for tasks with auto-recoverable quality issues
+/// (`failed_task`, `missing_artifact`, `no_sources`).
+///
+/// Explicitly skips `'blocked'` and `'cancelled'` tasks so bounded ReviewGate auto-revisions
+/// never spin on tasks waiting for human input.
+pub fn recoverable_task_issues(summary: &DispatchSummary) -> Vec<(String, String)> {
+    let blocked_or_cancelled: std::collections::HashSet<&str> = summary
+        .outcomes
+        .iter()
+        .filter(|o| matches!(o.status.as_str(), "blocked" | "cancelled"))
+        .map(|o| o.title.as_str())
+        .collect();
+    let mut grouped: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for issue in mechanical_checks(summary)
+        .into_iter()
+        .chain(source_checks(summary))
+    {
+        if blocked_or_cancelled.contains(issue.task_title.as_str()) {
+            continue;
+        }
+        if matches!(issue.kind, "failed_task" | "missing_artifact" | "no_sources") {
+            grouped
+                .entry(issue.task_title)
+                .or_default()
+                .push(issue.detail);
+        }
+    }
+    grouped
+        .into_iter()
+        .map(|(title, details)| (title, details.join(" ")))
+        .collect()
+}
+
 /// Evaluates dispatch outcomes and produces a `pass` or `revise` [`ReviewDecision`].
 #[allow(clippy::too_many_arguments)]
 pub async fn review_outcomes(
@@ -247,6 +281,8 @@ async fn ask_leader_to_judge(
             allow_tools: false,
             max_steps: Some(3),
             limits: Some(limits.clone()),
+            call_depth: 0,
+            read_only_tools: false,
         },
         Some(observer),
     )

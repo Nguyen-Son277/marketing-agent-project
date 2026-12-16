@@ -7,7 +7,7 @@
 //! 3. A failed or blocked task never aborts unrelated branches; only downstream
 //!    dependents of the failed task are marked `'blocked'`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -300,19 +300,17 @@ pub async fn execute_single_task(
         let _ = repos
             .work
             .add_task_event(tid, company_id, "started", Some(json!({ "role": assignee_role })));
-        if conversation_id.is_some() {
-            events.emit(
-                "task.updated",
-                company_id,
-                json!({
-                    "conversationId": conversation_id,
-                    "taskId": tid,
-                    "title": title,
-                    "assigneeRole": assignee_role,
-                    "status": "in_progress",
-                }),
-            );
-        }
+        events.emit(
+            "task.updated",
+            company_id,
+            json!({
+                "conversationId": conversation_id,
+                "taskId": tid,
+                "title": title,
+                "assigneeRole": assignee_role,
+                "status": "in_progress",
+            }),
+        );
     }
     if conversation_id.is_some() {
         events.emit(
@@ -369,6 +367,8 @@ pub async fn execute_single_task(
             allow_tools: true,
             max_steps: Some(limits.max_steps_per_run),
             limits: Some(limits.clone()),
+            call_depth: 0,
+            read_only_tools: false,
         },
         Some(observer),
     )
@@ -427,6 +427,11 @@ pub async fn execute_single_task(
                         ..Default::default()
                     },
                 );
+                if matches!(status, "review" | "blocked") {
+                    let _ = repos
+                        .notifications
+                        .observe_task_attention(company_id, tid, title, status);
+                }
                 let _ = repos.work.add_task_event(
                     tid,
                     company_id,
@@ -438,15 +443,17 @@ pub async fn execute_single_task(
                         "latencyMs": started.elapsed().as_millis() as i64,
                     })),
                 );
-                if let Ok(msg) = repos.work.add_agent_message(
-                    company_id,
-                    assignee_role,
-                    "marketing-leader",
-                    Some(tid),
-                    if status == "done" { "handoff" } else { "blocker" },
-                    &build_handoff_message(&outcome),
-                ) {
-                    publish_agent_message(events, company_id, conversation_id, &msg);
+                if run.stop_reason != "blocked" {
+                    if let Ok(msg) = repos.work.add_agent_message(
+                        company_id,
+                        assignee_role,
+                        "marketing-leader",
+                        Some(tid),
+                        if status == "done" { "handoff" } else { "blocker" },
+                        &build_handoff_message(&outcome),
+                    ) {
+                        publish_agent_message(events, company_id, conversation_id, &msg);
+                    }
                 }
             }
 
@@ -486,8 +493,8 @@ pub fn task_status_for_run(stop_reason: &str, stored_status: Option<&str>) -> &'
         return "blocked";
     }
     match stop_reason {
-        "completed" => "done",
-        "budget" | "max_steps" => "blocked",
+        "completed" | "stop" | "end_turn" | "stop_sequence" => "done",
+        "blocked" | "budget" | "max_steps" => "blocked",
         _ => "failed",
     }
 }
@@ -560,7 +567,316 @@ fn build_task_brief(
         parts.push(String::new());
         parts.push(format!("**Deadline:** {dl}"));
     }
+    let task_events = repos.work.list_task_events(company_id, tid).unwrap_or_default();
+
+    // Inject chronological user clarifications supplied to unblock this task.
+    let clarifications: Vec<String> = task_events
+        .iter()
+        .filter(|ev| ev.kind == "user_clarification")
+        .filter_map(|ev| {
+            let payload: serde_json::Value =
+                serde_json::from_str(ev.payload_json.as_deref()?).ok()?;
+            payload
+                .get("answer")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|ans| format!("- {}", truncate_str(ans, 2_000)))
+        })
+        .collect();
+    if !clarifications.is_empty() {
+        parts.push(String::new());
+        parts.push(format!(
+            "## User Clarifications Provided\n{}",
+            clarifications.join("\n")
+        ));
+    }
+
+    // Inject recent prior peer/leader Q&A so resumed or revised runs avoid re-asking answered items.
+    if let Ok(agent_msgs) = repos.work.list_agent_messages_for_task(company_id, tid) {
+        let qa_lines: Vec<String> = agent_msgs
+            .iter()
+            .filter(|m| matches!(m.kind.as_str(), "request" | "reply"))
+            .rev()
+            .take(6)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .map(|m| {
+                format!(
+                    "- **{} → {} ({})**: {}",
+                    m.from_agent,
+                    m.to_agent,
+                    m.kind,
+                    truncate_str(m.content_md.trim(), 800)
+                )
+            })
+            .collect();
+        if !qa_lines.is_empty() {
+            parts.push(String::new());
+            parts.push(format!("## Prior Team Q&A\n{}", qa_lines.join("\n")));
+        }
+    }
+
+    if task.revision_count > 0 {
+        let latest_feedback = task_events.into_iter().rev().find_map(|ev| {
+            if ev.kind != "reviewed" {
+                return None;
+            }
+            let payload: serde_json::Value =
+                serde_json::from_str(ev.payload_json.as_deref()?).ok()?;
+            if payload.get("decision").and_then(|v| v.as_str()) != Some("request_changes") {
+                return None;
+            }
+            payload
+                .get("note")
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        });
+        if let Some(note) = latest_feedback {
+            parts.push(String::new());
+            parts.push(format!(
+                "## Revision Feedback (Round {})\n{}",
+                task.revision_count, note
+            ));
+        }
+        if let Some(prev) = task.result_md.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            parts.push(String::new());
+            parts.push(format!(
+                "## Previous Output (to revise)\n{}",
+                truncate_str(prev, 3_000)
+            ));
+        }
+    }
     parts.join("\n")
+}
+
+/// Loads completed upstream [`TaskOutcome`] records for all `depends_on` edges of `task_id`.
+pub fn load_completed_dependency_outcomes(
+    repos: &Repos,
+    company_id: &str,
+    task_id: &str,
+) -> Vec<TaskOutcome> {
+    let Ok((deps, _)) = repos.work.list_task_edges_scoped(company_id, task_id) else {
+        return Vec::new();
+    };
+    if deps.is_empty() {
+        return Vec::new();
+    }
+    let role_by_def: HashMap<String, String> = repos
+        .team
+        .list_agent_defs()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|d| (d.id, d.role))
+        .collect();
+    let mut out = Vec::new();
+    for dep_id in deps {
+        let Ok(Some(dep)) = repos.work.find_task(company_id, &dep_id) else {
+            continue;
+        };
+        if dep.status != "done" {
+            continue;
+        }
+        let role = dep
+            .assignee_agent_def_id
+            .as_deref()
+            .and_then(|id| role_by_def.get(id))
+            .cloned()
+            .unwrap_or_else(|| "marketing-leader".to_string());
+        let artifact_ids: Vec<String> = repos
+            .work
+            .list_artifacts(company_id, Some(&dep.id), 50)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        out.push(TaskOutcome {
+            task_id: dep.id,
+            title: dep.title,
+            assignee_role: role,
+            status: dep.status,
+            result_md: dep.result_md.unwrap_or_default(),
+            artifact_ids,
+            run: None,
+            reason: None,
+        });
+    }
+    out
+}
+
+/// Returns `true` when `task_id`'s latest `blocked` event came directly from an `agent_escalate`
+/// call waiting on its own user clarification rather than an upstream dependency cascade.
+fn is_directly_escalated_blocker(repos: &Repos, company_id: &str, task_id: &str) -> bool {
+    let Ok(events) = repos.work.list_task_events(company_id, task_id) else {
+        return false;
+    };
+    let Some(latest_blocked) = events.iter().rev().find(|ev| ev.kind == "blocked") else {
+        return false;
+    };
+    let Some(payload_str) = latest_blocked.payload_json.as_deref() else {
+        return false;
+    };
+    serde_json::from_str::<serde_json::Value>(payload_str)
+        .ok()
+        .and_then(|v| v.get("source").and_then(|s| s.as_str()).map(str::to_string))
+        .map(|src| src == "agent_escalate")
+        .unwrap_or(false)
+}
+
+/// Counts downstream tasks currently in `'blocked'` status waiting on `root_task_id` (excluding
+/// tasks directly blocked on their own unanswered `agent_escalate` questions).
+pub fn count_resumable_dependents(repos: &Repos, company_id: &str, root_task_id: &str) -> usize {
+    let mut visited = HashSet::new();
+    let mut queue = VecDeque::new();
+    visited.insert(root_task_id.to_string());
+    queue.push_back(root_task_id.to_string());
+    let mut count = 0usize;
+
+    while let Some(curr) = queue.pop_front() {
+        let Ok((_, blocks)) = repos.work.list_task_edges_scoped(company_id, &curr) else {
+            continue;
+        };
+        for dst_id in blocks {
+            if !visited.insert(dst_id.clone()) {
+                continue;
+            }
+            if let Ok(Some(dst)) = repos.work.find_task(company_id, &dst_id) {
+                if dst.status == "blocked" && !is_directly_escalated_blocker(repos, company_id, &dst.id) {
+                    count += 1;
+                    queue.push_back(dst.id);
+                }
+            }
+        }
+    }
+    count
+}
+
+/// Resumes downstream `'blocked'` tasks whose upstream dependencies have all finished `'done'`,
+/// cascading wave-by-wave under `limits.max_parallel_tasks`.
+#[allow(clippy::too_many_arguments)]
+pub async fn resume_unblocked_dependents(
+    repos: &Repos,
+    tools: &ToolRegistry,
+    client: &Client,
+    events: &EventBus,
+    company_id: &str,
+    completed_task_id: &str,
+    actor_user_id: Option<&str>,
+    limits: &OrchestratorLimits,
+) -> AppResult<Vec<TaskOutcome>> {
+    let role_by_def: HashMap<String, String> = repos
+        .team
+        .list_agent_defs()?
+        .into_iter()
+        .map(|d| (d.id, d.role))
+        .collect();
+    let max_parallel = limits.max_parallel_tasks.max(1);
+    let semaphore = Arc::new(Semaphore::new(max_parallel));
+
+    let mut frontier: Vec<String> = vec![completed_task_id.to_string()];
+    let mut dispatched: HashSet<String> = HashSet::new();
+    dispatched.insert(completed_task_id.to_string());
+    let mut resumed_outcomes = Vec::new();
+
+    while !frontier.is_empty() {
+        let mut ready_tasks = Vec::new();
+        for src_id in frontier.drain(..) {
+            let Ok((_, blocks)) = repos.work.list_task_edges_scoped(company_id, &src_id) else {
+                continue;
+            };
+            for dst_id in blocks {
+                if dispatched.contains(&dst_id) {
+                    continue;
+                }
+                let Ok(Some(dst)) = repos.work.find_task(company_id, &dst_id) else {
+                    continue;
+                };
+                if dst.status != "blocked"
+                    || is_directly_escalated_blocker(repos, company_id, &dst.id)
+                {
+                    continue;
+                }
+                let Ok((deps, _)) = repos.work.list_task_edges_scoped(company_id, &dst.id) else {
+                    continue;
+                };
+                let all_deps_done = deps.iter().all(|dep_id| {
+                    repos
+                        .work
+                        .find_task(company_id, dep_id)
+                        .ok()
+                        .flatten()
+                        .map(|t| t.status == "done")
+                        .unwrap_or(false)
+                });
+                if all_deps_done {
+                    dispatched.insert(dst.id.clone());
+                    ready_tasks.push(dst);
+                }
+            }
+        }
+
+        if ready_tasks.is_empty() {
+            break;
+        }
+
+        let mut handles = Vec::with_capacity(ready_tasks.len());
+        for dst in ready_tasks {
+            let role = dst
+                .assignee_agent_def_id
+                .as_deref()
+                .and_then(|id| role_by_def.get(id))
+                .cloned()
+                .unwrap_or_else(|| "marketing-leader".to_string());
+            let dep_outcomes = load_completed_dependency_outcomes(repos, company_id, &dst.id);
+
+            let repos_c = repos.clone();
+            let tools_c = tools.clone();
+            let client_c = client.clone();
+            let events_c = events.clone();
+            let sem_c = semaphore.clone();
+            let cid = company_id.to_string();
+            let actor = actor_user_id.map(str::to_string);
+            let lim = limits.clone();
+            let conv_id = dst.conversation_id.clone();
+            let tid = dst.id.clone();
+            let title = dst.title.clone();
+
+            handles.push(tokio::spawn(async move {
+                let _permit = sem_c.acquire_owned().await.ok();
+                let outcome = execute_single_task(
+                    &repos_c,
+                    &tools_c,
+                    &client_c,
+                    &events_c,
+                    &cid,
+                    conv_id.as_deref(),
+                    actor.as_deref(),
+                    Some(&tid),
+                    &title,
+                    &role,
+                    &dep_outcomes,
+                    &lim,
+                )
+                .await;
+                publish_outcome(&events_c, &cid, conv_id.as_deref(), &outcome);
+                outcome
+            }));
+        }
+
+        for h in handles {
+            if let Ok(outcome) = h.await {
+                if outcome.status == "done" && !outcome.task_id.is_empty() {
+                    frontier.push(outcome.task_id.clone());
+                }
+                resumed_outcomes.push(outcome);
+            }
+        }
+    }
+
+    Ok(resumed_outcomes)
 }
 
 fn make_blocked_outcome(
@@ -584,6 +900,9 @@ fn make_blocked_outcome(
         let _ = repos
             .work
             .add_task_event(tid, company_id, "blocked", Some(json!({ "reason": reason })));
+        let _ = repos
+            .notifications
+            .observe_task_attention(company_id, tid, title, "blocked");
     }
     TaskOutcome {
         task_id: task_id.unwrap_or("").to_string(),
@@ -666,9 +985,6 @@ fn publish_outcome(
     conversation_id: Option<&str>,
     outcome: &TaskOutcome,
 ) {
-    if conversation_id.is_none() {
-        return;
-    }
     events.emit(
         "task.updated",
         company_id,
@@ -689,20 +1005,16 @@ fn publish_agent_message(
     conversation_id: Option<&str>,
     msg: &ma_db::AgentMessageRecord,
 ) {
-    if conversation_id.is_none() {
-        return;
+    let mut payload = json!({
+        "messageId": msg.id,
+        "createdAt": msg.created_at,
+        "from": msg.from_agent,
+        "to": msg.to_agent,
+        "kind": msg.kind,
+        "taskId": msg.task_id,
+    });
+    if let (Some(obj), Some(cid)) = (payload.as_object_mut(), conversation_id) {
+        obj.insert("conversationId".to_string(), json!(cid));
     }
-    events.emit(
-        "agent.message",
-        company_id,
-        json!({
-            "conversationId": conversation_id,
-            "messageId": msg.id,
-            "createdAt": msg.created_at,
-            "from": msg.from_agent,
-            "to": msg.to_agent,
-            "kind": msg.kind,
-            "taskId": msg.task_id,
-        }),
-    );
+    events.emit("agent.message", company_id, payload);
 }

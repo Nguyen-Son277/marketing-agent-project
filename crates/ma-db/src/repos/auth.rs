@@ -608,6 +608,70 @@ impl AuthRepo {
             .ok_or_else(|| AppError::internal("Failed to read created membership."))
     }
 
+    /// Counts how many `'owner'` memberships exist in `company_id`.
+    pub fn count_owners(&self, company_id: &str) -> AppResult<i64> {
+        self.db.with_conn(|conn| {
+            conn.query_row(
+                "SELECT COUNT(*) FROM memberships WHERE company_id = ?1 AND role = 'owner'",
+                [company_id],
+                |r| r.get(0),
+            )
+            .map_err(map_sqlite_err)
+        })
+    }
+
+    /// Updates a member's role while ensuring the last company owner cannot be demoted.
+    pub fn update_membership_role(
+        &self,
+        company_id: &str,
+        user_id: &str,
+        role: &str,
+    ) -> AppResult<MembershipRecord> {
+        if !matches!(role, "owner" | "admin" | "member" | "viewer") {
+            return Err(AppError::validation(
+                "Role must be one of: owner, admin, member, viewer.",
+            ));
+        }
+        let existing = self
+            .membership(company_id, user_id)?
+            .ok_or_else(|| AppError::not_found("Company member not found."))?;
+        if existing.role == "owner" && role != "owner" && self.count_owners(company_id)? <= 1 {
+            return Err(AppError::conflict(
+                "Cannot demote the last owner of the company.",
+            ));
+        }
+        self.db.with_conn(|conn| {
+            conn.execute(
+                "UPDATE memberships SET role = ?1 WHERE company_id = ?2 AND user_id = ?3",
+                params![role, company_id, user_id],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(())
+        })?;
+        self.membership(company_id, user_id)?
+            .ok_or_else(|| AppError::not_found("Company member not found."))
+    }
+
+    /// Removes a member from `company_id`, refusing to remove the last owner.
+    pub fn remove_membership(&self, company_id: &str, user_id: &str) -> AppResult<()> {
+        let existing = self
+            .membership(company_id, user_id)?
+            .ok_or_else(|| AppError::not_found("Company member not found."))?;
+        if existing.role == "owner" && self.count_owners(company_id)? <= 1 {
+            return Err(AppError::conflict(
+                "Cannot remove the last owner of the company.",
+            ));
+        }
+        self.db.with_conn(|conn| {
+            conn.execute(
+                "DELETE FROM memberships WHERE company_id = ?1 AND user_id = ?2",
+                params![company_id, user_id],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(())
+        })
+    }
+
     /// Looks up a user's membership in a specific company.
     pub fn membership(
         &self,

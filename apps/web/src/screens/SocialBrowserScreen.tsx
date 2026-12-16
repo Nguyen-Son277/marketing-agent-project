@@ -15,10 +15,20 @@ import {
 } from '@marketing-agent/shared'
 import { request } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { ConfirmDialog, Dialog } from '../components/Dialog.tsx'
 import { Alert, Button, Card, LoadingSpinner, PageContainer, PageHeader } from '../components/ui.tsx'
 import '../components/social-browser/social-browser.css'
 
 const TABS = ['desktops', 'channels', 'contents', 'jobs'] as const
+type BrowserTab = (typeof TABS)[number]
+
+function readBrowserTabFromHash(): BrowserTab {
+  const clean = window.location.hash.replace(/^#\/?/, '')
+  const [path, query = ''] = clean.split('?')
+  if (path !== 'trinh-duyet-xa-hoi') return 'desktops'
+  const raw = new URLSearchParams(query).get('tab')
+  return TABS.find((item) => item === raw) ?? 'desktops'
+}
 const PLATFORM_URLS: Record<string, { url: string; hosts: string }> = {
   facebook: { url: 'https://www.facebook.com/', hosts: 'facebook.com' },
   tiktok: { url: 'https://www.tiktok.com/tiktokstudio/upload', hosts: 'tiktok.com' },
@@ -132,14 +142,33 @@ function normalizeRemoteUrl(value: string): string | undefined {
 export function SocialBrowserScreen({ companyId }: { companyId: string }): ReactNode {
   const { t } = useI18n()
   const base = `/api/companies/${encodeURIComponent(companyId)}/social-browser`
-  const [tab, setTab] = useState<(typeof TABS)[number]>('desktops')
+  const [tab, setTab] = useState<BrowserTab>(readBrowserTabFromHash)
   const [data, setData] = useState<BrowserOverview | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [remote, setRemote] = useState<string | null>(null)
+  const [handoverDesktop, setHandoverDesktop] = useState<BrowserDesktopView | null>(null)
   const alive = useRef(true)
   const inFlight = useRef(false)
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash.replace(/^#\/?/, '').split('?')[0] === 'trinh-duyet-xa-hoi') {
+        setTab(readBrowserTabFromHash())
+      }
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  const selectTab = useCallback((next: BrowserTab) => {
+    setTab(next)
+    const nextHash = `#/trinh-duyet-xa-hoi?tab=${next}`
+    if (window.location.hash !== nextHash) {
+      history.replaceState(null, '', nextHash)
+    }
+  }, [])
 
   useEffect(() => {
     alive.current = true
@@ -218,6 +247,14 @@ export function SocialBrowserScreen({ companyId }: { companyId: string }): React
           {notice ? <Alert tone="success">{notice}</Alert> : null}
         </div>
         {data && !data.canManage ? <Alert>{t('browser.readOnly')}</Alert> : null}
+        <Alert tone="info">
+          <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>{t('browser.scopeHint')}</span>
+            <Button small variant="secondary" onClick={() => { window.location.hash = '#/campaign-loop' }}>
+              {t('browser.openCampaignLoop')}
+            </Button>
+          </div>
+        </Alert>
         <div className="browser-toolbar">
           <div className="browser-tabs" role="tablist" aria-label={t('browser.title')}>
             {TABS.map((item, index) => (
@@ -229,7 +266,7 @@ export function SocialBrowserScreen({ companyId }: { companyId: string }): React
                 aria-selected={tab === item}
                 tabIndex={tab === item ? 0 : -1}
                 aria-controls={`browser-panel-${item}`}
-                onClick={() => setTab(item)}
+                onClick={() => selectTab(item)}
                 onKeyDown={(e) => {
                   const next =
                     e.key === 'ArrowRight'
@@ -243,11 +280,11 @@ export function SocialBrowserScreen({ companyId }: { companyId: string }): React
                             : -1
                   if (next < 0) return
                   e.preventDefault()
-                  setTab(TABS[next]!)
+                  selectTab(TABS[next]!)
                   document.getElementById(`browser-tab-${TABS[next]}`)?.focus()
                 }}
               >
-                {t(`browser.${item}`)}
+                {t(`browser.step.${item}`)}
                 {data ? <span className="browser-status">{data[item].length}</span> : null}
               </button>
             ))}
@@ -267,8 +304,8 @@ export function SocialBrowserScreen({ companyId }: { companyId: string }): React
                 remote={setRemote}
               />
             ) : null}
-            {tab === 'channels' ? <Channels data={data} base={base} busy={busy} perform={perform} /> : null}
-            {tab === 'contents' ? <Contents data={data} base={base} busy={busy} perform={perform} /> : null}
+            {tab === 'channels' ? <Channels data={data} base={base} busy={busy} perform={perform} notice={setNotice} /> : null}
+            {tab === 'contents' ? <Contents data={data} base={base} busy={busy} perform={perform} notice={setNotice} /> : null}
             {tab === 'jobs' ? <Jobs data={data} base={base} busy={busy} perform={perform} /> : null}
           </section>
         )}
@@ -277,9 +314,47 @@ export function SocialBrowserScreen({ companyId }: { companyId: string }): React
             key={remote}
             base={base}
             desktop={data.desktops.find((d) => d.id === remote)!}
-            onClose={() => setRemote(null)}
+            onClose={() => {
+              const closing = data.desktops.find((d) => d.id === remote) ?? null
+              setRemote(null)
+              if (closing && closing.mode === 'human' && data.canManage) {
+                setHandoverDesktop(closing)
+              }
+            }}
           />
         ) : null}
+        <Dialog
+          open={handoverDesktop !== null}
+          title={handoverDesktop ? t('browser.handoverTitle', { name: handoverDesktop.name }) : ''}
+          onClose={() => setHandoverDesktop(null)}
+          footer={
+            <>
+              <Button variant="secondary" small onClick={() => setHandoverDesktop(null)}>
+                {t('browser.keepHuman')}
+              </Button>
+              <Button
+                small
+                disabled={busy}
+                onClick={() => {
+                  const target = handoverDesktop
+                  setHandoverDesktop(null)
+                  if (!target) return
+                  void perform(async () => {
+                    await request(`${base}/desktops/${target.id}/mode`, {
+                      method: 'POST',
+                      body: { mode: 'agent' },
+                    })
+                    setNotice(t('browser.agent'))
+                  })
+                }}
+              >
+                {t('browser.handoverNow')}
+              </Button>
+            </>
+          }
+        >
+          <p style={{ margin: 0, fontSize: 14 }}>{t('browser.handoverBody')}</p>
+        </Dialog>
       </div>
     </PageContainer>
   )
@@ -306,6 +381,7 @@ function Desktops({
   const [token, setToken] = useState('')
   const [region, setRegion] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
+  const [deletingDesktop, setDeletingDesktop] = useState<BrowserDesktopView | null>(null)
 
   return (
     <div className="browser-section">
@@ -384,11 +460,35 @@ function Desktops({
                 >
                   {t('browser.pause')}
                 </Button>
+                <Button
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() => setDeletingDesktop(d)}
+                >
+                  {t('common.delete')}
+                </Button>
               </div>
             ) : null}
           </Card>
         ))}
       </div>
+      <ConfirmDialog
+        open={deletingDesktop !== null}
+        title={t('browser.deleteDesktopTitle')}
+        description={deletingDesktop ? t('browser.deleteDesktopConfirm', { name: deletingDesktop.name }) : ''}
+        confirmLabel={t('common.delete')}
+        busy={busy}
+        onCancel={() => setDeletingDesktop(null)}
+        onConfirm={() => {
+          const target = deletingDesktop
+          setDeletingDesktop(null)
+          if (!target) return
+          void perform(async () => {
+            await request(`${base}/desktops/${target.id}`, { method: 'DELETE' })
+            notice(t('browser.deleted'))
+          })
+        }}
+      />
       {data.canManage ? (
         <div className="browser-form-panel">
           <Card title={t(editing ? 'browser.editDesktop' : 'browser.addDesktop')}>
@@ -457,14 +557,17 @@ function Channels({
   base,
   busy,
   perform,
+  notice,
 }: {
   data: BrowserOverview
   base: string
   busy: boolean
   perform: Perform
+  notice: (s: string) => void
 }): ReactNode {
   const { t } = useI18n()
   const [editing, setEditing] = useState<string | null>(null)
+  const [deletingChannel, setDeletingChannel] = useState<BrowserChannelView | null>(null)
   const [name, setName] = useState('')
   const [desktopId, setDesktop] = useState(data.desktops[0]?.id ?? '')
   const [platform, setPlatform] = useState('facebook')
@@ -500,13 +603,35 @@ function Channels({
             <p>{c.canPost ? t('browser.publish') : t('browser.read')}</p>
             <p className="browser-pre">{c.instructions}</p>
             {data.canManage ? (
-              <Button variant="secondary" onClick={() => edit(c)}>
-                {t('common.edit')}
-              </Button>
+              <div className="hang browser-actions">
+                <Button variant="secondary" onClick={() => edit(c)}>
+                  {t('common.edit')}
+                </Button>
+                <Button variant="danger" disabled={busy} onClick={() => setDeletingChannel(c)}>
+                  {t('common.delete')}
+                </Button>
+              </div>
             ) : null}
           </Card>
         ))}
       </div>
+      <ConfirmDialog
+        open={deletingChannel !== null}
+        title={t('browser.deleteChannelTitle')}
+        description={deletingChannel ? t('browser.deleteChannelConfirm', { name: deletingChannel.name }) : ''}
+        confirmLabel={t('common.delete')}
+        busy={busy}
+        onCancel={() => setDeletingChannel(null)}
+        onConfirm={() => {
+          const target = deletingChannel
+          setDeletingChannel(null)
+          if (!target) return
+          void perform(async () => {
+            await request(`${base}/channels/${target.id}`, { method: 'DELETE' })
+            notice(t('browser.deleted'))
+          })
+        }}
+      />
       {data.canManage ? (
         <div className="browser-form-panel">
           <Card title={t(editing ? 'browser.editChannel' : 'browser.addChannel')}>
@@ -613,16 +738,20 @@ function Contents({
   base,
   busy,
   perform,
+  notice,
 }: {
   data: BrowserOverview
   base: string
   busy: boolean
   perform: Perform
+  notice: (s: string) => void
 }): ReactNode {
   const { t } = useI18n()
   const [editing, setEditing] = useState<string | null>(null)
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
+  const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [deletingContent, setDeletingContent] = useState<BrowserContentView | null>(null)
   const selected = data.contents.find((c) => c.id === editing)
   const locked =
     !!editing &&
@@ -643,29 +772,104 @@ function Contents({
         {data.contents.map((c) => (
           <Card key={c.id} title={c.title} subtitle={`${c.assets.length} ${t('browser.media').toLowerCase()}`}>
             <p className="browser-pre browser-excerpt">{c.body}</p>
-            <Button variant="secondary" onClick={() => edit(c)}>
-              {t('browser.open')}
-            </Button>
+            <div className="hang browser-actions">
+              <Button variant="secondary" onClick={() => edit(c)}>
+                {t('browser.open')}
+              </Button>
+              {data.canManage ? (
+                <Button variant="danger" disabled={busy} onClick={() => setDeletingContent(c)}>
+                  {t('common.delete')}
+                </Button>
+              ) : null}
+            </div>
           </Card>
         ))}
       </div>
+      <ConfirmDialog
+        open={deletingContent !== null}
+        title={t('browser.deleteContentTitle')}
+        description={deletingContent ? t('browser.deleteContentConfirm', { title: deletingContent.title }) : ''}
+        confirmLabel={t('common.delete')}
+        busy={busy}
+        onCancel={() => setDeletingContent(null)}
+        onConfirm={() => {
+          const target = deletingContent
+          setDeletingContent(null)
+          if (!target) return
+          void perform(async () => {
+            await request(`${base}/contents/${target.id}`, { method: 'DELETE' })
+            if (editing === target.id) {
+              setEditing(null)
+              setTitle('')
+              setBody('')
+            }
+            notice(t('browser.deleted'))
+          })
+        }}
+      />
       <Card title={t(editing ? 'browser.editContent' : 'browser.newContent')}>
         {locked ? <p role="status">{t('browser.contentLocked')}</p> : null}
         <form
           onSubmit={(e) => {
             e.preventDefault()
+            const queued = [...pendingFiles]
             void perform(async () => {
               const result = await request<{ content: BrowserContentView }>(
                 `${base}/contents${editing ? `/${editing}` : ''}`,
                 { method: editing ? 'PATCH' : 'POST', body: { title, body } },
               )
+              for (const file of queued) {
+                const form = new FormData()
+                form.append('file', file)
+                await request(`${base}/contents/${result.content.id}/assets`, {
+                  method: 'POST',
+                  body: form,
+                })
+              }
+              setPendingFiles([])
               setEditing(result.content.id)
+              notice(t('browser.saved'))
             })
           }}
         >
           <fieldset className="browser-content-fields" disabled={!data.canManage || locked || busy}>
             <Input label={t('browser.contentTitle')} value={title} onChange={setTitle} required />
             <TextArea label={t('browser.body')} value={body} onChange={setBody} />
+            {!selected && data.canManage ? (
+              <div className="truong">
+                <label className="nhan">{t('browser.upload')}</label>
+                <small className="chu-mo">{t('browser.pendingMediaHint')}</small>
+                <input
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.webm"
+                  multiple
+                  disabled={busy || locked}
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? [])
+                    e.target.value = ''
+                    if (files.length) setPendingFiles((prev) => [...prev, ...files])
+                  }}
+                />
+                {pendingFiles.length > 0 ? (
+                  <div className="cot" style={{ gap: 4, marginTop: 6 }}>
+                    <small>{t('browser.pendingMedia', { n: pendingFiles.length })}</small>
+                    {pendingFiles.map((file, idx) => (
+                      <div className="browser-asset" key={`${file.name}-${idx}`}>
+                        <span>{file.name}</span>
+                        <small>{(file.size / 1048576).toFixed(1)} MiB</small>
+                        <Button
+                          small
+                          variant="secondary"
+                          onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                        >
+                          {t('browser.removeAsset')}
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </fieldset>
           {data.canManage ? (
             <div className="hang">
@@ -915,29 +1119,29 @@ function Jobs({
           </Card>
         ))}
       </div>
-      {detail ? (
-        <Card
-          title={t('browser.jobDetail')}
-          action={
-            <Button variant="secondary" onClick={() => setDetail(null)}>
-              {t('common.close')}
-            </Button>
-          }
-        >
-          <p>{detail.job.id}</p>
-          {detail.events.length ? (
-            <ol>
-              {detail.events.map((e) => (
-                <li key={e.id}>
-                  {new Date(e.createdAt).toLocaleString()} · {e.operation} · {e.outcome}
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p>{t('browser.noEvents')}</p>
-          )}
-        </Card>
-      ) : null}
+      <Dialog
+        open={detail !== null}
+        title={t('browser.jobDetail')}
+        onClose={() => setDetail(null)}
+        wide
+      >
+        {detail ? (
+          <div className="cot" style={{ gap: 8 }}>
+            <p style={{ margin: 0, fontFamily: 'var(--font-mono)', fontSize: 12 }}>{detail.job.id}</p>
+            {detail.events.length ? (
+              <ol style={{ margin: 0, paddingLeft: 20 }}>
+                {detail.events.map((e) => (
+                  <li key={e.id}>
+                    {new Date(e.createdAt).toLocaleString()} · {e.operation} · {e.outcome}
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p style={{ margin: 0 }}>{t('browser.noEvents')}</p>
+            )}
+          </div>
+        ) : null}
+      </Dialog>
     </div>
   )
 }

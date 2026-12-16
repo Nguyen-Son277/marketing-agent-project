@@ -23,6 +23,7 @@ export const en_settings = {
   'settings.subtitle':
     'Declare providers (URL plus multiple API keys), fetch models, choose a primary and fallback model per agent, plus external integrations and cost limits.',
   'settings.needsConfigurationHint': 'Check the provider and the API key on this screen.',
+  'settings.readOnlyNotice': 'You are viewing Settings in read-only mode. Only company owners or admins can make changes.',
 
   /* -------------------------------------------------------- providers */
   'settings.providers.title': 'Model providers',
@@ -106,7 +107,8 @@ export const en_settings = {
   'settings.models.subtitle':
     'Declare each model with its input/output price per million tokens. That price drives cost tracking and the daily cap.',
   'settings.models.emptyNoProvider':
-    'No providers yet. Add a provider above before declaring models.',
+    'No providers yet. Add a provider in the “Providers & API keys” tab before declaring models.',
+  'settings.models.openProviders': 'Open Providers & API keys →',
   'settings.models.empty': 'No models yet. Use "Fetch models" in the provider section, or declare one manually below.',
   'settings.models.table.label': 'Label',
   'settings.models.table.modelId': 'Model ID',
@@ -160,6 +162,8 @@ export const en_settings = {
     'When an agent has no pinned model, the router picks one per (agent, tier) pair. This is the fallback when the chosen model lacks capability.',
   'settings.routes.empty':
     'No routes yet. Agents only run once you pick a model in the Team screen; tier routes are an optional extra.',
+  'settings.routes.primaryHint': 'To assign primary models for your 11 agents quickly, open the Agent Team screen.',
+  'settings.routes.openAgentTeam': 'Open Agent Team to assign models →',
   'settings.routes.table.agent': 'Agent',
   'settings.routes.table.role': 'Role',
   'settings.routes.table.tier': 'Tier',

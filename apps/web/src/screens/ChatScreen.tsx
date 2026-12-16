@@ -26,7 +26,9 @@ import type {
   TaskView,
 } from '@marketing-agent/shared'
 import { api, ApiError, openConversationStream, type StreamEvent } from '../lib/api.ts'
+import { consumeChatPrefill } from '../lib/handoff.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import type { RouteId } from '../Shell.tsx'
 import { ChatComposer } from '../components/ChatComposer.tsx'
 import { acquireChatSend } from '../lib/chat-composer.ts'
 import { useChatAttachments } from '../lib/useChatAttachments.ts'
@@ -92,7 +94,13 @@ interface ClarificationCardState {
 }
 
 /** Interactive Leader chat screen with conversation drawer, plan modal, and live stream. */
-export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
+export function ChatScreen({
+  companyId,
+  onNavigate,
+}: {
+  companyId: string
+  onNavigate?: (route: RouteId) => void
+}): ReactNode {
   const { t, formatDateTime, formatCurrencyUsd } = useI18n()
   const [conversations, setConversations] = useState<ConversationView[]>([])
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null)
@@ -122,6 +130,8 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
   const [localClarificationAnswers, setLocalClarificationAnswers] = useState<
     ReadonlyMap<string, ClarificationAnswer[]>
   >(new Map())
+  /** Tracks clarification cards the user dismissed to answer in free text without spending an LLM turn. */
+  const [dismissedClarificationIds, setDismissedClarificationIds] = useState<ReadonlySet<string>>(new Set())
 
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const sendLock = useRef(false)
@@ -161,6 +171,14 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
     }
   }, [listOpen])
 
+  /** Consume one-shot cross-screen prompt handoffs (e.g. from SEO Content Plan). */
+  useEffect(() => {
+    const prefill = consumeChatPrefill(companyId)
+    if (!prefill) return
+    setDraft(prefill)
+    requestAnimationFrame(() => composerRef.current?.focus())
+  }, [companyId])
+
   /** Load company conversations and select the newest conversation by default. */
   useEffect(() => {
     let cancelled = false
@@ -188,6 +206,7 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
   /** Reset local card answers and plan modal whenever the company or conversation changes. */
   useEffect(() => {
     setLocalClarificationAnswers(new Map())
+    setDismissedClarificationIds(new Set())
     setPlanModalScope(null)
   }, [companyId, selectedConversationId])
 
@@ -421,15 +440,17 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
     }
   }
 
-  /** Skip a clarification card by sending the current composer draft or a standard skip note. */
-  async function skipClarificationCard(): Promise<void> {
-    if (sendLock.current) return
-    const original = draft
-    const scope = chatScope.current
-    const hasDraft = original.trim().length > 0
-    if (hasDraft) setDraft('')
-    const ok = await sendChatTurn(hasDraft ? original : t('chat.skipAnswersMessage'))
-    if (!ok && hasDraft && chatScope.current.companyId === scope.companyId && chatScope.current.conversationId === scope.conversationId) setDraft(original)
+  /**
+   * Dismiss a clarification card locally and focus the free-text composer so the user
+   * can write in their own words without triggering an unnecessary LLM turn.
+   */
+  function skipClarificationCard(messageId: string): void {
+    setDismissedClarificationIds((previous) => {
+      const next = new Set(previous)
+      next.add(messageId)
+      return next
+    })
+    requestAnimationFrame(() => composerRef.current?.focus())
   }
 
   async function runWorkflowStep(step: 'plan' | 'run' | 'report'): Promise<void> {
@@ -502,7 +523,31 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
       */}
       <div className="chat__overview" style={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
         {error ? <Alert tone="error">{error}</Alert> : null}
-        {statusNotice ? <Alert tone="info">{statusNotice}</Alert> : null}
+        {statusNotice ? (
+          <Alert tone="info">
+            <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>{statusNotice}</span>
+              {detail && detail.tasks.length > 0 && onNavigate ? (
+                <div className="hang">
+                  <Button small variant="secondary" onClick={() => onNavigate('cong-viec')}>
+                    {t('chat.openTasks')}
+                  </Button>
+                  <Button
+                    small
+                    variant="secondary"
+                    onClick={() => {
+                      window.location.hash = selectedConversationId
+                        ? `#/cong-viec?view=workflow&conversation=${encodeURIComponent(selectedConversationId)}`
+                        : '#/cong-viec?view=workflow'
+                    }}
+                  >
+                    {t('chat.openWorkflow')}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </Alert>
+        ) : null}
 
         {detail ? (
           <Card>
@@ -553,8 +598,9 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
                   small
                   variant="secondary"
                   loading={runningStep === 'plan'}
+                  disabled={!detail.conversation.briefComplete || runningStep !== null}
                   onClick={() => void runWorkflowStep('plan')}
-                  title={t('chat.planHint')}
+                  title={detail.conversation.briefComplete ? t('chat.planHint') : t('chat.planNeedsBrief')}
                 >
                   {t('chat.plan')}
                 </Button>
@@ -583,13 +629,31 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
             {detail.conversation.briefComplete ? null : (
               <div style={{ marginTop: 12 }}>
                 <Alert tone="warning">
-                  {t('chat.briefMissingPrefix')}{' '}
-                  <strong>
-                    {detail.conversation.missingFields
-                      .map((field) => getBriefFieldLabel(field, t))
-                      .join(', ') || t('chat.briefMissingUnknown')}
-                  </strong>
-                  {t('chat.briefMissingSuffix')}
+                  <div style={{ marginBottom: 8 }}>
+                    <strong>
+                      {t('chat.briefProgress', {
+                        done: Object.keys(BRIEF_FIELD_KEY).length - detail.conversation.missingFields.length,
+                        total: Object.keys(BRIEF_FIELD_KEY).length,
+                      })}
+                    </strong>{' '}
+                    — {t('chat.briefMissingPrefix')}{' '}
+                    <strong>
+                      {detail.conversation.missingFields
+                        .map((field) => getBriefFieldLabel(field, t))
+                        .join(', ') || t('chat.briefMissingUnknown')}
+                    </strong>
+                    {t('chat.briefMissingSuffix')}
+                  </div>
+                  <div className="hang" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    {Object.keys(BRIEF_FIELD_KEY).map((field) => {
+                      const missing = detail.conversation.missingFields.includes(field)
+                      return (
+                        <Badge key={field} tone={missing ? 'muted' : 'success'}>
+                          {missing ? '○' : '✓'} {getBriefFieldLabel(field, t)}
+                        </Badge>
+                      )
+                    })}
+                  </div>
                 </Alert>
               </div>
             )}
@@ -604,7 +668,35 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
           onClose={() => setPlanModalScope(null)}
           wide
         >
-          <p className="card__phu">{t('chat.planSubtitle')}</p>
+          <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <p className="card__phu" style={{ margin: 0 }}>{t('chat.planSubtitle')}</p>
+            {onNavigate ? (
+              <div className="hang">
+                <Button
+                  small
+                  variant="secondary"
+                  onClick={() => {
+                    setPlanModalScope(null)
+                    onNavigate('cong-viec')
+                  }}
+                >
+                  {t('chat.openTasks')}
+                </Button>
+                <Button
+                  small
+                  variant="secondary"
+                  onClick={() => {
+                    setPlanModalScope(null)
+                    window.location.hash = selectedConversationId
+                      ? `#/cong-viec?view=workflow&conversation=${encodeURIComponent(selectedConversationId)}`
+                      : '#/cong-viec?view=workflow'
+                  }}
+                >
+                  {t('chat.openWorkflow')}
+                </Button>
+              </div>
+            ) : null}
+          </div>
           <div className="chat__ke-hoach">
             <table className="bang">
               <thead>
@@ -616,19 +708,23 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
                 </tr>
               </thead>
               <tbody>
-                {detail.tasks.map((task: TaskView) => {
-                  const statusBadge = getTaskStatusBadge(task.status, t)
-                  return (
-                    <tr key={task.id}>
-                      <td>{task.title}</td>
-                      <td>{task.assigneeName ?? task.assigneeRole ?? EMPTY_CELL}</td>
-                      <td>{task.dependsOn.length > 0 ? task.dependsOn.length : EMPTY_CELL}</td>
-                      <td>
-                        <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
-                      </td>
-                    </tr>
-                  )
-                })}
+                {(() => {
+                  const titleById = new Map(detail.tasks.map((task: TaskView) => [task.id, task.title]))
+                  return detail.tasks.map((task: TaskView) => {
+                    const statusBadge = getTaskStatusBadge(task.status, t)
+                    const depLabels = task.dependsOn.map((id) => titleById.get(id) ?? id)
+                    return (
+                      <tr key={task.id}>
+                        <td>{task.title}</td>
+                        <td>{task.assigneeName ?? task.assigneeRole ?? EMPTY_CELL}</td>
+                        <td>{depLabels.length > 0 ? depLabels.join(', ') : EMPTY_CELL}</td>
+                        <td>
+                          <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
+                        </td>
+                      </tr>
+                    )
+                  })
+                })()}
               </tbody>
             </table>
           </div>
@@ -831,9 +927,10 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
                         <ClarificationCard
                           clarify={clarify}
                           disabled={(cardState?.disabled ?? false) || sending}
+                          dismissed={dismissedClarificationIds.has(message.id)}
                           submittedAnswers={cardState?.submittedAnswers}
                           onSubmit={(answers) => void submitClarificationAnswers(message.id, clarify, answers)}
-                          onSkip={() => void skipClarificationCard()}
+                          onSkip={() => skipClarificationCard(message.id)}
                         />
                       ) : null}
                     </Fragment>
@@ -873,8 +970,11 @@ export function ChatScreen({ companyId }: { companyId: string }): ReactNode {
               />
             </div>
           ) : (
-            <div className="trong" style={{ flex: 1 }}>
-              {t('chat.chooseConversation')}
+            <div className="trong" style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+              <div>{t('chat.chooseConversation')}</div>
+              <Button onClick={() => void createNewConversation()}>
+                {t('chat.startFirst')}
+              </Button>
             </div>
           )}
         </div>

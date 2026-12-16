@@ -63,6 +63,86 @@ pub async fn probe_wordpress_site(
     Ok(capabilities)
 }
 
+/// Lists existing WordPress REST resources (`posts`, `pages`, `media`, `categories`, `tags`)
+/// so the operator UI can pick a target item by title instead of typing raw numeric IDs.
+pub async fn list_wordpress_resources(
+    client: &Client,
+    repos: &Repos,
+    company_id: &str,
+    site_id: &str,
+    resource: &str,
+    search: Option<&str>,
+) -> AppResult<Vec<Value>> {
+    if !matches!(resource, "posts" | "pages" | "media" | "categories" | "tags") {
+        return Err(AppError::validation(
+            "Unsupported WordPress resource. Use posts, pages, media, categories, or tags.",
+        ));
+    }
+    let site = repos
+        .wordpress
+        .find_site(company_id, site_id)?
+        .ok_or_else(|| AppError::not_found("WordPress site not found."))?;
+    let password = repos.wordpress.decrypt_password(company_id, site_id)?;
+    let _ = assert_public_url(&site.url, true).await?;
+
+    let base = site.url.trim_end_matches('/');
+    let mut url = format!("{base}/wp-json/wp/v2/{resource}?per_page=25");
+    if let Some(q) = search.map(str::trim).filter(|s| !s.is_empty()) {
+        url.push_str("&search=");
+        url.push_str(&percent_encoding::utf8_percent_encode(q, percent_encoding::NON_ALPHANUMERIC).to_string());
+    }
+    let resp = client
+        .get(&url)
+        .basic_auth(&site.username, Some(&password))
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|e| AppError::tool_error(format!("WordPress resource list failed: {e}")))?;
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(AppError::tool_error(format!(
+            "WordPress returned HTTP {status} listing {resource}."
+        )));
+    }
+    let raw: Value = resp.json().await.unwrap_or(Value::Array(Vec::new()));
+    let arr = raw.as_array().cloned().unwrap_or_default();
+    let items = arr
+        .into_iter()
+        .filter_map(|entry| {
+            let id = entry.get("id").and_then(Value::as_i64)?;
+            let title = entry
+                .get("title")
+                .and_then(|t| t.get("rendered").and_then(Value::as_str).or_else(|| t.as_str()))
+                .or_else(|| entry.get("name").and_then(Value::as_str))
+                .unwrap_or("")
+                .to_string();
+            let slug = entry
+                .get("slug")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let st = entry
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("publish")
+                .to_string();
+            let link = entry
+                .get("link")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            Some(json!({
+                "id": id,
+                "title": title,
+                "slug": slug,
+                "status": st,
+                "link": link,
+            }))
+        })
+        .collect();
+    Ok(items)
+}
+
 /// Spawns the WordPress single-writer job worker polling every 1 second until `shutdown` fires.
 pub fn spawn_wordpress_worker(
     repos: Repos,
@@ -133,6 +213,13 @@ async fn execute_wordpress_job(
             None,
             Some(&approval_hash),
         )?;
+        let _ = repos.notifications.observe_wordpress_attention(
+            &job.company_id,
+            &job.site_id,
+            &job.id,
+            &job.action,
+            "awaiting_approval",
+        );
         return Ok(());
     }
 

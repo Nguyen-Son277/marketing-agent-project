@@ -23,6 +23,7 @@ export const vi_settings = {
   'settings.subtitle':
     'Khai báo nhà cung cấp (URL + nhiều API key), lấy danh sách model, chọn model và model dự phòng cho từng agent, cùng kết nối ngoài và giới hạn chi phí.',
   'settings.needsConfigurationHint': 'Kiểm tra lại nhà cung cấp và API key ngay tại màn hình này.',
+  'settings.readOnlyNotice': 'Bạn đang xem ở chế độ chỉ đọc. Chỉ chủ sở hữu hoặc quản trị viên công ty mới được thay đổi Cài đặt.',
 
   /* ------------------------------------------------- nhà cung cấp */
   'settings.providers.title': 'Nhà cung cấp model',
@@ -108,7 +109,8 @@ export const vi_settings = {
   'settings.models.subtitle':
     'Khai báo model kèm giá vào/ra mỗi triệu token. Giá này là cơ sở để tính chi phí và so với trần ngày.',
   'settings.models.emptyNoProvider':
-    'Chưa có nhà cung cấp nào. Thêm nhà cung cấp ở mục trên trước khi khai báo model.',
+    'Chưa có nhà cung cấp nào. Hãy thêm nhà cung cấp ở tab “Nhà cung cấp & API key” trước khi khai báo model.',
+  'settings.models.openProviders': 'Mở Nhà cung cấp & API key →',
   'settings.models.empty': 'Chưa có model nào. Dùng "Fetch model" ở mục Nhà cung cấp để lấy danh sách, hoặc khai báo thủ công bên dưới.',
   'settings.models.table.label': 'Nhãn',
   'settings.models.table.modelId': 'Mã model',
@@ -162,6 +164,8 @@ export const vi_settings = {
     'Khi agent không gán model cứng, router chọn model theo cặp (agent, tier). Đây là cơ chế dự phòng khi model đã chọn thiếu năng lực.',
   'settings.routes.empty':
     'Chưa có route nào. Agent chỉ chạy khi bạn chọn model trực tiếp trong màn Đội agent; route theo tier chỉ là phương án bổ sung.',
+  'settings.routes.primaryHint': 'Để gán model chính nhanh cho 11 agent, hãy mở màn hình Đội agent.',
+  'settings.routes.openAgentTeam': 'Mở Đội agent để gán model →',
   'settings.routes.table.agent': 'Agent',
   'settings.routes.table.role': 'Vai trò',
   'settings.routes.table.tier': 'Mức',

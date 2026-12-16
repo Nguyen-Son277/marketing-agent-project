@@ -100,3 +100,12 @@ Tất cả đường dẫn dưới đây bắt đầu bằng `/api/companies/:co
 | POST | `/jobs/:id/cancel` | Dừng, không tự thử đăng lại |
 
 Migration `0020_social_browser` bổ sung bảng nghiệp vụ. Tệp nằm trong `<COMPANIES_ROOT>/.browser-assets/<companyId>/<assetId>`, ngoài thư mục mà công cụ `files_read/files_write` của từng agent được truy cập. Worker và ứng dụng trao đổi qua bearer key; không có endpoint công khai cho phiên điều khiển.
+
+## Trải nghiệm 4 bước & Phân biệt với Chiến dịch Tự động
+
+- **Khi nào dùng Trình duyệt Tự động vs Chiến dịch Tự động (`CampaignLoop`):**
+  - **Chiến dịch Tự động (`#/campaign-loop`):** Dùng cho lịch đăng định kỳ qua **API chính thức** (Meta, LinkedIn) và **Email SMTP Opt-in**, hỗ trợ đa mục trong 1 chiến dịch, chọn giờ trực quan và nhập tệp `.csv`.
+  - **Trình duyệt Tự động (`#/trinh-duyet-xa-hoi`):** Dùng cho các nền tảng không có API chính thức (TikTok, YouTube, Threads, FB cá nhân...) hoặc tác vụ nâng cao WordPress (UpdraftPlus/Elementor).
+- **Quy trình 4 bước đồng bộ URL (`?tab=desktops|channels|contents|jobs`):** `1. Môi trường` → `2. Kênh` → `3. Nội dung & Media` (hỗ trợ đính kèm tệp media ngay khi tạo nội dung mới) → `4. Tác vụ` (xem chi tiết & nhật ký trong hộp thoại `Dialog`).
+- **Nhắc bàn giao sau đăng nhập thủ công:** Ngay khi đóng cửa sổ điều khiển Chrome từ xa (`RemoteDesktop`) mà môi trường vẫn ở chế độ `human`, giao diện hỏi xác nhận để bấm **Giao lại cho Agent ngay** trong 1 click, tránh quên chuyển chế độ.
+- **Xóa tài nguyên an toàn:** Hỗ trợ xóa môi trường, kênh và nội dung qua `DELETE /api/companies/:companyId/social-browser/{desktops|channels|contents}/:id` (chặn `409 Conflict` khi đang có tác vụ `queued`/`running`/`waiting_human`).

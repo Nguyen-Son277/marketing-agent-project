@@ -11,6 +11,7 @@ import type {
   AgencyResponse,
   ArtifactView,
   ClarificationAnswer,
+  CompanyMembersResponse,
   CompanySummary,
   CompanyRole,
   ConversationDetailResponse,
@@ -45,7 +46,10 @@ import type {
   ProvidersResponse,
   PurgeModelsResponse,
   ReindexResponse,
+  RespondTaskBody,
+  RespondTaskResponse,
   ReviewTaskResponse,
+  RunTaskResponse,
   RunView,
   SendMessageResponse,
   SystemStatusResponse,
@@ -63,6 +67,7 @@ import type {
   WordpressSiteView,
   WordpressJobView,
   WordpressJobInput,
+  WordpressResourceItem,
   OfficeOverviewResponse,
   OfficeAgentDeskResponse,
   OfficeTasksResponse,
@@ -359,6 +364,41 @@ export const api = {
     });
   },
 
+  async listMembers(companyId: string): Promise<CompanyMembersResponse> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/members`);
+  },
+
+  async addMember(
+    companyId: string,
+    input: { email: string; role: CompanyRole },
+  ): Promise<CompanyMembersResponse> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/members`, {
+      method: "POST",
+      body: input,
+    });
+  },
+
+  async updateMemberRole(
+    companyId: string,
+    userId: string,
+    role: CompanyRole,
+  ): Promise<CompanyMembersResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(userId)}`,
+      { method: "PATCH", body: { role } },
+    );
+  },
+
+  async removeMember(
+    companyId: string,
+    userId: string,
+  ): Promise<CompanyMembersResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/members/${encodeURIComponent(userId)}`,
+      { method: "DELETE" },
+    );
+  },
+
   async dashboard(companyId: string): Promise<DashboardResponse> {
     return request(`/api/companies/${companyId}/dashboard`);
   },
@@ -545,7 +585,13 @@ export const api = {
    * binary and returns the same document shape as regular knowledge uploads. */
   async uploadKnowledgeImage(
     companyId: string,
-    input: { file: File; product?: string; brand?: string; tags?: string[] },
+    input: {
+      file: File;
+      product?: string;
+      brand?: string;
+      description?: string;
+      tags?: string[];
+    },
   ): Promise<{
     document: KnowledgeDocumentView;
     job?: unknown;
@@ -556,6 +602,7 @@ export const api = {
     form.append("file", input.file);
     if (input.product) form.append("product", input.product);
     if (input.brand) form.append("brand", input.brand);
+    if (input.description) form.append("description", input.description);
     if (input.tags) form.append("tags", JSON.stringify(input.tags));
     return request(
       `/api/companies/${encodeURIComponent(companyId)}/knowledge/upload`,
@@ -819,6 +866,23 @@ export const api = {
     },
   ): Promise<ReviewTaskResponse> {
     return request(`/api/tasks/${taskId}/review`, {
+      method: "POST",
+      body: input,
+    });
+  },
+
+  async runTask(taskId: string): Promise<RunTaskResponse> {
+    return request(`/api/tasks/${encodeURIComponent(taskId)}/run`, {
+      method: "POST",
+      body: {},
+    });
+  },
+
+  async respondTask(
+    taskId: string,
+    input: RespondTaskBody,
+  ): Promise<RespondTaskResponse> {
+    return request(`/api/tasks/${encodeURIComponent(taskId)}/respond`, {
       method: "POST",
       body: input,
     });
@@ -1129,6 +1193,18 @@ export const api = {
       method: "POST",
       body: {},
     });
+  },
+  async wordpressResources(
+    companyId: string,
+    siteId: string,
+    resource: string,
+    search?: string,
+  ): Promise<{ items: WordpressResourceItem[] }> {
+    const query = new URLSearchParams({ resource });
+    if (search && search.trim().length > 0) query.set("search", search.trim());
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/wordpress/sites/${encodeURIComponent(siteId)}/resources?${query.toString()}`,
+    );
   },
   async wordpressJobs(companyId: string): Promise<{ jobs: WordpressJobView[] }> {
     return request(`/api/companies/${encodeURIComponent(companyId)}/wordpress/jobs`);

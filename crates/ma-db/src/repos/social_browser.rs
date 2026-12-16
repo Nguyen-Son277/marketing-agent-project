@@ -652,6 +652,10 @@ impl SocialBrowserRepo {
             .map_err(map_sqlite_err)?;
             Ok(())
         })?;
+        if status == "waiting_human" {
+            let _ = crate::repos::notifications::NotificationsRepo::new(self.db.clone())
+                .observe_browser_waiting_human(company_id, job_id);
+        }
         self.find_job(company_id, job_id)?
             .ok_or_else(|| AppError::not_found("Browser job not found."))
     }
@@ -692,6 +696,146 @@ impl SocialBrowserRepo {
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(map_sqlite_err)?;
             Ok(rows)
+        })
+    }
+
+    /// Deletes a browser desktop if it has no attached channels or active job.
+    pub fn delete_desktop(&self, company_id: &str, desktop_id: &str) -> AppResult<()> {
+        let desktop = self
+            .find_desktop(company_id, desktop_id)?
+            .ok_or_else(|| AppError::not_found("Browser desktop not found."))?;
+        if desktop.active_job_id.is_some() {
+            return Err(AppError::conflict(
+                "Cannot delete an environment while a job is active.",
+            ));
+        }
+        self.db.transaction(|conn| {
+            let channel_count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM browser_channels WHERE company_id = ?1 AND desktop_id = ?2",
+                    params![company_id, desktop_id],
+                    |r| r.get(0),
+                )
+                .map_err(map_sqlite_err)?;
+            if channel_count > 0 {
+                return Err(AppError::conflict(
+                    "Remove channels linked to this environment before deleting it.",
+                ));
+            }
+            let changed = conn
+                .execute(
+                    "DELETE FROM browser_desktops WHERE company_id = ?1 AND id = ?2",
+                    params![company_id, desktop_id],
+                )
+                .map_err(map_sqlite_err)?;
+            if changed == 0 {
+                return Err(AppError::not_found("Browser desktop not found."));
+            }
+            Ok(())
+        })
+    }
+
+    /// Deletes a browser channel when no active jobs reference it, clearing terminal job history
+    /// and detaching any WordPress site link.
+    pub fn delete_channel(&self, company_id: &str, channel_id: &str) -> AppResult<()> {
+        self.db.transaction(|conn| {
+            let exists: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM browser_channels WHERE company_id = ?1 AND id = ?2",
+                    params![company_id, channel_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(map_sqlite_err)?;
+            if exists.is_none() {
+                return Err(AppError::not_found("Browser channel not found."));
+            }
+            let active_jobs: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM browser_jobs
+                      WHERE company_id = ?1 AND channel_id = ?2
+                        AND status IN ('queued','running','waiting_human')",
+                    params![company_id, channel_id],
+                    |r| r.get(0),
+                )
+                .map_err(map_sqlite_err)?;
+            if active_jobs > 0 {
+                return Err(AppError::conflict(
+                    "Cannot delete a channel with active or waiting jobs.",
+                ));
+            }
+            conn.execute(
+                "UPDATE wordpress_sites SET browser_channel_id = NULL
+                  WHERE company_id = ?1 AND browser_channel_id = ?2",
+                params![company_id, channel_id],
+            )
+            .map_err(map_sqlite_err)?;
+            conn.execute(
+                "DELETE FROM browser_jobs WHERE company_id = ?1 AND channel_id = ?2",
+                params![company_id, channel_id],
+            )
+            .map_err(map_sqlite_err)?;
+            conn.execute(
+                "DELETE FROM browser_channels WHERE company_id = ?1 AND id = ?2",
+                params![company_id, channel_id],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(())
+        })
+    }
+
+    /// Deletes a browser content draft when no active jobs reference it, returning removed
+    /// asset IDs so the caller can remove files from disk.
+    pub fn delete_content(&self, company_id: &str, content_id: &str) -> AppResult<Vec<String>> {
+        self.db.transaction(|conn| {
+            let exists: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM browser_contents WHERE company_id = ?1 AND id = ?2",
+                    params![company_id, content_id],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(map_sqlite_err)?;
+            if exists.is_none() {
+                return Err(AppError::not_found("Browser content not found."));
+            }
+            let active_jobs: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM browser_jobs
+                      WHERE company_id = ?1 AND content_id = ?2
+                        AND status IN ('queued','running','waiting_human')",
+                    params![company_id, content_id],
+                    |r| r.get(0),
+                )
+                .map_err(map_sqlite_err)?;
+            if active_jobs > 0 {
+                return Err(AppError::conflict(
+                    "Cannot delete content while an active or waiting job uses it.",
+                ));
+            }
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id FROM browser_assets WHERE company_id = ?1 AND content_id = ?2",
+                )
+                .map_err(map_sqlite_err)?;
+            let asset_ids = stmt
+                .query_map(params![company_id, content_id], |r| r.get::<_, String>(0))
+                .map_err(map_sqlite_err)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(map_sqlite_err)?;
+            drop(stmt);
+            conn.execute(
+                "UPDATE browser_jobs SET content_id = NULL
+                  WHERE company_id = ?1 AND content_id = ?2",
+                params![company_id, content_id],
+            )
+            .map_err(map_sqlite_err)?;
+            conn.execute(
+                "DELETE FROM browser_contents WHERE company_id = ?1 AND id = ?2",
+                params![company_id, content_id],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(asset_ids)
         })
     }
 

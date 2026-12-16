@@ -25,7 +25,7 @@ export const vi_companies = {
   /* ---------------------------------------------------------- tạo */
   'companies.createTitle': 'Tạo công ty mới',
   'companies.createHint':
-    'Mỗi công ty mới nhận đủ 10 agent và phân quyền kho kiến thức 6 danh mục. Sau khi tạo, hệ thống chuyển ngay sang công ty đó.',
+    'Mỗi công ty mới nhận đủ 11 agent và phân quyền kho kiến thức 6 danh mục. Sau khi tạo, hệ thống chuyển ngay sang công ty đó.',
   'companies.name': 'Tên công ty',
   'companies.namePlaceholder': 'Công ty TNHH An Phát',
   'companies.create': 'Tạo công ty',
@@ -54,6 +54,32 @@ export const vi_companies = {
   'companies.errorCreate': 'Không tạo được công ty.',
   'companies.errorRename': 'Không đổi được tên công ty.',
 
+  /* ---------------------------------------------------- thành viên */
+  'companies.members.title': 'Thành viên công ty hiện tại',
+  'companies.members.subtitle': 'Mời tài khoản đã được duyệt tham gia công ty, phân vai trò và gỡ quyền truy cập khi cần.',
+  'companies.members.addTitle': 'Thêm thành viên',
+  'companies.members.emailLabel': 'Email tài khoản',
+  'companies.members.emailPlaceholder': 'dongnghiep@congty.vn',
+  'companies.members.roleLabel': 'Vai trò',
+  'companies.members.addSubmit': 'Thêm thành viên',
+  'companies.members.adding': 'Đang thêm…',
+  'companies.members.added': 'Đã thêm thành viên vào công ty.',
+  'companies.members.roleUpdated': 'Đã cập nhật vai trò thành viên.',
+  'companies.members.removed': 'Đã gỡ thành viên khỏi công ty.',
+  'companies.members.removeButton': 'Gỡ',
+  'companies.members.removeConfirmTitle': 'Gỡ thành viên khỏi công ty?',
+  'companies.members.removeConfirm': 'Gỡ {{name}} ({{email}}) khỏi công ty này? Họ sẽ không còn truy cập được dữ liệu của công ty.',
+  'companies.members.readOnlyHint': 'Bạn có quyền xem. Chỉ chủ sở hữu hoặc quản trị viên mới có thể thêm, đổi vai trò hoặc gỡ thành viên.',
+  'companies.members.empty': 'Chưa có thành viên nào.',
+  'companies.members.you': 'Bạn',
+  'companies.members.errorLoad': 'Không tải được danh sách thành viên.',
+  'companies.members.errorSave': 'Không cập nhật được thành viên.',
+  'companies.members.needEmail': 'Cần nhập email tài khoản.',
+  'companies.members.role.owner': 'Chủ sở hữu (Owner)',
+  'companies.members.role.admin': 'Quản trị viên (Admin)',
+  'companies.members.role.member': 'Thành viên (Member)',
+  'companies.members.role.viewer': 'Người xem (Viewer)',
+
   /* ---------------------------------------------------- điều hướng */
-  'nav.companies': 'Công ty của tôi',
+  'nav.companies': 'Công ty & Thành viên',
 } as const

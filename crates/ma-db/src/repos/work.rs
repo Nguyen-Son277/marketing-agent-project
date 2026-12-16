@@ -381,6 +381,47 @@ impl WorkRepo {
         })
     }
 
+    /// Lists dependency IDs (`dependsOn`) and reverse dependents (`blocks`) scoped to `company_id`.
+    pub fn list_task_edges_scoped(
+        &self,
+        company_id: &str,
+        task_id: &str,
+    ) -> AppResult<(Vec<String>, Vec<String>)> {
+        self.db.with_conn(|conn| {
+            let mut dep_stmt = conn
+                .prepare(
+                    "SELECT d.depends_on_task_id
+                       FROM task_deps d
+                       JOIN tasks t ON t.id = d.task_id
+                       JOIN tasks src ON src.id = d.depends_on_task_id
+                      WHERE d.task_id = ?1 AND t.company_id = ?2 AND src.company_id = ?2",
+                )
+                .map_err(map_sqlite_err)?;
+            let deps: Vec<String> = dep_stmt
+                .query_map(params![task_id, company_id], |r| r.get(0))
+                .map_err(map_sqlite_err)?
+                .collect::<Result<_, _>>()
+                .map_err(map_sqlite_err)?;
+
+            let mut blk_stmt = conn
+                .prepare(
+                    "SELECT d.task_id
+                       FROM task_deps d
+                       JOIN tasks src ON src.id = d.depends_on_task_id
+                       JOIN tasks dst ON dst.id = d.task_id
+                      WHERE d.depends_on_task_id = ?1 AND src.company_id = ?2 AND dst.company_id = ?2",
+                )
+                .map_err(map_sqlite_err)?;
+            let blocks: Vec<String> = blk_stmt
+                .query_map(params![task_id, company_id], |r| r.get(0))
+                .map_err(map_sqlite_err)?
+                .collect::<Result<_, _>>()
+                .map_err(map_sqlite_err)?;
+
+            Ok((deps, blocks))
+        })
+    }
+
     /// Lists dependency IDs for a task (`dependsOn`) and reverse dependents (`blocks`).
     pub fn task_edges(&self, task_id: &str) -> AppResult<(Vec<String>, Vec<String>)> {
         self.db.with_conn(|conn| {
@@ -744,9 +785,10 @@ impl WorkRepo {
         })
     }
 
-    /// Counts peer inquiry rounds between two roles on a given task.
+    /// Counts peer inquiry rounds between two roles on a given task scoped to `company_id`.
     pub fn count_peer_rounds(
         &self,
+        company_id: &str,
         task_id: &str,
         from_agent: &str,
         to_agent: &str,
@@ -755,9 +797,24 @@ impl WorkRepo {
             let n: i64 = conn
                 .query_row(
                     "SELECT COUNT(*) FROM agent_messages
-                      WHERE task_id = ?1 AND kind = 'request'
-                        AND ((from_agent = ?2 AND to_agent = ?3) OR (from_agent = ?3 AND to_agent = ?2))",
-                    params![task_id, from_agent, to_agent],
+                      WHERE company_id = ?1 AND task_id = ?2 AND kind = 'request'
+                        AND ((from_agent = ?3 AND to_agent = ?4) OR (from_agent = ?4 AND to_agent = ?3))",
+                    params![company_id, task_id, from_agent, to_agent],
+                    |r| r.get(0),
+                )
+                .map_err(map_sqlite_err)?;
+            Ok(n)
+        })
+    }
+
+    /// Counts all peer inquiry requests recorded on a given task scoped to `company_id`.
+    pub fn count_task_inquiries(&self, company_id: &str, task_id: &str) -> AppResult<i64> {
+        self.db.with_conn(|conn| {
+            let n: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM agent_messages
+                      WHERE company_id = ?1 AND task_id = ?2 AND kind = 'request'",
+                    params![company_id, task_id],
                     |r| r.get(0),
                 )
                 .map_err(map_sqlite_err)?;

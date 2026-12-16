@@ -140,4 +140,10 @@ export const vi_chat = {
   'chat.answersSent': 'Bạn đã trả lời câu hỏi này.',
   // Nói rõ vì sao nút gửi đang khoá: nút chết không lời giải thích là trải nghiệm tệ.
   'chat.answersRequired': 'Chọn ít nhất một phương án hoặc ghi ý kiến riêng để gửi.',
+  'chat.startFirst': 'Bắt đầu cuộc trao đổi mới',
+  'chat.planNeedsBrief': 'Hãy chốt đủ 6 trường Brief trước khi lập kế hoạch.',
+  'chat.briefProgress': 'Tiến độ Brief: {{done}}/{{total}} trường',
+  'chat.openTasks': 'Mở Công việc →',
+  'chat.openWorkflow': 'Xem Workflow trực tiếp →',
+  'chat.cardDismissed': 'Đã chuyển sang trả lời tự do trong khung nhập tin bên dưới.',
 } as const

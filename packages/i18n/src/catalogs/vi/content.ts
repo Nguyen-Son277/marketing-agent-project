@@ -1,5 +1,5 @@
 export const vi_content = {
-  'content.nav': 'Quản lý nội dung',
+  'content.nav': 'Kế hoạch SEO',
   'content.add': 'Thêm Google Sheet',
   'content.intro': 'Theo dõi Page và Post từ Google Sheets. Mở đúng dòng để chỉnh sửa trong trình duyệt.',
   'content.start': 'Dán link bảng nội dung đầu tiên',
@@ -218,4 +218,9 @@ export const vi_content = {
   'content.blFilter.linked_post': 'Có Post ID',
   'content.blTruncatedBadge': 'URL nghi cắt cụt',
   'content.blOffVerticalBadge': 'Trái ngành',
+  'content.oauthConnected': 'Đã kết nối Google Sheets OAuth — đọc được cả bảng tính riêng tư và công khai.',
+  'content.oauthHint': 'Chưa kết nối Google Sheets OAuth (đang dùng chế độ liên kết công khai). Muốn đọc bảng tính riêng tư?',
+  'content.connectOauth': 'Kết nối Google Sheets OAuth →',
+  'content.handoffAi': 'Giao đội AI viết / sửa bài →',
+  'content.handoffWordpress': 'Đẩy nháp sang WordPress →',
 } as const

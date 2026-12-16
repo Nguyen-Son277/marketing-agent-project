@@ -67,37 +67,44 @@ export function LoginScreen(): ReactNode {
           </div>
         ) : null}
 
-        {mode === 'register' ? (
-          <FormField label={t('auth.displayName')}>
-            <TextInput value={displayName} onChange={setDisplayName} placeholder={t('auth.namePlaceholder')} />
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            void handleSubmit()
+          }}
+        >
+          {mode === 'register' ? (
+            <FormField label={t('auth.displayName')}>
+              <TextInput value={displayName} onChange={setDisplayName} placeholder={t('auth.namePlaceholder')} />
+            </FormField>
+          ) : null}
+
+          <FormField label={t('auth.email')}>
+            <TextInput
+              value={email}
+              onChange={setEmail}
+              type="email"
+              placeholder={t('auth.emailPlaceholder')}
+              autoFocus
+            />
           </FormField>
-        ) : null}
 
-        <FormField label={t('auth.email')}>
-          <TextInput
-            value={email}
-            onChange={setEmail}
-            type="email"
-            placeholder={t('auth.emailPlaceholder')}
-            autoFocus
-          />
-        </FormField>
+          <FormField label={t('auth.password')} hint={mode === 'register' ? t('auth.passwordHint') : undefined}>
+            <TextInput
+              value={password}
+              onChange={setPassword}
+              type="password"
+              visibilityResetKey={mode}
+              placeholder="••••••••"
+            />
+          </FormField>
 
-        <FormField label={t('auth.password')} hint={mode === 'register' ? t('auth.passwordHint') : undefined}>
-          <TextInput
-            value={password}
-            onChange={setPassword}
-            type="password"
-            visibilityResetKey={mode}
-            placeholder="••••••••"
-          />
-        </FormField>
-
-        <div style={{ marginTop: 20 }}>
-          <Button onClick={() => void handleSubmit()} loading={submitting} fullWidth>
-            {mode === 'register' ? t('auth.register') : t('auth.login')}
-          </Button>
-        </div>
+          <div style={{ marginTop: 20 }}>
+            <Button type="submit" loading={submitting} fullWidth>
+              {mode === 'register' ? t('auth.register') : t('auth.login')}
+            </Button>
+          </div>
+        </form>
 
         <div style={{ marginTop: 14, textAlign: 'center', fontSize: 14 }}>
           {mode === 'login' ? (

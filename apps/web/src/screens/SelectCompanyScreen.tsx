@@ -10,7 +10,7 @@ import { Alert, Button, Card, PageContainer } from '../components/ui.tsx'
 
 /** Prompts users without a selected company to create their first workspace. */
 export function SelectCompanyScreen(): ReactNode {
-  const { companies, systemProblem, signOut } = useSession()
+  const { companies, selectCompany, systemProblem, signOut } = useSession()
   const { t } = useI18n()
 
   return (
@@ -36,7 +36,7 @@ export function SelectCompanyScreen(): ReactNode {
             <Card title={t('company.yours')}>
               <div className="cot">
                 {companies.map((company) => (
-                  <div key={company.id} className="hang" style={{ justifyContent: 'space-between' }}>
+                  <div key={company.id} className="hang" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
                       <div style={{ fontWeight: 600 }}>{company.name}</div>
                       <div style={{ fontSize: 12, color: 'var(--mau-chu-mo)' }}>{company.slug}</div>
@@ -44,6 +44,9 @@ export function SelectCompanyScreen(): ReactNode {
                         {t('company.role', { role: company.role })}
                       </div>
                     </div>
+                    <Button small onClick={() => selectCompany(company.id)}>
+                      {t('companies.switch')}
+                    </Button>
                   </div>
                 ))}
               </div>

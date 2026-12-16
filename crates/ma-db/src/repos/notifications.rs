@@ -431,6 +431,116 @@ impl NotificationsRepo {
         }
     }
 
+    /// Emits a deduplicated action-required notification when a task needs human review or is blocked.
+    pub fn observe_task_attention(
+        &self,
+        company_id: &str,
+        task_id: &str,
+        title: &str,
+        status: &str,
+    ) -> AppResult<()> {
+        let (kind, severity, heading, detail) = match status {
+            "review" => (
+                "task_review",
+                "warning",
+                "Task awaiting review / Công việc chờ duyệt",
+                format!("Task \"{title}\" is waiting for your approval. / Công việc \"{title}\" đang chờ bạn phê duyệt."),
+            ),
+            "blocked" => (
+                "task_blocked",
+                "error",
+                "Task blocked / Công việc bị chặn",
+                format!("Task \"{title}\" is blocked and needs your attention. / Công việc \"{title}\" đang bị chặn và cần xử lý."),
+            ),
+            _ => return Ok(()),
+        };
+        let dedupe = format!("task:{task_id}:{status}");
+        let link = format!("#/cong-viec?task={task_id}");
+        self.emit(
+            company_id,
+            &dedupe,
+            NotificationCategory::ActionRequired,
+            kind,
+            severity,
+            heading,
+            &detail,
+            Some(&link),
+        )
+    }
+
+    /// Emits an action-required notification when a WordPress job needs approval or manual verification.
+    pub fn observe_wordpress_attention(
+        &self,
+        company_id: &str,
+        site_id: &str,
+        job_id: &str,
+        action: &str,
+        status: &str,
+    ) -> AppResult<()> {
+        let (kind, severity, heading, detail) = match status {
+            "awaiting_approval" => (
+                "wordpress_approval",
+                "warning",
+                "WordPress approval required / Cần duyệt thao tác WordPress",
+                format!("WordPress action \"{action}\" requires approval before executing on production. / Thao tác WordPress \"{action}\" cần xác nhận duyệt trước khi chạy."),
+            ),
+            "uncertain" => (
+                "wordpress_uncertain",
+                "error",
+                "WordPress job needs check / Cần kiểm tra tác vụ WordPress",
+                format!("WordPress action \"{action}\" ended in an uncertain state. Inspect before retrying. / Thao tác WordPress \"{action}\" ở trạng thái cần kiểm tra."),
+            ),
+            _ => return Ok(()),
+        };
+        let dedupe = format!("wp:{job_id}:{status}");
+        let link = format!("#/wordpress?siteId={site_id}");
+        self.emit(
+            company_id,
+            &dedupe,
+            NotificationCategory::ActionRequired,
+            kind,
+            severity,
+            heading,
+            &detail,
+            Some(&link),
+        )
+    }
+
+    /// Emits an action-required notification when a browser automation job pauses for human intervention.
+    pub fn observe_browser_waiting_human(&self, company_id: &str, job_id: &str) -> AppResult<()> {
+        let dedupe = format!("browser:{job_id}:waiting_human");
+        self.emit(
+            company_id,
+            &dedupe,
+            NotificationCategory::ActionRequired,
+            "browser_waiting_human",
+            "warning",
+            "Browser job needs human action / Trình duyệt cần người can thiệp",
+            "A browser automation job paused and requires manual login or verification. / Một tác vụ trình duyệt đã tạm dừng và cần bạn đăng nhập hoặc xác nhận.",
+            Some("#/trinh-duyet-xa-hoi"),
+        )
+    }
+
+    /// Emits an action-required notification when knowledge base classification fails permanently.
+    pub fn observe_kb_classification_failed(
+        &self,
+        company_id: &str,
+        doc_id: &str,
+        title: &str,
+    ) -> AppResult<()> {
+        let dedupe = format!("kb:{doc_id}:failed");
+        self.emit(
+            company_id,
+            &dedupe,
+            NotificationCategory::ActionRequired,
+            "kb_classification_failed",
+            "error",
+            "Knowledge classification failed / Lỗi phân loại tài liệu",
+            &format!("Document \"{title}\" failed automatic classification. Review model settings and retry. / Tài liệu \"{title}\" phân loại thất bại. Hãy kiểm tra model và thử lại."),
+            Some("#/kho-kien-thuc"),
+        )
+    }
+
     /// Emits 80% warning and 100% budget-exceeded notifications for daily and per-task limits.
     pub fn observe_budget(
         &self,

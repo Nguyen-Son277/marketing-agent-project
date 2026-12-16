@@ -12,9 +12,12 @@ use serde_json::json;
 
 use ma_core::{now_iso, truncate_str, AppError, AppErrorCode, AppResult, Locale, TASK_STATUSES};
 use ma_db::repos::chat_attachments::{CHAT_ATTACHMENT_MAX_FILES, CHAT_ATTACHMENT_TOTAL_BYTES};
-use ma_db::repos::work::{AddMessageInput, CreateTaskInput};
+use ma_db::repos::work::{AddMessageInput, CreateTaskInput, UpdateTaskPatch};
 use ma_db::{ChatAttachmentView, Repos};
-use ma_llm::{read_company_limits, LlmImage, LlmMessage, OrchestratorLimits};
+use ma_llm::{
+    read_company_limits, resolve_model_chain, LlmImage, LlmMessage, OrchestratorLimits,
+    RouteRequirements,
+};
 use ma_runtime::{run_agent, AgentRunInput};
 use ma_tools::ToolRegistry;
 
@@ -25,14 +28,18 @@ use crate::brief::{
     parse_clarification_rewrite, parse_extracted_brief, ClarificationAnswer,
     ClarificationRequest, BRIEF_EXTRACTION_INSTRUCTION, BRIEF_FIELDS,
 };
-use crate::dispatcher::{dispatch_plan, execute_single_task, DispatchPlanInput, DispatchSummary};
+use crate::dispatcher::{
+    count_resumable_dependents, dispatch_plan, execute_single_task,
+    load_completed_dependency_outcomes, resume_unblocked_dependents, DispatchPlanInput,
+    DispatchSummary,
+};
 use crate::events::{EventBus, WorkflowActiveRun};
 use crate::planner::{
     normalize_dependencies, parse_plan_table, resolve_role, validate_plan, PlanResult,
     PlannedTask, PlannedTaskInput,
 };
 use crate::reporter::{compose_report, persist_report, BuildReportInput, ReportResult};
-use crate::review::{review_outcomes, ReviewDecision};
+use crate::review::{recoverable_task_issues, review_outcomes, ReviewDecision};
 
 /// Input for sending a user chat message into a conversation.
 #[derive(Debug, Clone)]
@@ -619,7 +626,7 @@ impl ConversationOrchestrator {
             dropped: None,
         };
 
-        let summary = dispatch_plan(
+        let mut summary = dispatch_plan(
             &self.repos,
             &self.tools,
             &self.client,
@@ -628,7 +635,7 @@ impl ConversationOrchestrator {
                 actor_user_id: actor_user_id.map(str::to_string),
                 company_id: company_id.to_string(),
                 conversation_id: Some(conv.id.clone()),
-                plan,
+                plan: plan.clone(),
                 limits: limits.clone(),
             },
         )
@@ -651,7 +658,7 @@ impl ConversationOrchestrator {
         let brief_str = parse_brief(conv.brief_json.as_deref())
             .map(|b| format_brief(&b))
             .unwrap_or_else(|| conv.title.clone());
-        let review = review_outcomes(
+        let mut review = review_outcomes(
             &self.repos,
             &self.tools,
             &self.client,
@@ -663,6 +670,131 @@ impl ConversationOrchestrator {
             &limits,
         )
         .await;
+
+        // Bounded ReviewGate auto-revision loop for recoverable quality issues (never retries blocked tasks).
+        let max_auto_revisions = limits.max_revisions_per_task.min(2);
+        for _round in 0..max_auto_revisions {
+            if review.verdict != "revise" {
+                break;
+            }
+            let recoverable = recoverable_task_issues(&summary);
+            if recoverable.is_empty() || self.assert_budget(company_id).is_err() {
+                break;
+            }
+            let plan_by_title: HashMap<&str, &PlannedTask> = plan
+                .tasks
+                .iter()
+                .map(|t| (t.title.as_str(), t))
+                .collect();
+            let mut revised_any = false;
+            for (task_title, issue_detail) in recoverable {
+                let Some(outcome_idx) = summary
+                    .outcomes
+                    .iter()
+                    .position(|o| o.title == task_title && !o.task_id.is_empty())
+                else {
+                    continue;
+                };
+                if self.assert_budget(company_id).is_err() {
+                    break;
+                }
+                let tid = summary.outcomes[outcome_idx].task_id.clone();
+                let role = summary.outcomes[outcome_idx].assignee_role.clone();
+                let feedback_note = format!(
+                    "ReviewGate revision request: {issue_detail}\n\nLeader review note:\n{}",
+                    truncate_str(&review.note_md, 1_000)
+                );
+                let _ = self.repos.work.update_task(
+                    &tid,
+                    company_id,
+                    UpdateTaskPatch {
+                        status: Some("assigned".to_string()),
+                        increment_revision: true,
+                        ..Default::default()
+                    },
+                );
+                let _ = self.repos.work.add_task_event(
+                    &tid,
+                    company_id,
+                    "reviewed",
+                    Some(json!({
+                        "decision": "request_changes",
+                        "note": feedback_note,
+                        "source": "review_gate",
+                    })),
+                );
+                let dep_outcomes: Vec<crate::dispatcher::TaskOutcome> = plan_by_title
+                    .get(task_title.as_str())
+                    .map(|pt| {
+                        pt.depends_on
+                            .iter()
+                            .filter_map(|dep_title| {
+                                summary
+                                    .outcomes
+                                    .iter()
+                                    .find(|o| &o.title == dep_title && o.status == "done")
+                                    .cloned()
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let updated_outcome = execute_single_task(
+                    &self.repos,
+                    &self.tools,
+                    &self.client,
+                    &self.events,
+                    company_id,
+                    Some(&conv.id),
+                    actor_user_id,
+                    Some(&tid),
+                    &task_title,
+                    &role,
+                    &dep_outcomes,
+                    &limits,
+                )
+                .await;
+                self.events.emit(
+                    "task.updated",
+                    company_id,
+                    json!({
+                        "conversationId": conv.id,
+                        "taskId": updated_outcome.task_id,
+                        "title": updated_outcome.title,
+                        "assigneeRole": updated_outcome.assignee_role,
+                        "status": updated_outcome.status,
+                        "reason": updated_outcome.reason,
+                    }),
+                );
+                summary.outcomes[outcome_idx] = updated_outcome;
+                revised_any = true;
+            }
+            if !revised_any {
+                break;
+            }
+            summary.completed = summary.outcomes.iter().filter(|o| o.status == "done").count();
+            summary.blocked = summary
+                .outcomes
+                .iter()
+                .filter(|o| o.status == "blocked")
+                .count();
+            summary.failed = summary
+                .outcomes
+                .iter()
+                .filter(|o| o.status == "failed" || o.status == "cancelled")
+                .count();
+            review = review_outcomes(
+                &self.repos,
+                &self.tools,
+                &self.client,
+                &self.events,
+                company_id,
+                Some(&conv.id),
+                &brief_str,
+                &summary,
+                &limits,
+            )
+            .await;
+        }
 
         self.events.emit(
             "review.completed",
@@ -765,6 +897,20 @@ impl ConversationOrchestrator {
         Ok(result)
     }
 
+    /// Validates synchronously that `company_id` has budget and `role` is enabled with a usable LLM model.
+    pub fn preflight_agent_dispatch(&self, company_id: &str, role: &str) -> AppResult<()> {
+        let _limits = self.assert_budget(company_id)?;
+        let resolved = self.repos.team.resolve_agent(company_id, role)?;
+        if !resolved.preset.enabled {
+            return Err(AppError::conflict(format!(
+                "Agent '{}' is disabled. Enable it in Agent Team before dispatching tasks.",
+                resolved.role
+            )));
+        }
+        let _chain = resolve_model_chain(&self.repos, &resolved, RouteRequirements::default())?;
+        Ok(())
+    }
+
     /// Executes a single existing specialist task (used by AI Office dispatch and task review retries).
     pub async fn dispatch_task(
         &self,
@@ -784,7 +930,8 @@ impl ConversationOrchestrator {
             .and_then(|id| self.repos.team.find_agent_def_by_id(id).ok().flatten())
             .map(|d| d.role)
             .unwrap_or_else(|| "marketing-leader".to_string());
-        Ok(execute_single_task(
+        let dep_outcomes = load_completed_dependency_outcomes(&self.repos, company_id, &task.id);
+        let outcome = execute_single_task(
             &self.repos,
             &self.tools,
             &self.client,
@@ -795,10 +942,56 @@ impl ConversationOrchestrator {
             Some(&task.id),
             &task.title,
             &role,
-            &[],
+            &dep_outcomes,
             &limits,
         )
-        .await)
+        .await;
+        self.events.emit(
+            "task.updated",
+            company_id,
+            json!({
+                "conversationId": task.conversation_id,
+                "taskId": outcome.task_id,
+                "title": outcome.title,
+                "assigneeRole": outcome.assignee_role,
+                "status": outcome.status,
+                "reason": outcome.reason,
+            }),
+        );
+        Ok(outcome)
+    }
+
+    /// Counts downstream `'blocked'` tasks that would be eligible to resume once `task_id` finishes.
+    pub fn count_resumable_dependents(&self, company_id: &str, task_id: &str) -> usize {
+        count_resumable_dependents(&self.repos, company_id, task_id)
+    }
+
+    /// Runs `task_id` and, when `resume_downstream` is `true` and the task succeeds (`"done"`),
+    /// automatically resumes any downstream `'blocked'` tasks whose dependencies are now satisfied.
+    pub async fn dispatch_task_and_resume_dependents(
+        &self,
+        company_id: &str,
+        task_id: &str,
+        actor_user_id: Option<&str>,
+        resume_downstream: bool,
+    ) -> AppResult<crate::dispatcher::TaskOutcome> {
+        let outcome = self.dispatch_task(company_id, task_id, actor_user_id).await?;
+        if resume_downstream && outcome.status == "done" {
+            if let Ok(limits) = self.assert_budget(company_id) {
+                let _ = resume_unblocked_dependents(
+                    &self.repos,
+                    &self.tools,
+                    &self.client,
+                    &self.events,
+                    company_id,
+                    task_id,
+                    actor_user_id,
+                    &limits,
+                )
+                .await;
+            }
+        }
+        Ok(outcome)
     }
 
     /// Builds a read-only workflow snapshot reconciling persisted DB state with live in-process runs.
@@ -1175,6 +1368,8 @@ impl ConversationOrchestrator {
                 allow_tools: false,
                 max_steps: Some(1),
                 limits: Some(limits),
+                call_depth: 0,
+                read_only_tools: false,
             },
             Some(observer),
         )
@@ -1297,6 +1492,8 @@ impl ConversationOrchestrator {
                 allow_tools: false,
                 max_steps: Some(1),
                 limits: Some(limits.clone()),
+                call_depth: 0,
+                read_only_tools: false,
             },
             None,
         )
@@ -1333,6 +1530,8 @@ impl ConversationOrchestrator {
                 allow_tools: true,
                 max_steps: Some(2),
                 limits: Some(limits.clone()),
+                call_depth: 0,
+                read_only_tools: false,
             },
             None,
         )
@@ -1413,6 +1612,8 @@ impl ConversationOrchestrator {
                 allow_tools: mode != "create-plan",
                 max_steps: Some(if mode == "create-plan" { 3 } else { 4 }),
                 limits: Some(limits.clone()),
+                call_depth: 0,
+                read_only_tools: false,
             },
             Some(observer),
         )

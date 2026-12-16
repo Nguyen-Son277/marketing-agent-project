@@ -80,7 +80,14 @@ export const vi_team = {
   'team.fallbackDown': 'Xuống',
   'team.fallbackMax': 'Tối đa 5 model dự phòng.',
   'team.noPrimaryModel':
-    'Agent này chưa được chọn model chính; lượt chạy sẽ báo cần cấu hình cho tới khi bạn chọn trong Cài đặt.',
+    'Agent này chưa được chọn model chính; hãy bấm “Cấu hình” ngay tại thẻ này hoặc dùng “Cấu hình nhanh model” ở đầu trang.',
+  'team.noModelsAlert':
+    'Công ty chưa có model LLM nào để gán cho đội agent. Hãy thêm Nhà cung cấp và Lấy model trong Cài đặt trước.',
+  'team.openSettingsProviders': 'Mở Cài đặt → Nhà cung cấp →',
+  'team.openSettingsRoutes': 'Route dự phòng theo tier →',
+  'team.unsavedBadge': 'Chưa lưu',
+  'team.unsavedConfirm': 'Bạn có thay đổi cấu hình Đội agent chưa lưu. Bỏ các thay đổi này?',
+  'team.readOnlyHint': 'Chỉ chủ sở hữu hoặc quản trị viên công ty mới có thể thay đổi cấu hình đội agent.',
 
   /* ------------------------------------------- cấu hình nhanh model */
   'team.quickOpen': 'Cấu hình nhanh model',
@@ -119,4 +126,7 @@ export const vi_team = {
   'team.write': 'Ghi',
   'team.matrixHint':
     'Quyền đọc được lọc TRƯỚC khi xếp hạng tìm kiếm: agent thiếu quyền sẽ không nhận được mẩu kiến thức nào từ danh mục đó.',
+  'team.tab.config': 'Cấu hình đội',
+  'team.tab.diagram': 'Sơ đồ & Phân quyền',
+  'team.editInConfig': 'Chỉnh sửa trong Cấu hình đội →',
 } as const
