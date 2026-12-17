@@ -1956,6 +1956,7 @@ a {
 .dashboard__bottom { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 
 /* Card + Card là quy tắc cho danh sách dọc, không phải grid: reset chỉ ở dashboard. */
+.dashboard > .card,
 .dashboard__stats > .card,
 .dashboard__overview > .card,
 .dashboard__bottom > .card {
@@ -2419,6 +2420,99 @@ a {
   background: var(--mau-hover);
 }
 
+/* Dashboard Search Console Trend Card */
+.dashboard__gsc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.dashboard__gsc-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.dashboard__gsc-property-select {
+  min-width: 0;
+  width: min(280px, 100%);
+  max-width: 100%;
+}
+
+.dashboard__gsc-property-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--mau-nen);
+  border: 1px solid var(--mau-vien);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.dashboard__gsc-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dashboard__gsc-kpi {
+  background: var(--mau-nen);
+  padding: 10px 12px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  min-width: 0;
+}
+
+.dashboard__gsc-kpi-label {
+  font-size: 11px;
+  color: var(--mau-chu-mo);
+}
+
+.dashboard__gsc-kpi-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.dashboard__gsc-kpi-value {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--mau-chu);
+}
+
+.dashboard__gsc-kpi-prev {
+  font-size: 11px;
+  color: var(--mau-chu-mo);
+  margin-top: 3px;
+}
+
+.dashboard__gsc-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px dashed var(--mau-vien);
+  background: var(--mau-nen);
+}
+
+@media (max-width: 900px) {
+  .dashboard__gsc-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 600px) {
   .dashboard__cost-subgrid { grid-template-columns: minmax(0, 1fr); }
   .dashboard__shortcuts-grid { grid-template-columns: minmax(0, 1fr); }
@@ -2437,6 +2531,7 @@ a {
   .dashboard { gap: 16px; }
   .dashboard__stats { grid-template-columns: minmax(0, 1fr); }
   .dashboard__statuses { grid-template-columns: minmax(0, 1fr); }
+  .dashboard__gsc-kpis { grid-template-columns: minmax(0, 1fr); }
   .dashboard__header > .btn { width: 100%; }
   /* Trên mobile cần dành chỗ cho composer sau header và các nút điều khiển chat. */
   .app__main--cao-day { padding: 10px; }

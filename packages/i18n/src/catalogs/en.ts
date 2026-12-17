@@ -258,6 +258,13 @@ export const en = {
   'dashboard.actionInbox.kind.budget_alert': 'Budget alert',
   'dashboard.actionInbox.kbFailedTitle': '{{n}} knowledge documents failed classification',
   'dashboard.actionInbox.budgetTitle': 'Daily budget at {{percent}}% of limit',
+  'dashboard.gsc.title': 'Search Console Performance',
+  'dashboard.gsc.subtitle': 'Daily clicks and impressions trend from Google Search Console.',
+  'dashboard.gsc.notConnected':
+    'No Google Search Console property is bound to this company yet. Connect one to view clicks, impressions, and SEO trends right on the Dashboard.',
+  'dashboard.gsc.connectCta': 'Connect Search Console →',
+  'dashboard.gsc.notSyncedDisconnected':
+    'No cached metrics for this range and Google Search Console is currently disconnected. Open Search Console to reconnect and sync.',
 
   /* ------------------------------------------- per-screen namespaces */
   'auth.changePassword': 'Change initial password',

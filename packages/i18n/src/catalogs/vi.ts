@@ -259,6 +259,13 @@ export const vi = {
   'dashboard.actionInbox.kind.budget_alert': 'Cảnh báo ngân sách',
   'dashboard.actionInbox.kbFailedTitle': '{{n}} tài liệu kho kiến thức phân loại thất bại',
   'dashboard.actionInbox.budgetTitle': 'Đã dùng {{percent}}% trần chi phí hôm nay',
+  'dashboard.gsc.title': 'Hiệu quả tìm kiếm (Search Console)',
+  'dashboard.gsc.subtitle': 'Xu hướng lượt nhấp và lượt hiển thị từ Google Search Console.',
+  'dashboard.gsc.notConnected':
+    'Chưa có property Google Search Console nào được gắn cho công ty này. Kết nối để xem biểu đồ lượt nhấp, hiển thị và cơ hội SEO ngay trên Bảng điều khiển.',
+  'dashboard.gsc.connectCta': 'Kết nối Search Console →',
+  'dashboard.gsc.notSyncedDisconnected':
+    'Chưa có dữ liệu kỳ đo này và tài khoản Google Search Console đang ngắt kết nối. Mở Search Console để kết nối lại và đồng bộ.',
 
   /* ------------------------------------- chuỗi riêng từng màn hình */
   // Mỗi màn hình một file để nhiều người bổ sung song song mà không xung đột.

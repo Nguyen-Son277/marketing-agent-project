@@ -13,6 +13,7 @@ import { useSession } from '../lib/session.tsx'
 import { useI18n } from '../lib/i18n.tsx'
 import { navigateTo } from '../lib/router.ts'
 import type { RouteId } from '../Shell.tsx'
+import { DashboardGscCard } from '../components/gsc/DashboardGscCard.tsx'
 import {
   Alert,
   Badge,
@@ -514,6 +515,12 @@ export function DashboardScreen({
             </div>
           </div>
         </div>
+
+        <DashboardGscCard
+          companyId={companyId}
+          reloadTick={reloadTick}
+          onNavigate={onNavigate}
+        />
 
         <div className="dashboard__overview">
           <Card

@@ -195,4 +195,30 @@ describe('dashboard responsive layout and content', () => {
     expect(dashboard).toContain("onNavigate('cong-viec')")
     expect(css).toContain('.btn:focus-visible')
   })
+
+  it('embeds the Search Console trend chart card with tenant scoping and responsive KPI grid', () => {
+    const gscCard = read('../src/components/gsc/DashboardGscCard.tsx')
+    expect(dashboard).toContain('<DashboardGscCard')
+    expect(dashboard).toContain('reloadTick={reloadTick}')
+    expect(gscCard).toContain('<GscTrendChart daily={snapshot.daily} />')
+    expect(gscCard).toContain('.gscStatus(companyId)')
+    expect(gscCard).toContain('.gscAnalytics(companyId, activePropertyId, rangeDays)')
+    expect(gscCard).toContain('api.gscSync(companyId, selectedProperty.id, rangeDays)')
+    expect(gscCard).toContain('statusState?.companyId === companyId ? statusState.data : null')
+    expect(gscCard).toContain('analyticsState.companyId === companyId')
+    expect(gscCard).toContain('GSC_RANGE_DAYS.map')
+    expect(gscCard).toContain('/search-console?tab=setup')
+    expect(gscCard).not.toContain('#/search-console')
+    expect(rule('.dashboard__gsc-kpis')).toContain('grid-template-columns: repeat(4, minmax(0, 1fr))')
+    for (const key of [
+      'dashboard.gsc.title',
+      'dashboard.gsc.subtitle',
+      'dashboard.gsc.notConnected',
+      'dashboard.gsc.connectCta',
+      'dashboard.gsc.notSyncedDisconnected',
+    ]) {
+      expect(vi).toContain(`'${key}'`)
+      expect(en).toContain(`'${key}'`)
+    }
+  })
 })
