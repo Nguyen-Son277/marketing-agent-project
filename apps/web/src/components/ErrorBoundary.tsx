@@ -4,6 +4,7 @@
  */
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { useI18n } from '../lib/i18n.tsx'
+import { navigateTo } from '../lib/router.ts'
 import { Logo } from './Logo.tsx'
 
 export interface ErrorBoundaryCopy {
@@ -36,7 +37,7 @@ export class ErrorBoundaryInner extends Component<InnerProps, InnerState> {
 
   private handleGoHome = (): void => {
     if (typeof window !== 'undefined') {
-      window.location.hash = '#/tong-quan'
+      navigateTo('/bang-dieu-khien', { skipLeaveGuard: true })
     }
     this.setState({ error: null })
   }

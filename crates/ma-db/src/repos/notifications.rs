@@ -295,7 +295,7 @@ impl NotificationsRepo {
             };
             let kind = format!("settings_{status}");
             let body = format!("{operation}: {msg_body}");
-            let link = "#/cai-dat";
+            let link = "/cai-dat";
             conn.execute(
                 "INSERT INTO notifications (id, company_id, user_id, type, severity, created_at, title, body, link)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
@@ -410,7 +410,7 @@ impl NotificationsRepo {
                 "info",
                 "Agent completed / Agent hoàn tất",
                 &format!("{label}: An agent run completed successfully. / Một lượt chạy agent đã hoàn tất."),
-                Some("#/chi-phi"),
+                Some("/chi-phi"),
             ),
             "budget_exceeded" => self.emit(
                 &run.company_id,
@@ -420,7 +420,7 @@ impl NotificationsRepo {
                 "error",
                 "Budget stopped run / Dừng do ngân sách",
                 &format!("{label}: This run stopped at an operating cost limit. / Lượt chạy đã dừng do giới hạn chi phí."),
-                Some("#/chi-phi"),
+                Some("/chi-phi"),
             ),
             "failed" => self.emit(
                 &run.company_id,
@@ -430,7 +430,7 @@ impl NotificationsRepo {
                 "error",
                 "Agent needs attention / Agent cần kiểm tra",
                 &format!("{label}: An agent run did not complete successfully. Check the run history. / Lượt chạy chưa hoàn tất thành công. Hãy kiểm tra lịch sử."),
-                Some("#/chi-phi"),
+                Some("/chi-phi"),
             ),
             _ => Ok(()),
         }
@@ -460,7 +460,7 @@ impl NotificationsRepo {
             _ => return Ok(()),
         };
         let dedupe = format!("task:{task_id}:{status}");
-        let link = format!("#/cong-viec?task={task_id}");
+        let link = format!("/cong-viec?task={task_id}");
         self.emit(
             company_id,
             &dedupe,
@@ -498,7 +498,7 @@ impl NotificationsRepo {
             _ => return Ok(()),
         };
         let dedupe = format!("wp:{job_id}:{status}");
-        let link = format!("#/wordpress?siteId={site_id}");
+        let link = format!("/wordpress?siteId={site_id}");
         self.emit(
             company_id,
             &dedupe,
@@ -522,7 +522,7 @@ impl NotificationsRepo {
             "warning",
             "Browser job needs human action / Trình duyệt cần người can thiệp",
             "A browser automation job paused and requires manual login or verification. / Một tác vụ trình duyệt đã tạm dừng và cần bạn đăng nhập hoặc xác nhận.",
-            Some("#/trinh-duyet-xa-hoi"),
+            Some("/trinh-duyet-xa-hoi"),
         )
     }
 
@@ -542,7 +542,7 @@ impl NotificationsRepo {
             "error",
             "Knowledge classification failed / Lỗi phân loại tài liệu",
             &format!("Document \"{title}\" failed automatic classification. Review model settings and retry. / Tài liệu \"{title}\" phân loại thất bại. Hãy kiểm tra model và thử lại."),
-            Some("#/kho-kien-thuc"),
+            Some("/kho-kien-thuc"),
         )
     }
 
@@ -611,7 +611,7 @@ impl NotificationsRepo {
                     sev,
                     &format!("Budget {threshold}% / Ngân sách {threshold}%"),
                     &format!("{scope_label}: {used:.4} / {limit} USD ({threshold}%)."),
-                    Some("#/chi-phi"),
+                    Some("/chi-phi"),
                 );
             }
         }

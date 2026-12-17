@@ -28,6 +28,7 @@ import type {
 import { api, ApiError, openConversationStream, type StreamEvent } from '../lib/api.ts'
 import { consumeChatPrefill } from '../lib/handoff.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { navigateTo } from '../lib/router.ts'
 import type { RouteId } from '../Shell.tsx'
 import { ChatComposer } from '../components/ChatComposer.tsx'
 import { acquireChatSend } from '../lib/chat-composer.ts'
@@ -536,9 +537,11 @@ export function ChatScreen({
                     small
                     variant="secondary"
                     onClick={() => {
-                      window.location.hash = selectedConversationId
-                        ? `#/cong-viec?view=workflow&conversation=${encodeURIComponent(selectedConversationId)}`
-                        : '#/cong-viec?view=workflow'
+                      navigateTo(
+                        selectedConversationId
+                          ? `/cong-viec?view=workflow&conversation=${encodeURIComponent(selectedConversationId)}`
+                          : '/cong-viec?view=workflow',
+                      )
                     }}
                   >
                     {t('chat.openWorkflow')}
@@ -687,9 +690,11 @@ export function ChatScreen({
                   variant="secondary"
                   onClick={() => {
                     setPlanModalScope(null)
-                    window.location.hash = selectedConversationId
-                      ? `#/cong-viec?view=workflow&conversation=${encodeURIComponent(selectedConversationId)}`
-                      : '#/cong-viec?view=workflow'
+                    navigateTo(
+                      selectedConversationId
+                        ? `/cong-viec?view=workflow&conversation=${encodeURIComponent(selectedConversationId)}`
+                        : '/cong-viec?view=workflow',
+                    )
                   }}
                 >
                   {t('chat.openWorkflow')}

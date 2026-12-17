@@ -36,11 +36,11 @@ describe('WordPress settings UI invariants', () => {
   })
 
   it('links from WordpressSettings to the WordPress workspace', () => {
-    expect(wpSettings).toContain('#/wordpress?siteId=')
+    expect(wpSettings).toContain('/wordpress?siteId=')
   })
 
   it('links from Wordpress screen back to the settings tab', () => {
-    expect(wpScreen).toContain('#/cai-dat?tab=wordpress')
+    expect(wpScreen).toContain('/cai-dat?tab=wordpress')
     expect(wpScreen).not.toContain('window.confirm(')
   })
 

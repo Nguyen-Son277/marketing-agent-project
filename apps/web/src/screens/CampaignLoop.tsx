@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { CampaignChannel, CampaignLoopResponse, CampaignView, IntegrationView } from '@marketing-agent/shared'
 import { api } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { navigateTo } from '../lib/router.ts'
 import { useSession } from '../lib/session.tsx'
 import {
   Alert,
@@ -275,7 +276,7 @@ export function CampaignLoop({ companyId }: { companyId: string }): ReactNode {
         <Alert tone="info">
           <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span>{t('campaign.scopeHint')}</span>
-            <Button small variant="secondary" onClick={() => { window.location.hash = '#/trinh-duyet-xa-hoi' }}>
+            <Button small variant="secondary" onClick={() => { navigateTo('/trinh-duyet-xa-hoi') }}>
               {t('campaign.openBrowser')}
             </Button>
           </div>
@@ -284,7 +285,7 @@ export function CampaignLoop({ companyId }: { companyId: string }): ReactNode {
         <Card
           title={t('campaign.connectionsTitle')}
           action={
-            <Button small variant="secondary" onClick={() => { window.location.hash = '#/cai-dat?tab=integrations' }}>
+            <Button small variant="secondary" onClick={() => { navigateTo('/cai-dat?tab=integrations') }}>
               {t('campaign.openIntegrations')}
             </Button>
           }

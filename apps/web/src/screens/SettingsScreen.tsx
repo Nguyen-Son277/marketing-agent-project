@@ -33,6 +33,7 @@ import {
 import type { MessageKey } from '@marketing-agent/i18n'
 import { api, ApiError } from '../lib/api.ts'
 import { buildFirecrawlConfig } from '../lib/firecrawl-form.ts'
+import { navigateTo } from '../lib/router.ts'
 import { useI18n } from '../lib/i18n.tsx'
 import { useSession } from '../lib/session.tsx'
 import { useSettingsNotifications } from '../lib/settings-notifications.ts'
@@ -1134,7 +1135,7 @@ function ModelsSection({ companyId, canManage = true }: { companyId: string; can
         <EmptyState>
           <div className="cot" style={{ alignItems: 'center', gap: 10 }}>
             <div>{t('settings.models.emptyNoProvider')}</div>
-            <Button small onClick={() => { window.location.hash = '#/cai-dat?tab=providers' }}>
+            <Button small onClick={() => { navigateTo('/cai-dat?tab=providers') }}>
               {t('settings.models.openProviders')}
             </Button>
           </div>
@@ -1497,7 +1498,7 @@ function RoutesSection({ companyId, canManage = true }: { companyId: string; can
       title={t('settings.routes.title')}
       subtitle={t('settings.routes.subtitle')}
       action={
-        <Button small variant="secondary" onClick={() => { window.location.hash = '#/doi-agent' }}>
+        <Button small variant="secondary" onClick={() => { navigateTo('/doi-agent') }}>
           {t('settings.routes.openAgentTeam')}
         </Button>
       }
@@ -1506,7 +1507,7 @@ function RoutesSection({ companyId, canManage = true }: { companyId: string; can
         <Alert tone="info">
           <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
             <span>{t('settings.routes.primaryHint')}</span>
-            <Button small onClick={() => { window.location.hash = '#/doi-agent' }}>
+            <Button small onClick={() => { navigateTo('/doi-agent') }}>
               {t('settings.routes.openAgentTeam')}
             </Button>
           </div>
@@ -1967,7 +1968,7 @@ function IntegrationsSection({ companyId, canManage = true }: { companyId: strin
                           variant="secondary"
                           small
                           onClick={() => {
-                            window.location.hash = '#/search-console'
+                            navigateTo('/search-console')
                           }}
                         >
                           {t('gsc.crossLink.open')}

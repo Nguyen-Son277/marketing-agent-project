@@ -288,7 +288,7 @@ async fn oauth_callback(
         let err = q.error.unwrap_or_else(|| "missing_code".to_string());
         let err = percent_encoding::utf8_percent_encode(&err, percent_encoding::NON_ALPHANUMERIC);
         return Ok(Redirect::temporary(&format!(
-            "{base}/#/cai-dat?oauth={prov}&status=error&error={err}"
+            "{base}/cai-dat?oauth={prov}&status=error&error={err}"
         )));
     };
 
@@ -299,7 +299,7 @@ async fn oauth_callback(
         .map_err(|e| ApiError::from_headers(e, &headers))?
     else {
         return Ok(Redirect::temporary(&format!(
-            "{base}/#/cai-dat?oauth={prov}&status=error&error=missing_app"
+            "{base}/cai-dat?oauth={prov}&status=error&error=missing_app"
         )));
     };
 
@@ -322,19 +322,19 @@ async fn oauth_callback(
     let resp = state.client.post(token_url).form(&params).send().await;
     let Ok(resp) = resp else {
         return Ok(Redirect::temporary(&format!(
-            "{base}/#/cai-dat?oauth={prov}&status=error&error=token_exchange_failed"
+            "{base}/cai-dat?oauth={prov}&status=error&error=token_exchange_failed"
         )));
     };
     let ok = resp.status().is_success();
     let tokens: Value = resp.json().await.unwrap_or(Value::Null);
     let Some(access_token) = tokens.get("access_token").and_then(Value::as_str) else {
         return Ok(Redirect::temporary(&format!(
-            "{base}/#/cai-dat?oauth={prov}&status=error&error=denied"
+            "{base}/cai-dat?oauth={prov}&status=error&error=denied"
         )));
     };
     if !ok {
         return Ok(Redirect::temporary(&format!(
-            "{base}/#/cai-dat?oauth={prov}&status=error&error=denied"
+            "{base}/cai-dat?oauth={prov}&status=error&error=denied"
         )));
     }
 
@@ -423,11 +423,11 @@ async fn oauth_callback(
     );
     if return_to == Some("search-console") {
         return Ok(Redirect::temporary(&format!(
-            "{base}/#/search-console?oauth=connected"
+            "{base}/search-console?oauth=connected"
         )));
     }
     Ok(Redirect::temporary(&format!(
-        "{base}/#/cai-dat?tab=integrations&oauth={prov}&status=connected&kind={kind}"
+        "{base}/cai-dat?tab=integrations&oauth={prov}&status=connected&kind={kind}"
     )))
 }
 

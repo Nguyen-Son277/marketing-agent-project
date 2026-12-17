@@ -12,6 +12,7 @@ import type {
 import { useI18n } from '../../lib/i18n.tsx'
 import { ApiError, request } from '../../lib/api.ts'
 import { saveChatPrefill, saveWordpressHandoff } from '../../lib/handoff.ts'
+import { handleAppLinkClick, navigateTo } from '../../lib/router.ts'
 import {
   detect,
   fields,
@@ -155,7 +156,7 @@ export function AddSheet({
           ) : (
             <>
               {t('content.oauthHint')}{' '}
-              <a href="#/cai-dat?tab=integrations">{t('content.connectOauth')}</a>
+              <a href="/cai-dat?tab=integrations" onClick={handleAppLinkClick('/cai-dat?tab=integrations')}>{t('content.connectOauth')}</a>
             </>
           )}
         </p>
@@ -400,7 +401,7 @@ export function Detail({
     ].filter(Boolean)
     saveChatPrefill(companyId, lines.join('\n'))
     close()
-    window.location.hash = '#/trao-doi'
+    navigateTo('/trao-doi')
   }
 
   function handleHandoffToWordpress(): void {
@@ -424,7 +425,7 @@ export function Detail({
       sourceLabel: [item.book.source.website, item.id || item.title].filter(Boolean).join(' · '),
     })
     close()
-    window.location.hash = '#/wordpress'
+    navigateTo('/wordpress')
   }
 
   return (

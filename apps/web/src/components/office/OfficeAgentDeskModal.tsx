@@ -3,6 +3,7 @@ import { normalizeOfficeTools } from './office-desk-data.ts'
 import type { OfficeAgentDeskResponse, OfficeRoom } from '@marketing-agent/shared'
 import { api } from '../../lib/api.ts'
 import { useI18n } from '../../lib/i18n.tsx'
+import { handleAppLinkClick } from '../../lib/router.ts'
 import { DEFAULT_ROLE_ICON, ROLE_ICONS } from './office-roles.ts'
 
 interface OfficeAgentDeskModalProps {
@@ -239,7 +240,9 @@ function OfficeAgentDeskContent({
                     </span>
                   ))}
                   {data.skills.map((skill) => (
-                    <a href={`#/ky-nang?skill=${encodeURIComponent(skill.name)}`}
+                    <a
+                      href={`/ky-nang?skill=${encodeURIComponent(skill.name)}`}
+                      onClick={handleAppLinkClick(`/ky-nang?skill=${encodeURIComponent(skill.name)}`, onClose)}
                       key={skill.name}
                       style={{
                         padding: '4px 8px',

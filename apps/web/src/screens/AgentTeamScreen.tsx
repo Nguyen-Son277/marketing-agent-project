@@ -12,6 +12,7 @@ import { KB_CATEGORIES, MODEL_TIERS } from '@marketing-agent/shared'
 import { api, ApiError } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
 import { useSession } from '../lib/session.tsx'
+import { getRouteSearchParams, getRouteSlug, handleAppLinkClick, navigateTo, subscribeNavigation } from '../lib/router.ts'
 import type { RouteId } from '../Shell.tsx'
 import { QuickModelConfigDialog } from '../components/QuickModelConfigDialog.tsx'
 import {
@@ -74,10 +75,8 @@ const DIAGRAM_ROLE_LABEL_KEY: Readonly<Record<string, MessageKey>> = {
 type TeamTab = 'config' | 'diagram'
 
 function readTeamTabFromHash(): TeamTab {
-  const hash = window.location.hash.replace(/^#\/?/, '')
-  const [path, query = ''] = hash.split('?')
-  if (path !== 'doi-agent') return 'config'
-  return new URLSearchParams(query).get('tab') === 'diagram' ? 'diagram' : 'config'
+  if (getRouteSlug() !== 'doi-agent') return 'config'
+  return getRouteSearchParams().get('tab') === 'diagram' ? 'diagram' : 'config'
 }
 
 interface KnowledgePermission {
@@ -198,17 +197,13 @@ export function AgentTeamScreen({
   const [diagramError, setDiagramError] = useState<string | null>(null)
 
   useEffect(() => {
-    const onHashChange = () => setActiveTab(readTeamTabFromHash())
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
+    return subscribeNavigation(() => setActiveTab(readTeamTabFromHash()))
   }, [])
 
   const selectTeamTab = useCallback((tab: TeamTab) => {
     setActiveTab(tab)
-    const nextHash = tab === 'diagram' ? '#/doi-agent?tab=diagram' : '#/doi-agent'
-    if (window.location.hash !== nextHash) {
-      history.replaceState(null, '', nextHash)
-    }
+    const nextPath = tab === 'diagram' ? '/doi-agent?tab=diagram' : '/doi-agent'
+    navigateTo(nextPath, { replace: true })
   }, [])
 
   useEffect(() => {
@@ -601,7 +596,7 @@ export function AgentTeamScreen({
               <Button
                 small
                 onClick={() => {
-                  window.location.hash = '#/cai-dat?tab=providers'
+                  navigateTo('/cai-dat?tab=providers')
                 }}
               >
                 {t('team.openSettingsProviders')}
@@ -625,7 +620,7 @@ export function AgentTeamScreen({
         <Button
           variant="secondary"
           onClick={() => {
-            window.location.hash = '#/cai-dat?tab=routes'
+            navigateTo('/cai-dat?tab=routes')
           }}
         >
           {t('team.openSettingsRoutes')}
@@ -894,7 +889,7 @@ export function AgentTeamScreen({
 
                 <div>
                   <h3 className="card__tieu-de">{t('team.skillsHeading', { n: formatNumber(skillCount) })}</h3>
-                  <a href="#/ky-nang">{t('nav.skills')} ↗</a>
+                  <a href="/ky-nang" onClick={handleAppLinkClick('/ky-nang')}>{t('nav.skills')} ↗</a>
                   <div className="hang">
                     {data.availableSkills.map((skill) => {
                       const selected = draft.skills.includes(skill.name)

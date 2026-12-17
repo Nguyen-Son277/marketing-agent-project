@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react'
 import {api} from '../lib/api.ts'
 import {useI18n} from '../lib/i18n.tsx'
+import {handleAppLinkClick} from '../lib/router.ts'
 import { Alert, Card, LoadingSpinner } from './ui.tsx'
 type Model={id:string;modelId:string;label:string;providerName:string}
 type SettingsView={valid:boolean;issues:string[];source:'leader'|'custom';effectiveModels:Model[];lastUsed?:Model & {usedAt?:string}|null}
@@ -22,6 +23,6 @@ export function KnowledgeModelStatus({companyId}:{companyId:string}) {
    {!data.valid ? <Alert tone="warning">{data.issues.join('; ') || t('knowledge.modelMissing')}</Alert>:null}
    {data.lastUsed ? <span>{t('knowledge.modelLastUsed')}: {data.lastUsed.label} · {data.lastUsed.providerName}</span>:null}
   </div>:null}
-  <a href="#/cai-dat?tab=knowledge">{t('knowledge.configureModel')}</a>
+  <a href="/cai-dat?tab=knowledge" onClick={handleAppLinkClick('/cai-dat?tab=knowledge')}>{t('knowledge.configureModel')}</a>
  </Card>
 }

@@ -11,6 +11,7 @@ import { TASK_STATUSES } from '@marketing-agent/shared'
 import { api, ApiError } from '../lib/api.ts'
 import { useSession } from '../lib/session.tsx'
 import { useI18n } from '../lib/i18n.tsx'
+import { navigateTo } from '../lib/router.ts'
 import type { RouteId } from '../Shell.tsx'
 import {
   Alert,
@@ -160,12 +161,12 @@ export function DashboardScreen({
   const showSetupChecklist = setupReadiness !== undefined && !setupReadiness.ready
 
   const goToSettingsTab = (tab: 'providers' | 'models' | 'limits') => {
-    window.location.hash = `#/cai-dat?tab=${tab}`
+    navigateTo(`/cai-dat?tab=${tab}`)
   }
 
   const openActionLink = (link: string) => {
-    if (link.startsWith('#/')) {
-      window.location.hash = link
+    if (link.startsWith('/') || link.startsWith('#/')) {
+      navigateTo(link)
     }
   }
 

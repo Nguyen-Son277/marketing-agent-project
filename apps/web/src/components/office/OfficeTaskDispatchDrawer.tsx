@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, type ReactNode } from 'react'
 import type { AgentOfficeState, TaskView } from '@marketing-agent/shared'
 import { api } from '../../lib/api.ts'
 import { useI18n } from '../../lib/i18n.tsx'
+import { handleAppLinkClick } from '../../lib/router.ts'
 
 interface OfficeTaskDispatchDrawerProps {
   readonly isOpen: boolean
@@ -197,7 +198,7 @@ export function OfficeTaskDispatchDrawer({
                   return (
                     <div style={{ marginTop: 8, padding: '8px 12px', borderRadius: 8, background: '#FEF3C7', color: '#92400E', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                       <span>{t('office.dispatch.agentNotReadyHint')}</span>
-                      <a href="#/doi-agent" onClick={onClose} style={{ color: '#92400E', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                      <a href="/doi-agent" onClick={handleAppLinkClick('/doi-agent', onClose)} style={{ color: '#92400E', fontWeight: 600, whiteSpace: 'nowrap' }}>
                         {t('office.dispatch.configureAgent')}
                       </a>
                     </div>

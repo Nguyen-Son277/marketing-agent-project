@@ -15,6 +15,7 @@ import { api, request } from '../lib/api.ts'
 import { consumeWordpressHandoff } from '../lib/handoff.ts'
 import { useSession } from '../lib/session.tsx'
 import { useI18n } from '../lib/i18n.tsx'
+import { getRouteSearchParams, handleAppLinkClick, navigateTo, subscribeNavigation } from '../lib/router.ts'
 import {
   Alert,
   Badge,
@@ -45,8 +46,7 @@ const ACTION_LABEL_KEY: Readonly<Record<string, MessageKey>> = {
 }
 
 function readSiteIdFromHash(): string {
-  const hashQuery = window.location.hash.split('?')[1]
-  return new URLSearchParams(hashQuery || '').get('siteId') || ''
+  return getRouteSearchParams().get('siteId') || ''
 }
 
 export function Wordpress({ companyId }: { companyId: string }): ReactNode {
@@ -88,12 +88,10 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
   const [message, setMessage] = useState('')
 
   useEffect(() => {
-    const onHashChange = () => {
+    return subscribeNavigation(() => {
       const next = readSiteIdFromHash()
       if (next) setSiteId(next)
-    }
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
+    })
   }, [])
 
   useEffect(() => {
@@ -322,9 +320,11 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
             small
             variant="secondary"
             onClick={() => {
-              window.location.hash = linkedGsc
-                ? `#/search-console?property=${encodeURIComponent(linkedGsc.id)}`
-                : '#/search-console?tab=setup'
+              navigateTo(
+                linkedGsc
+                  ? `/search-console?property=${encodeURIComponent(linkedGsc.id)}`
+                  : '/search-console?tab=setup',
+              )
             }}
           >
             {t('gsc.crossLink.open')}
@@ -347,7 +347,7 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
               <Button
                 variant="primary"
                 onClick={() => {
-                  window.location.hash = '#/cai-dat?tab=wordpress'
+                  navigateTo('/cai-dat?tab=wordpress')
                 }}
               >
                 {t('wordpress.openSettings')}
@@ -424,7 +424,7 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                   small
                   variant="secondary"
                   onClick={() => {
-                    window.location.hash = '#/cai-dat?tab=wordpress'
+                    navigateTo('/cai-dat?tab=wordpress')
                   }}
                 >
                   {t('wordpress.manageSettings')}
@@ -687,7 +687,7 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
                             small
                             variant="secondary"
                             onClick={() => {
-                              window.location.hash = '#/trinh-duyet-xa-hoi?tab=channels'
+                              navigateTo('/trinh-duyet-xa-hoi?tab=channels')
                             }}
                           >
                             {t('wordpress.setupBrowserBtn')}
@@ -851,7 +851,8 @@ export function Wordpress({ companyId }: { companyId: string }): ReactNode {
 
                       {job.status === 'waiting_human' && (
                         <a
-                          href="#/trinh-duyet-xa-hoi?tab=jobs"
+                          href="/trinh-duyet-xa-hoi?tab=jobs"
+                          onClick={handleAppLinkClick('/trinh-duyet-xa-hoi?tab=jobs')}
                           style={{ fontSize: 13, color: 'var(--mau-chinh)', fontWeight: 600 }}
                         >
                           {t('wordpress.openBrowserWorker')}

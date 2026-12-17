@@ -26,11 +26,11 @@ export const notificationApi = {
   },
 }
 
-/** Only app hash routes are navigable; never execute a server-supplied URL. */
+/** Only app internal routes are navigable; never execute a server-supplied external URL. */
 export function safeNotificationLink(link?: string): string | undefined {
   if (!link) return undefined
-  if (/^#\/[a-z0-9-]+(?:\?[^\s]*)?$/.test(link)) return link
-  if (/^\/[a-z0-9-]+(?:\?[^\s]*)?$/.test(link)) return `#${link}`
+  if (/^#\/[a-z0-9-]+(?:\?[^\s]*)?$/.test(link)) return link.slice(1)
+  if (/^\/[a-z0-9-]+(?:\?[^\s]*)?$/.test(link)) return link
   return undefined
 }
 

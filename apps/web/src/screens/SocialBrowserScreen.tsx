@@ -15,6 +15,7 @@ import {
 } from '@marketing-agent/shared'
 import { request } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { getRouteSearchParams, getRouteSlug, navigateTo, subscribeNavigation } from '../lib/router.ts'
 import { ConfirmDialog, Dialog } from '../components/Dialog.tsx'
 import { Alert, Button, Card, LoadingSpinner, PageContainer, PageHeader } from '../components/ui.tsx'
 import '../components/social-browser/social-browser.css'
@@ -23,10 +24,8 @@ const TABS = ['desktops', 'channels', 'contents', 'jobs'] as const
 type BrowserTab = (typeof TABS)[number]
 
 function readBrowserTabFromHash(): BrowserTab {
-  const clean = window.location.hash.replace(/^#\/?/, '')
-  const [path, query = ''] = clean.split('?')
-  if (path !== 'trinh-duyet-xa-hoi') return 'desktops'
-  const raw = new URLSearchParams(query).get('tab')
+  if (getRouteSlug() !== 'trinh-duyet-xa-hoi') return 'desktops'
+  const raw = getRouteSearchParams().get('tab')
   return TABS.find((item) => item === raw) ?? 'desktops'
 }
 const PLATFORM_URLS: Record<string, { url: string; hosts: string }> = {
@@ -153,21 +152,16 @@ export function SocialBrowserScreen({ companyId }: { companyId: string }): React
   const inFlight = useRef(false)
 
   useEffect(() => {
-    const onHashChange = () => {
-      if (window.location.hash.replace(/^#\/?/, '').split('?')[0] === 'trinh-duyet-xa-hoi') {
+    return subscribeNavigation(() => {
+      if (getRouteSlug() === 'trinh-duyet-xa-hoi') {
         setTab(readBrowserTabFromHash())
       }
-    }
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
+    })
   }, [])
 
   const selectTab = useCallback((next: BrowserTab) => {
     setTab(next)
-    const nextHash = `#/trinh-duyet-xa-hoi?tab=${next}`
-    if (window.location.hash !== nextHash) {
-      history.replaceState(null, '', nextHash)
-    }
+    navigateTo(`/trinh-duyet-xa-hoi?tab=${next}`, { replace: true })
   }, [])
 
   useEffect(() => {
@@ -250,7 +244,7 @@ export function SocialBrowserScreen({ companyId }: { companyId: string }): React
         <Alert tone="info">
           <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span>{t('browser.scopeHint')}</span>
-            <Button small variant="secondary" onClick={() => { window.location.hash = '#/campaign-loop' }}>
+            <Button small variant="secondary" onClick={() => { navigateTo('/campaign-loop') }}>
               {t('browser.openCampaignLoop')}
             </Button>
           </div>

@@ -143,8 +143,8 @@ describe('notification request contract and safe navigation', () => {
     expect(fetch).toHaveBeenCalledWith('/api/companies/a%2Fb/notifications?limit=20&cursor=opaque+value', expect.objectContaining({ credentials: 'same-origin', headers: expect.objectContaining({ 'Accept-Language': expect.any(String) }) }))
   })
   it('blocks external, script, protocol-relative and malformed links', () => {
-    expect(safeNotificationLink('/cong-viec?taskId=abc')).toBe('#/cong-viec?taskId=abc')
-    expect(safeNotificationLink('#/chi-phi')).toBe('#/chi-phi')
+    expect(safeNotificationLink('/cong-viec?taskId=abc')).toBe('/cong-viec?taskId=abc')
+    expect(safeNotificationLink('#/chi-phi')).toBe('/chi-phi')
     for (const link of ['javascript:alert(1)', '//evil.test', 'https://evil.test', '/\\evil.test', '/bad route']) expect(safeNotificationLink(link)).toBeUndefined()
   })
 })

@@ -5,6 +5,7 @@ import { Dialog } from './Dialog.tsx'
 import { SettingsToastView } from './NotificationToast.tsx'
 import { registerSettingsNotificationHost } from '../lib/settings-notifications.ts'
 import { enqueueToast, notificationToast, type WebToast } from '../lib/notification-toasts.ts'
+import { handleAppLinkClick, navigateTo } from '../lib/router.ts'
 
 function browserSupported(): boolean { return typeof Notification !== 'undefined' && window.isSecureContext }
 function optInKey(userId: string, companyId: string): string { return `ma.notifications:${userId}:${companyId}` }
@@ -41,7 +42,7 @@ export function NotificationBell({ companyId, userId }: { companyId: string; use
         if (!active) { notification.close(); return }
         window.focus()
         const link = safeNotificationLink(item.link)
-        if (link) window.location.hash = link
+        if (link) navigateTo(link)
         notification.close()
       }
     }, undefined, (item) => setToasts((queue) => enqueueToast(queue, notificationToast(item))),
@@ -131,7 +132,7 @@ export function NotificationBell({ companyId, userId }: { companyId: string; use
             <div className="notification-meta"><span>{t(`notifications.severity.${item.severity}`)}</span><time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time><span>{t(item.readAt ? 'notifications.read' : 'notifications.notRead')}</span></div>
             <h3>{item.title}</h3><p>{item.body}</p>
             <div className="notification-actions">
-              {link ? <a href={link} onClick={() => { if (!item.readAt) void controller.current?.read(item.id); setOpen(false) }}>{t('notifications.open')}</a> : null}
+              {link ? <a href={link} onClick={handleAppLinkClick(link, () => { if (!item.readAt) void controller.current?.read(item.id); setOpen(false) })}>{t('notifications.open')}</a> : null}
               {!item.readAt ? <button type="button" className="nut nut--phu" disabled={state.loading} onClick={() => void controller.current?.read(item.id)}>{t('notifications.markRead')}</button> : null}
             </div>
           </li>

@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { SkillDetail, SkillDraft, SkillLibrary } from '@marketing-agent/shared'
 import { request } from '../lib/api.ts'
+import { getRouteSearchParams, handleAppLinkClick } from '../lib/router.ts'
 import { SkillImport } from '../components/skills/SkillImport.tsx'
 import { SkillEditor } from '../components/skills/SkillEditor.tsx'
 import { useLabels } from '../components/skills/skill-client.ts'
@@ -33,7 +34,7 @@ export function Skills({ companyId }: { companyId: string }) {
       setMode('list')
     } catch (e) { setError(String(e)) }
   }
-  useEffect(() => { void show(new URLSearchParams(location.hash.split('?')[1]).get('skill') || undefined) }, [root])
+  useEffect(() => { void show(getRouteSearchParams().get('skill') || undefined) }, [root])
   function create(source?: SkillDraft) {
     setCopy(source)
     setTitle(source ? source.title + l(' (bản sao)', ' (copy)') : '')
@@ -59,7 +60,7 @@ export function Skills({ companyId }: { companyId: string }) {
   const visible = counts[Number(filter)]!.filter(s => (!category || category === s.category) && (!role || s.roles.includes(role)) && [s.name, s.title, s.description].join(' ').toLowerCase().includes(search.toLowerCase()))
   return <section className="skills">
     <header className="sk-row"><div className="sk-grow"><h1>{l('Quản lý kỹ năng', 'Skill manager')}</h1><small>{l('Xây dựng và kiểm thử hướng dẫn làm việc cho đội AI.', 'Build and test instructions for your AI team.')}</small></div>
-      <a href="#/doi-agent" style={{ fontSize: 13, alignSelf: 'center' }}>← {l('Đội agent', 'Agent team')}</a>
+      <a href="/doi-agent" onClick={handleAppLinkClick('/doi-agent')} style={{ fontSize: 13, alignSelf: 'center' }}>← {l('Đội agent', 'Agent team')}</a>
       {manage && <><button onClick={() => setMode('import')}>↑ {l('Nhập kỹ năng', 'Import skills')}</button><button className="sk-primary" onClick={() => create()}>＋ {l('Tạo kỹ năng', 'New skill')}</button></>}
     </header>
     {error && <p role="alert">{error}</p>}

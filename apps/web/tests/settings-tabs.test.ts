@@ -4,11 +4,14 @@ import { SETTINGS_TABS, settingsTabForKey, settingsTabFromHash } from '../src/li
 describe('settings tab navigation', () => {
   it('restores all eight tabs from direct URLs and safely defaults for old or invalid links', () => {
     expect(SETTINGS_TABS).toHaveLength(8)
-    for (const tab of SETTINGS_TABS) expect(settingsTabFromHash(`#/cai-dat?tab=${tab.id}`)).toBe(tab.id)
-    for (const hash of ['#/cai-dat', '#/cai-dat?tab=unknown', '#/cai-dat?tab=', '#/other?tab=models']) expect(settingsTabFromHash(hash)).toBe('providers')
-    expect(settingsTabFromHash('#/cai-dat?other=1&tab=knowledge')).toBe('knowledge')
-    expect(settingsTabFromHash('#/cai-dat?tab=wordpress')).toBe('wordpress')
-    expect(settingsTabFromHash('#/cai-dat?tab=mcp')).toBe('mcp')
+    for (const tab of SETTINGS_TABS) {
+      expect(settingsTabFromHash(`/cai-dat?tab=${tab.id}`)).toBe(tab.id)
+      expect(settingsTabFromHash(`#/cai-dat?tab=${tab.id}`)).toBe(tab.id)
+    }
+    for (const loc of ['/cai-dat', '/cai-dat?tab=unknown', '/cai-dat?tab=', '/other?tab=models', '#/cai-dat', '#/other?tab=models']) expect(settingsTabFromHash(loc)).toBe('providers')
+    expect(settingsTabFromHash('/cai-dat?other=1&tab=knowledge')).toBe('knowledge')
+    expect(settingsTabFromHash('/cai-dat?tab=wordpress')).toBe('wordpress')
+    expect(settingsTabFromHash('/cai-dat?tab=mcp')).toBe('mcp')
   })
   it('cycles with arrows, supports Home/End and leaves unrelated keys alone', () => {
     expect(settingsTabForKey('ArrowLeft', 0)).toBe('limits')

@@ -28,6 +28,7 @@ import {
   type GscUrlInspectionResult,
 } from '@marketing-agent/shared'
 import type { MessageKey } from '@marketing-agent/i18n'
+import { getRouteSearchParams, navigateTo } from '../lib/router.ts'
 import { api, ApiError } from '../lib/api.ts'
 import {
   buildGscKeywordBrief,
@@ -81,8 +82,7 @@ const OPP_PRIORITY_LABEL: Readonly<Record<GscOpportunity['priority'], MessageKey
 }
 
 function readGscHashParams(): { property: string; tab: GscTabId | null } {
-  const query = window.location.hash.split('?')[1] ?? ''
-  const params = new URLSearchParams(query)
+  const params = getRouteSearchParams()
   const rawTab = params.get('tab')
   const tab: GscTabId | null =
     rawTab === 'opportunities' ||
@@ -298,7 +298,7 @@ export function SearchConsoleScreen({
     if (!selectedProperty) return
     saveWordpressHandoff(companyId, buildGscWordpressDraftPayload(selectedProperty, opts))
     if (selectedProperty.wordpressSiteId) {
-      window.location.hash = `#/wordpress?siteId=${encodeURIComponent(selectedProperty.wordpressSiteId)}`
+      navigateTo(`/wordpress?siteId=${encodeURIComponent(selectedProperty.wordpressSiteId)}`)
     } else {
       onNavigate('wordpress')
     }
@@ -1295,7 +1295,7 @@ export function SearchConsoleScreen({
                         small
                         variant="secondary"
                         onClick={() => {
-                          window.location.hash = '#/cai-dat?tab=integrations'
+                          navigateTo('/cai-dat?tab=integrations')
                         }}
                       >
                         {t('gsc.setup.openSettings')}

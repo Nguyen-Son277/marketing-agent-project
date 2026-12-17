@@ -195,10 +195,10 @@ describe('Google Search Console contracts, i18n, briefs, and UI wiring', () => {
     expect(screen).toContain('<ConfirmDialog')
 
     const content = readFileSync(resolve(rootDir, 'apps/web/src/screens/content/ContentScreen.tsx'), 'utf8')
-    expect(content).toContain('#/search-console')
+    expect(content).toContain('/search-console')
 
     const wp = readFileSync(resolve(rootDir, 'apps/web/src/screens/Wordpress.tsx'), 'utf8')
-    expect(wp).toContain('#/search-console')
+    expect(wp).toContain('/search-console')
 
     const vite = readFileSync(resolve(rootDir, 'apps/web/vite.config.ts'), 'utf8')
     expect(vite).toContain("'/oauth'")

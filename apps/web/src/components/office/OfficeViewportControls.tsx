@@ -2,7 +2,7 @@ import { memo, type ReactNode } from 'react'
 import { useI18n } from '../../lib/i18n.tsx'
 import { OFFICE_FILTER_STATUSES, type OfficeFilterStatus } from './office-roles.ts'
 
-/** Available visual modes inside the AI Office screen (`#/van-phong`). */
+/** Available visual modes inside the AI Office screen (`/van-phong`). */
 export type OfficeViewMode = 'workflow' | 'campus' | 'floorplan'
 
 interface OfficeViewportControlsProps {

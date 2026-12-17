@@ -12,6 +12,7 @@ import { TASK_STATUSES, TERMINAL_TASK_STATUSES } from '@marketing-agent/shared'
 import { api, ApiError } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
 import { useSession } from '../lib/session.tsx'
+import { getRouteSearchParams, getRouteSlug, navigateTo, subscribeNavigation } from '../lib/router.ts'
 import type { RouteId } from '../Shell.tsx'
 import { Markdown } from '../components/Markdown.tsx'
 import { WorkflowRealtime } from '../components/workflow/WorkflowRealtime.tsx'
@@ -32,18 +33,16 @@ import {
 
 type TasksViewTab = 'review' | 'kanban' | 'workflow'
 
-/** Parse `#/cong-viec?view=...&task=...&conversation=...` query parameters. */
+/** Parse `/cong-viec?view=...&task=...&conversation=...` query parameters. */
 function parseTasksHash(): {
   view: TasksViewTab
   taskId: string | null
   conversationId: string | null
 } {
-  const clean = window.location.hash.replace(/^#\/?/, '')
-  const [path, query = ''] = clean.split('?')
-  if (path !== 'cong-viec') {
+  if (getRouteSlug() !== 'cong-viec') {
     return { view: 'kanban', taskId: null, conversationId: null }
   }
-  const params = new URLSearchParams(query)
+  const params = getRouteSearchParams()
   const rawView = params.get('view')
   const taskId = params.get('task')
   const conversationId = params.get('conversation')
@@ -146,23 +145,19 @@ export function TasksScreen({
   const [reviewError, setReviewError] = useState<string | null>(null)
 
   useEffect(() => {
-    const onHashChange = () => {
+    return subscribeNavigation(() => {
+      if (getRouteSlug() !== 'cong-viec') return
       const parsed = parseTasksHash()
-      if (window.location.hash.replace(/^#\/?/, '').split('?')[0] !== 'cong-viec') return
       setActiveView(parsed.view)
       setQueryConversationId(parsed.conversationId)
       if (parsed.taskId) setSelectedTaskId(parsed.taskId)
-    }
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
+    })
   }, [])
 
   const selectView = useCallback((view: TasksViewTab) => {
     setActiveView(view)
-    const nextHash = view === 'kanban' ? '#/cong-viec' : `#/cong-viec?view=${view}`
-    if (window.location.hash !== nextHash) {
-      history.replaceState(null, '', nextHash)
-    }
+    const nextPath = view === 'kanban' ? '/cong-viec' : `/cong-viec?view=${view}`
+    navigateTo(nextPath, { replace: true })
   }, [])
 
   useEffect(() => {

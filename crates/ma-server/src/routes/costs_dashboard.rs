@@ -512,7 +512,7 @@ async fn dashboard(
                 "severity": "warning",
                 "title": t.title,
                 "detail": "review",
-                "link": format!("#/cong-viec?task={}", t.id),
+                "link": format!("/cong-viec?task={}", t.id),
                 "at": t.updated_at,
             }));
         }
@@ -529,7 +529,7 @@ async fn dashboard(
                 "severity": "error",
                 "title": t.title,
                 "detail": "blocked",
-                "link": format!("#/cong-viec?task={}", t.id),
+                "link": format!("/cong-viec?task={}", t.id),
                 "at": t.updated_at,
             }));
         }
@@ -547,7 +547,7 @@ async fn dashboard(
                 "severity": if job.status == "uncertain" { "error" } else { "warning" },
                 "title": format!("WordPress: {}", job.action),
                 "detail": job.status,
-                "link": format!("#/wordpress?siteId={}", job.site_id),
+                "link": format!("/wordpress?siteId={}", job.site_id),
                 "at": job.updated_at,
             }));
         }
@@ -565,7 +565,7 @@ async fn dashboard(
                 "severity": "warning",
                 "title": format!("Browser job ({})", job.kind),
                 "detail": job.result.unwrap_or_else(|| "waiting_human".to_string()),
-                "link": "#/trinh-duyet-xa-hoi",
+                "link": "/trinh-duyet-xa-hoi",
                 "at": job.updated_at,
             }));
         }
@@ -583,7 +583,7 @@ async fn dashboard(
                 "severity": "error",
                 "title": format!("{kb_failed}"),
                 "detail": "failed",
-                "link": "#/kho-kien-thuc",
+                "link": "/kho-kien-thuc",
                 "count": kb_failed,
             }));
         }
@@ -597,7 +597,7 @@ async fn dashboard(
             "severity": if today_cost >= limits.daily_cost_usd { "error" } else { "warning" },
             "title": format!("{pct}%"),
             "detail": format!("{today_cost:.4} / {:.2} USD", limits.daily_cost_usd),
-            "link": "#/chi-phi",
+            "link": "/chi-phi",
             "count": pct,
         }));
     }

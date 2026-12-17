@@ -3,6 +3,7 @@ import type { ContentBook, ContentSource, GscPropertyView } from '@marketing-age
 import { api, ApiError, request } from '../../lib/api.ts'
 import { useSession } from '../../lib/session.tsx'
 import { useI18n } from '../../lib/i18n.tsx'
+import { handleAppLinkClick } from '../../lib/router.ts'
 import { entries, norm, sheetLink, type Entry } from './model.ts'
 import { auditEntry, auditWorkbook } from './seoSop.ts'
 import { AddSheet, Detail, External, TabBrowser } from './Panels.tsx'
@@ -136,7 +137,7 @@ export function ContentScreen({ companyId }: { companyId: string }) {
               <p>
                 {sheetsOauthConnected ? t('content.oauthConnected') : t('content.oauthHint')}{' '}
                 {!sheetsOauthConnected && (
-                  <a href="#/cai-dat?tab=integrations">{t('content.connectOauth')}</a>
+                  <a href="/cai-dat?tab=integrations" onClick={handleAppLinkClick('/cai-dat?tab=integrations')}>{t('content.connectOauth')}</a>
                 )}
               </p>
               <button className="ct-primary" onClick={() => setAdding(true)}>
@@ -167,9 +168,14 @@ export function ContentScreen({ companyId }: { companyId: string }) {
           <a
             href={
               matchedGsc
-                ? `#/search-console?property=${encodeURIComponent(matchedGsc.id)}`
-                : '#/search-console?tab=setup'
+                ? `/search-console?property=${encodeURIComponent(matchedGsc.id)}`
+                : '/search-console?tab=setup'
             }
+            onClick={handleAppLinkClick(
+              matchedGsc
+                ? `/search-console?property=${encodeURIComponent(matchedGsc.id)}`
+                : '/search-console?tab=setup',
+            )}
           >
             {t('gsc.crossLink.open')}
           </a>

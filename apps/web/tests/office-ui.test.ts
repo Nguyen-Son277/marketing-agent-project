@@ -13,7 +13,7 @@ const officeCss = read('../src/components/office/office.css')
 const sceneCss = read('../src/components/office/office-scene.css')
 const apiCode = read('../src/lib/api.ts')
 
-describe('3D AI Office UI (#/van-phong)', () => {
+describe('3D AI Office UI (/van-phong)', () => {
   it('registers the van-phong route in Shell and renders AiOfficeScreen', () => {
     expect(shell).toContain("id: 'van-phong'")
     expect(shell).toContain("label: 'nav.office'")

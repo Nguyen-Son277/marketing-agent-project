@@ -87,7 +87,7 @@ describe('Phase 1 — CampaignLoop, Settings, Team, Skills & Costs', () => {
     expect(campaignLoop).toContain('allowedHosts: policy.allowedHosts')
     expect(campaignLoop).toContain('canManage')
     expect(campaignLoop).toContain('campaign.connectionsTitle')
-    expect(campaignLoop).toContain('#/cai-dat?tab=integrations')
+    expect(campaignLoop).toContain('/cai-dat?tab=integrations')
   })
 
   it('adds role gating and cross-links across Settings, Agent Team, Skills, and Costs', () => {

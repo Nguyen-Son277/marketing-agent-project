@@ -10,9 +10,10 @@ export const SETTINGS_TABS = [
 ] as const
 export type SettingsTabId = (typeof SETTINGS_TABS)[number]['id']
 
-export function settingsTabFromHash(hash: string): SettingsTabId {
-  const [route, query] = hash.split('?')
-  if (route !== '#/cai-dat') return 'providers'
+export function settingsTabFromHash(location: string): SettingsTabId {
+  const normalized = location.trim().replace(/^#/, '')
+  const [route = '', query = ''] = normalized.split('?')
+  if (route !== '/cai-dat') return 'providers'
   const tab = new URLSearchParams(query).get('tab')
   return SETTINGS_TABS.find(item => item.id === tab)?.id ?? 'providers'
 }

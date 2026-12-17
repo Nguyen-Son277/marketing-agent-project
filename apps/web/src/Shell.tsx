@@ -1,14 +1,15 @@
 /**
  * Main application navigation shell.
  *
- * Uses hash routing (`#/cong-viec`, etc.) instead of a routing library so the
- * SPA works without custom server fallback rules and keeps route reading/writing
- * in a single module.
+ * Uses History API clean URLs (`/cong-viec`, `/trao-doi`, `/van-phong`, etc.)
+ * via `lib/router.ts`, with automatic backward-compatible upgrades for legacy
+ * `#/...` bookmarks.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { MessageKey } from '@marketing-agent/i18n'
 import { useSession } from './lib/session.tsx'
 import { useI18n } from './lib/i18n.tsx'
+import { getCurrentLocation, getRouteSlug, navigateTo, normalizeAppPath } from './lib/router.ts'
 import { Badge } from './components/ui.tsx'
 import { LocaleSwitcher } from './components/LocaleSwitcher.tsx'
 import { ThemeSwitcher } from './components/ThemeSwitcher.tsx'
@@ -55,7 +56,7 @@ export const ROUTES = [
   { id: 'cai-dat', label: 'nav.settings', group: 'nav.group.admin', icon: '⚙️' },
 ] as const satisfies readonly { id: string; label: MessageKey; group: MessageKey; icon: string }[]
 
-/** Valid hash route identifier. */
+/** Valid application route identifier. */
 export type RouteId = (typeof ROUTES)[number]['id']
 
 /** Browser-scoped preference key for sidebar collapse state. */
@@ -79,50 +80,73 @@ function storeNavCollapsed(value: boolean): void {
 
 export { NAV_COLLAPSED_KEY }
 
-/** Resolve legacy `#/so-do` hashes into their unified destinations. */
-export function resolveLegacyHashRedirect(hash: string): string | null {
-  const clean = hash.replace(/^#\/?/, '')
-  const [rawPath, queryString = ''] = clean.split('?')
-  if (rawPath !== 'so-do') return null
+/** Resolve legacy `/so-do` or `#/so-do` routes into their unified clean destinations. */
+export function resolveLegacyHashRedirect(location: string): string | null {
+  const normalized = normalizeAppPath(location)
+  const [rawPath = '/', queryString = ''] = normalized.split('?')
+  if (rawPath !== '/so-do') return null
   const params = new URLSearchParams(queryString)
   if (params.get('tab') === 'workflow') {
     const conversation = params.get('conversation')
     return conversation
-      ? `#/cong-viec?view=workflow&conversation=${encodeURIComponent(conversation)}`
-      : '#/cong-viec?view=workflow'
+      ? `/cong-viec?view=workflow&conversation=${encodeURIComponent(conversation)}`
+      : '/cong-viec?view=workflow'
   }
-  return '#/doi-agent?tab=diagram'
+  return '/doi-agent?tab=diagram'
 }
 
 function readRoute(): RouteId {
-  const redirect = resolveLegacyHashRedirect(window.location.hash)
+  const current = getCurrentLocation()
+  const redirect = resolveLegacyHashRedirect(current)
   if (redirect) {
-    history.replaceState(null, '', redirect)
-    return redirect.startsWith('#/cong-viec') ? 'cong-viec' : 'doi-agent'
+    window.history.replaceState(null, '', redirect)
+    return redirect.startsWith('/cong-viec') ? 'cong-viec' : 'doi-agent'
   }
-  const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0]
+  const raw = getRouteSlug(current)
   const found = ROUTES.find((route) => route.id === raw)
   return found ? found.id : 'bang-dieu-khien'
 }
 
-/** Subscribe to hash route changes and return `[currentRoute, navigate]`. */
+/** Subscribe to History API route changes and return `[currentRoute, navigate]`. */
 export function useRoute(): [RouteId, (route: RouteId) => void] {
   const [route, setRoute] = useState<RouteId>(readRoute)
+  const lastLocationRef = useRef<string>(getCurrentLocation())
 
   useEffect(() => {
-    const onChange = (event: HashChangeEvent) => {
-      if (!window.dispatchEvent(new Event('skill-leave', { cancelable: true }))) {
-        history.replaceState(null, '', event.oldURL)
+    const syncAfterNav = () => {
+      const nextLocation = getCurrentLocation()
+      const nextSlug = getRouteSlug(nextLocation)
+      const prevSlug = getRouteSlug(lastLocationRef.current)
+      if (
+        prevSlug !== nextSlug &&
+        !window.dispatchEvent(new Event('skill-leave', { cancelable: true }))
+      ) {
+        window.history.pushState(null, '', lastLocationRef.current)
         return
       }
-      setRoute(readRoute())
+      const nextRoute = readRoute()
+      lastLocationRef.current = getCurrentLocation()
+      setRoute(nextRoute)
     }
-    window.addEventListener('hashchange', onChange)
-    return () => window.removeEventListener('hashchange', onChange)
+
+    const onAppNavigate = () => {
+      const nextRoute = readRoute()
+      lastLocationRef.current = getCurrentLocation()
+      setRoute(nextRoute)
+    }
+
+    window.addEventListener('popstate', syncAfterNav)
+    window.addEventListener('hashchange', syncAfterNav)
+    window.addEventListener('ma:navigate', onAppNavigate)
+    return () => {
+      window.removeEventListener('popstate', syncAfterNav)
+      window.removeEventListener('hashchange', syncAfterNav)
+      window.removeEventListener('ma:navigate', onAppNavigate)
+    }
   }, [])
 
   const navigate = useCallback((next: RouteId) => {
-    window.location.hash = `#/${next}`
+    navigateTo(`/${next}`)
   }, [])
 
   return [route, navigate]

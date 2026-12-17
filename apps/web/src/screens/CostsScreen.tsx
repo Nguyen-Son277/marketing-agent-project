@@ -7,6 +7,7 @@ import type { MessageKey } from '@marketing-agent/i18n'
 import type { CostAgentRow, CostsResponse, RunStatus, RunView } from '@marketing-agent/shared'
 import { api, ApiError } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { navigateTo } from '../lib/router.ts'
 import type { RouteId } from '../Shell.tsx'
 import {
   Alert,
@@ -203,10 +204,10 @@ export function CostsScreen({
                 })}
                 action={
                   <div className="hang" style={{ gap: 8, flexWrap: 'wrap' }}>
-                    <Button small variant="secondary" onClick={() => { window.location.hash = '#/cai-dat?tab=limits' }}>
+                    <Button small variant="secondary" onClick={() => { navigateTo('/cai-dat?tab=limits') }}>
                       {t('costs.openLimits')}
                     </Button>
-                    <Button small variant="secondary" onClick={() => { window.location.hash = '#/cai-dat?tab=models' }}>
+                    <Button small variant="secondary" onClick={() => { navigateTo('/cai-dat?tab=models') }}>
                       {t('costs.openModels')}
                     </Button>
                     {onNavigate ? (

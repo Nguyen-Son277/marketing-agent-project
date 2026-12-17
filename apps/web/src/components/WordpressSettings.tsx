@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { BrowserOverview, WordpressSiteView } from '@marketing-agent/shared'
 import { api, ApiError, request } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { navigateTo } from '../lib/router.ts'
 import { useSession } from '../lib/session.tsx'
 import { useSettingsTabActive } from './SettingsTabs.tsx'
 import { ConfirmDialog, Dialog } from './Dialog.tsx'
@@ -319,7 +320,7 @@ export function WordpressSettings({ companyId }: { companyId: string }): ReactNo
                       small
                       variant="secondary"
                       onClick={() => {
-                        window.location.hash = `#/wordpress?siteId=${encodeURIComponent(site.id)}`
+                        navigateTo(`/wordpress?siteId=${encodeURIComponent(site.id)}`)
                       }}
                     >
                       {t('settings.wordpress.openWorkspace')}

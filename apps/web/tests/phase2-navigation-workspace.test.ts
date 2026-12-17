@@ -24,14 +24,15 @@ describe('Phase 2 navigation and unified operational workspace', () => {
     expect(office?.icon).not.toBe(companies?.icon)
   })
 
-  it('redirects legacy #/so-do hashes to Team diagram or Tasks live workflow', () => {
-    expect(resolveLegacyHashRedirect('#/so-do')).toBe('#/doi-agent?tab=diagram')
-    expect(resolveLegacyHashRedirect('#/so-do?tab=team')).toBe('#/doi-agent?tab=diagram')
-    expect(resolveLegacyHashRedirect('#/so-do?tab=workflow')).toBe('#/cong-viec?view=workflow')
-    expect(resolveLegacyHashRedirect('#/so-do?tab=workflow&conversation=conv-123')).toBe(
-      '#/cong-viec?view=workflow&conversation=conv-123',
+  it('redirects legacy /so-do and #/so-do routes to clean Team diagram or Tasks live workflow', () => {
+    expect(resolveLegacyHashRedirect('#/so-do')).toBe('/doi-agent?tab=diagram')
+    expect(resolveLegacyHashRedirect('/so-do')).toBe('/doi-agent?tab=diagram')
+    expect(resolveLegacyHashRedirect('#/so-do?tab=team')).toBe('/doi-agent?tab=diagram')
+    expect(resolveLegacyHashRedirect('#/so-do?tab=workflow')).toBe('/cong-viec?view=workflow')
+    expect(resolveLegacyHashRedirect('/so-do?tab=workflow&conversation=conv-123')).toBe(
+      '/cong-viec?view=workflow&conversation=conv-123',
     )
-    expect(resolveLegacyHashRedirect('#/cong-viec')).toBeNull()
+    expect(resolveLegacyHashRedirect('/cong-viec')).toBeNull()
   })
 
   it('unifies TasksScreen with Review, Kanban filters + SSE, and WorkflowRealtime DAG tabs', () => {
@@ -54,7 +55,7 @@ describe('Phase 2 navigation and unified operational workspace', () => {
 
     expect(workflow).toContain('initialConversationId')
     expect(hook).toContain('initialConversationId?: string | null')
-    expect(chat).toContain('#/cong-viec?view=workflow&conversation=')
+    expect(chat).toContain('/cong-viec?view=workflow&conversation=')
     expect(chat).not.toContain("onNavigate('so-do')")
   })
 

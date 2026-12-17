@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../lib/i18n.tsx'
+import { getCurrentLocation, navigateTo, subscribeNavigation } from '../lib/router.ts'
 import { SETTINGS_TABS, settingsTabForKey, settingsTabFromHash, type SettingsTabId } from '../lib/settings-tabs.ts'
 
 const SettingsTabActive = createContext(true)
@@ -9,14 +10,12 @@ export const useSettingsTabActive = (): boolean => useContext(SettingsTabActive)
 export function SettingsTabs({ panels }: { panels: Record<SettingsTabId, ReactNode> }): ReactNode {
   const { t } = useI18n()
   const id = useId()
-  const [active, setActive] = useState(() => settingsTabFromHash(window.location.hash))
+  const [active, setActive] = useState(() => settingsTabFromHash(getCurrentLocation()))
   const [visited, setVisited] = useState<Set<SettingsTabId>>(() => new Set([active]))
   const buttons = useRef<(HTMLButtonElement | null)[]>([])
   const strip = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    const update = (): void => setActive(settingsTabFromHash(window.location.hash))
-    window.addEventListener('hashchange', update)
-    return () => window.removeEventListener('hashchange', update)
+    return subscribeNavigation(() => setActive(settingsTabFromHash(getCurrentLocation())))
   }, [])
   useEffect(() => { setVisited(previous => previous.has(active) ? previous : new Set([...previous, active])) }, [active])
   useEffect(() => {
@@ -37,7 +36,7 @@ export function SettingsTabs({ panels }: { panels: Record<SettingsTabId, ReactNo
   function select(tab: SettingsTabId): void {
     if (active === tab) return
     setActive(tab)
-    window.location.hash = `#/cai-dat?tab=${tab}`
+    navigateTo(`/cai-dat?tab=${tab}`)
   }
   return <>
     <div className="settings-tabs" role="tablist" aria-label={t('settings.title')} ref={strip}>

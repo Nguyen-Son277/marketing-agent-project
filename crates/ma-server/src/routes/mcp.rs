@@ -482,7 +482,7 @@ async fn mcp_oauth_callback(
     }
     let base = state.config.public_base_url.as_deref().unwrap_or("");
     Ok(Redirect::temporary(&format!(
-        "{base}/#/cai-dat?tab=mcp&mcp_oauth=success"
+        "{base}/cai-dat?tab=mcp&mcp_oauth=success"
     )))
 }
 

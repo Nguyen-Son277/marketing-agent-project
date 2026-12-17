@@ -1,5 +1,5 @@
 /**
- * Interactive 3D AI Office Campus screen (`#/van-phong`).
+ * Interactive 3D AI Office Campus screen (`/van-phong`).
  * Renders the isometric 3D/2D office floorplan, live agent activity and
  * exchanges, camera controls, task dispatch drawer, and agent desk modal.
  */
@@ -9,6 +9,7 @@ import { arrangeOfficeRooms } from '../components/office/office-motion.ts'
 import { useOfficeMotion, useReducedOfficeMotion } from '../components/office/useOfficeMotion.ts'
 import { api } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { getRouteSearchParams, getRouteSlug, navigateTo } from '../lib/router.ts'
 import { useOfficeRealtime, type OfficeLiveTelemetryEvent } from '../lib/useOfficeRealtime.ts'
 import { OfficeCampusCanvas } from '../components/office/OfficeCampusCanvas.tsx'
 import { OfficeWorkflowCanvas } from '../components/office/OfficeWorkflowCanvas.tsx'
@@ -31,10 +32,8 @@ const VIEW_MODE_STORAGE_KEY = 'ma_office_view_mode'
 
 function readInitialViewMode(): OfficeViewMode {
   if (typeof window !== 'undefined') {
-    const clean = window.location.hash.replace(/^#\/?/, '')
-    const [path, query = ''] = clean.split('?')
-    if (path === 'van-phong') {
-      const param = new URLSearchParams(query).get('view')
+    if (getRouteSlug() === 'van-phong') {
+      const param = getRouteSearchParams().get('view')
       if (param === 'workflow' || param === 'campus' || param === 'floorplan') return param
     }
     try {
@@ -91,10 +90,8 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
     } catch {
       // Ignore storage errors.
     }
-    const nextHash = next === 'workflow' ? '#/van-phong' : `#/van-phong?view=${next}`
-    if (window.location.hash !== nextHash) {
-      history.replaceState(null, '', nextHash)
-    }
+    const nextPath = next === 'workflow' ? '/van-phong' : `/van-phong?view=${next}`
+    navigateTo(nextPath, { replace: true })
   }, [])
 
   // Selected agent and overlays
@@ -254,7 +251,7 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
 
   const handleOpenBlockedTask = useCallback(
     (taskId: string) => {
-      window.location.hash = `#/cong-viec?task=${encodeURIComponent(taskId)}`
+      navigateTo(`/cong-viec?task=${encodeURIComponent(taskId)}`)
       onNavigate?.('cong-viec')
     },
     [onNavigate],
