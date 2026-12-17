@@ -5,8 +5,8 @@
 //! for a `PASS` / `REVISE` judgment, with a deterministic pass-with-warnings fallback if
 //! the model call fails.
 
-use regex::Regex;
 use ma_llm::outbound::LlmClient as Client;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use ma_db::Repos;
@@ -68,8 +68,9 @@ pub fn mechanical_checks(summary: &DispatchSummary) -> Vec<ReviewIssue> {
                 kind: "missing_artifact",
                 severity: "major",
                 task_title: outcome.title.clone(),
-                detail: "Task reported completion without artifacts and with an overly short result."
-                    .to_string(),
+                detail:
+                    "Task reported completion without artifacts and with an overly short result."
+                        .to_string(),
             });
         }
     }
@@ -131,7 +132,10 @@ pub fn recoverable_task_issues(summary: &DispatchSummary) -> Vec<(String, String
         if blocked_or_cancelled.contains(issue.task_title.as_str()) {
             continue;
         }
-        if matches!(issue.kind, "failed_task" | "missing_artifact" | "no_sources") {
+        if matches!(
+            issue.kind,
+            "failed_task" | "missing_artifact" | "no_sources"
+        ) {
             grouped
                 .entry(issue.task_title)
                 .or_default()
@@ -229,7 +233,10 @@ async fn ask_leader_to_judge(
                 .as_ref()
                 .map(|r| format!(" · {} steps · {:.4} USD", r.steps, r.usage.cost_usd))
                 .unwrap_or_default();
-            format!("- {} ({}) — {}{}", o.title, o.assignee_role, o.status, run_info)
+            format!(
+                "- {} ({}) — {}{}",
+                o.title, o.assignee_role, o.status, run_info
+            )
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -362,6 +369,8 @@ mod tests {
         let src = source_checks(&summary);
         assert_eq!(src.len(), 1);
         assert_eq!(src[0].kind, "no_sources");
-        assert!(has_source_evidence("According to https://example.com/report"));
+        assert!(has_source_evidence(
+            "According to https://example.com/report"
+        ));
     }
 }

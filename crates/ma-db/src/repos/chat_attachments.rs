@@ -40,7 +40,9 @@ impl ChatAttachmentsRepo {
         extracted_text: Option<&str>,
     ) -> AppResult<ChatAttachmentView> {
         if bytes.is_empty() || bytes.len() > CHAT_ATTACHMENT_MAX_BYTES {
-            return Err(AppError::validation("Attachment size must be between 1 byte and 10 MiB."));
+            return Err(AppError::validation(
+                "Attachment size must be between 1 byte and 10 MiB.",
+            ));
         }
         let cutoff = (Utc::now() - Duration::hours(24)).to_rfc3339();
         let id = new_id();
@@ -139,7 +141,9 @@ impl ChatAttachmentsRepo {
             return Ok(Vec::new());
         }
         if attachment_ids.len() > CHAT_ATTACHMENT_MAX_FILES {
-            return Err(AppError::validation("Too many attachments for a single turn."));
+            return Err(AppError::validation(
+                "Too many attachments for a single turn.",
+            ));
         }
         self.db.transaction(|conn| {
             let mut records = Vec::with_capacity(attachment_ids.len());

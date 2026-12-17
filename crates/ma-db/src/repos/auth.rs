@@ -193,9 +193,9 @@ impl AuthRepo {
 
     /// Promotes an existing user to approved system administrator and writes an audit log entry.
     pub fn grant_system_admin(&self, email: &str) -> AppResult<UserRecord> {
-        let user = self
-            .find_user_by_email(email)?
-            .ok_or_else(|| AppError::not_found(format!("No registered user with email '{email}'.")))?;
+        let user = self.find_user_by_email(email)?.ok_or_else(|| {
+            AppError::not_found(format!("No registered user with email '{email}'."))
+        })?;
         let now = now_iso();
         self.db.transaction(|conn| {
             conn.execute(
@@ -243,7 +243,9 @@ impl AuthRepo {
             }
             if let Some(q) = query.map(str::trim).filter(|q| !q.is_empty()) {
                 let idx = bind_vals.len() + 1;
-                clauses.push(format!("(lower(email) LIKE ?{idx} OR lower(name) LIKE ?{idx})"));
+                clauses.push(format!(
+                    "(lower(email) LIKE ?{idx} OR lower(name) LIKE ?{idx})"
+                ));
                 bind_vals.push(format!("%{}%", q.to_ascii_lowercase()));
             }
             let where_sql = clauses.join(" AND ");
@@ -460,7 +462,9 @@ impl AuthRepo {
             let mut slug = base_slug.clone();
             let mut suffix = 2u32;
             while conn
-                .query_row("SELECT 1 FROM companies WHERE slug = ?1", [&slug], |_| Ok(1))
+                .query_row("SELECT 1 FROM companies WHERE slug = ?1", [&slug], |_| {
+                    Ok(1)
+                })
                 .optional()
                 .map_err(map_sqlite_err)?
                 .is_some()

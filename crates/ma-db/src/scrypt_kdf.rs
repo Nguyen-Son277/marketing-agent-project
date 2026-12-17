@@ -28,7 +28,9 @@ pub fn scrypt_derive(
     }
     // Guard against excessive memory allocation from malformed stored hashes.
     if n > (1 << 20) || r > 64 || p > 64 {
-        return Err(AppError::validation("scrypt parameters exceed safety bounds."));
+        return Err(AppError::validation(
+            "scrypt parameters exceed safety bounds.",
+        ));
     }
 
     let block_len = 128 * r;

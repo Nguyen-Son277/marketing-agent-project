@@ -15,10 +15,7 @@ use ma_llm::{read_company_limits, OrchestratorLimits};
 use ma_orchestrator::{check_brief, parse_brief};
 
 /// Builds a `ProviderView` JSON object including safe API key hints (never raw secrets) and models.
-pub fn provider_view(
-    repos: &Repos,
-    provider: &LlmProviderRecord,
-) -> AppResult<Value> {
+pub fn provider_view(repos: &Repos, provider: &LlmProviderRecord) -> AppResult<Value> {
     let keys = repos.llm.list_provider_keys(&provider.id, true)?;
     let models = repos.llm.list_models_for_provider(&provider.id, true)?;
     let key_views: Vec<Value> = keys
@@ -397,7 +394,10 @@ pub fn knowledge_doc_view(
         obj.insert("imageDescription".into(), json!(doc.image_description));
     }
     if !doc.image_analysis_status.is_empty() {
-        obj.insert("imageAnalysisStatus".into(), json!(doc.image_analysis_status));
+        obj.insert(
+            "imageAnalysisStatus".into(),
+            json!(doc.image_analysis_status),
+        );
     }
     if doc.image_analysis_error.is_some() {
         obj.insert("imageAnalysisError".into(), json!(doc.image_analysis_error));
@@ -405,7 +405,10 @@ pub fn knowledge_doc_view(
     if let Some(job) = cls_job {
         obj.insert("classificationStatus".into(), json!(job.status));
         obj.insert("classificationError".into(), json!(job.error));
-        obj.insert("classificationNextAttemptAt".into(), json!(job.next_attempt_at));
+        obj.insert(
+            "classificationNextAttemptAt".into(),
+            json!(job.next_attempt_at),
+        );
     }
     Ok(Value::Object(obj))
 }
@@ -426,7 +429,9 @@ pub fn knowledge_list_response(
         *cat_counts.entry(d.category.clone()).or_insert(0) += 1;
     }
 
-    let q_lower = query.map(|q| q.trim().to_ascii_lowercase()).filter(|q| !q.is_empty());
+    let q_lower = query
+        .map(|q| q.trim().to_ascii_lowercase())
+        .filter(|q| !q.is_empty());
     let filtered: Vec<&KbDocumentRecord> = all_docs
         .iter()
         .filter(|d| category.map(|c| d.category == c).unwrap_or(true))

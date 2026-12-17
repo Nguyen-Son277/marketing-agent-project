@@ -46,10 +46,7 @@ pub fn compact_messages(
         return (messages.to_vec(), None);
     }
 
-    let leading_end = messages
-        .iter()
-        .take_while(|m| m.role == "system")
-        .count();
+    let leading_end = messages.iter().take_while(|m| m.role == "system").count();
     let leading = &messages[..leading_end];
     let body = &messages[leading_end..];
     if body.len() <= 2 {
@@ -124,7 +121,10 @@ mod tests {
             LlmMessage::text("user", "Initial task brief"),
         ];
         for i in 0..12 {
-            msgs.push(LlmMessage::text("assistant", format!("Step {i}: {}", "x".repeat(400))));
+            msgs.push(LlmMessage::text(
+                "assistant",
+                format!("Step {i}: {}", "x".repeat(400)),
+            ));
             msgs.push(LlmMessage {
                 role: "tool".into(),
                 content: format!("Result {i}: {}", "y".repeat(400)),

@@ -234,7 +234,8 @@ fn is_role_cell(cell: &str) -> bool {
 /// or whether an optional sequential numbering column (`1, 2, 3, ...`) is present.
 pub fn parse_plan_table(markdown: &str) -> Vec<PlanRow> {
     let sep_re = Regex::new(r"^:?-{2,}:?$").unwrap();
-    let header_title_re = Regex::new(r"(?i)^(công việc|việc|task|hạng mục|nội dung|mục tiêu)$").unwrap();
+    let header_title_re =
+        Regex::new(r"(?i)^(công việc|việc|task|hạng mục|nội dung|mục tiêu)$").unwrap();
     let digits_re = Regex::new(r"^\d+$").unwrap();
 
     let mut raw_rows: Vec<(Vec<String>, usize)> = Vec::new();
@@ -413,9 +414,10 @@ where
                     if clean.is_empty() {
                         continue;
                     }
-                    if let Some(hit) = titles.iter().find(|t| {
-                        *t == clean || (clean.chars().count() >= 4 && t.contains(clean))
-                    }) {
+                    if let Some(hit) = titles
+                        .iter()
+                        .find(|t| *t == clean || (clean.chars().count() >= 4 && t.contains(clean)))
+                    {
                         if hit != &row.title && seen.insert(hit.clone()) {
                             resolved.push(hit.clone());
                         }
@@ -439,8 +441,7 @@ where
 pub fn topological_order(tasks: &[PlannedTaskInput]) -> Option<Vec<PlannedTaskInput>> {
     let by_title: HashMap<&str, &PlannedTaskInput> =
         tasks.iter().map(|t| (t.title.as_str(), t)).collect();
-    let mut in_degree: HashMap<&str, usize> =
-        tasks.iter().map(|t| (t.title.as_str(), 0)).collect();
+    let mut in_degree: HashMap<&str, usize> = tasks.iter().map(|t| (t.title.as_str(), 0)).collect();
     let mut dependents: HashMap<&str, Vec<&str>> = HashMap::new();
 
     for task in tasks {
@@ -658,19 +659,13 @@ mod tests {
         assert_eq!(rows[1].depends_on, vec!["Nghiên cứu từ khóa ngành SaaS"]);
         assert_eq!(
             rows[2].depends_on,
-            vec![
-                "Nghiên cứu từ khóa ngành SaaS",
-                "Audit kỹ thuật website"
-            ]
+            vec!["Nghiên cứu từ khóa ngành SaaS", "Audit kỹ thuật website"]
         );
     }
 
     #[test]
     fn validates_dag_and_rejects_cycles() {
-        let available = vec![
-            "market-research".to_string(),
-            "content-writer".to_string(),
-        ];
+        let available = vec!["market-research".to_string(), "content-writer".to_string()];
         let cyclic = vec![
             PlannedTaskInput {
                 title: "Task A".into(),

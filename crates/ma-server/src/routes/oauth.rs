@@ -159,7 +159,10 @@ async fn oauth_start(
 ) -> ApiResult<Redirect> {
     let user = require_auth_user(&ext, &headers)?;
     let company_id = q.company_id.filter(|s| !s.is_empty()).ok_or_else(|| {
-        ApiError::from_headers(AppError::validation("Missing companyId query param."), &headers)
+        ApiError::from_headers(
+            AppError::validation("Missing companyId query param."),
+            &headers,
+        )
     })?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
@@ -257,7 +260,10 @@ async fn oauth_callback(
 ) -> ApiResult<Redirect> {
     let prov = validate_provider(&provider, &headers)?;
     let raw_state = q.state.filter(|s| !s.is_empty()).ok_or_else(|| {
-        ApiError::from_headers(AppError::validation("OAuth callback missing state."), &headers)
+        ApiError::from_headers(
+            AppError::validation("OAuth callback missing state."),
+            &headers,
+        )
     })?;
     let consumed = state
         .repos
@@ -308,7 +314,10 @@ async fn oauth_callback(
         ("client_secret", app.client_secret.as_str()),
         ("redirect_uri", consumed.redirect_uri.as_str()),
         ("grant_type", "authorization_code"),
-        ("code_verifier", consumed.code_verifier.as_deref().unwrap_or("")),
+        (
+            "code_verifier",
+            consumed.code_verifier.as_deref().unwrap_or(""),
+        ),
     ];
     let resp = state.client.post(token_url).form(&params).send().await;
     let Ok(resp) = resp else {
@@ -351,7 +360,14 @@ async fn oauth_callback(
         .flatten();
     let mut cfg = existing
         .as_ref()
-        .and_then(|e| state.repos.accounting.decrypt_integration_config(e).ok().flatten())
+        .and_then(|e| {
+            state
+                .repos
+                .accounting
+                .decrypt_integration_config(e)
+                .ok()
+                .flatten()
+        })
         .and_then(|v| v.as_object().cloned())
         .unwrap_or_default();
     cfg.insert("authMode".into(), json!("oauth"));

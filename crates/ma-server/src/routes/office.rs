@@ -36,12 +36,18 @@ pub fn routes() -> Router<AppState> {
             "/api/companies/{company_id}/office/desks/{role}/ping",
             post(ping_desk),
         )
-        .route("/api/companies/{company_id}/office/tasks", get(office_tasks))
+        .route(
+            "/api/companies/{company_id}/office/tasks",
+            get(office_tasks),
+        )
         .route(
             "/api/companies/{company_id}/office/dispatch",
             post(dispatch_task),
         )
-        .route("/api/companies/{company_id}/office/stream", get(office_stream))
+        .route(
+            "/api/companies/{company_id}/office/stream",
+            get(office_stream),
+        )
 }
 
 #[derive(Deserialize)]
@@ -123,16 +129,12 @@ async fn office_tasks(
         .into_iter()
         .map(|p| (p.agent_def_id.clone(), p))
         .collect();
-    let role_filter_def = q
-        .role
-        .as_deref()
-        .filter(|r| !r.is_empty())
-        .and_then(|r| {
-            defs_by_id
-                .values()
-                .find(|d| d.role == r)
-                .map(|d| d.id.clone())
-        });
+    let role_filter_def = q.role.as_deref().filter(|r| !r.is_empty()).and_then(|r| {
+        defs_by_id
+            .values()
+            .find(|d| d.role == r)
+            .map(|d| d.id.clone())
+    });
 
     let tasks = state
         .repos

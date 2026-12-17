@@ -78,11 +78,11 @@ pub fn resolve_model_chain(
             &mut seen_ids,
             &mut raw_candidates,
         )?;
-    } else if let Some(route) = repos.llm.find_route(
-        &agent.company_id,
-        &agent.agent_def.id,
-        &agent.preset.tier,
-    )? {
+    } else if let Some(route) =
+        repos
+            .llm
+            .find_route(&agent.company_id, &agent.agent_def.id, &agent.preset.tier)?
+    {
         push_model_fk(
             &route.model_fk,
             route

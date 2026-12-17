@@ -2,6 +2,6 @@
 
 pub mod inbound_mcp;
 pub mod office;
-pub mod skills;
 pub(crate) mod sheets;
+pub mod skills;
 pub mod view_mappers;

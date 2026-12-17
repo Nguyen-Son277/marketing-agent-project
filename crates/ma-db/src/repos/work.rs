@@ -327,9 +327,11 @@ impl WorkRepo {
     /// Resolves the owning `company_id` for a task ID.
     pub fn task_company_id(&self, task_id: &str) -> AppResult<Option<String>> {
         self.db.with_conn(|conn| {
-            conn.query_row("SELECT company_id FROM tasks WHERE id = ?1", [task_id], |r| {
-                r.get(0)
-            })
+            conn.query_row(
+                "SELECT company_id FROM tasks WHERE id = ?1",
+                [task_id],
+                |r| r.get(0),
+            )
             .optional()
             .map_err(map_sqlite_err)
         })

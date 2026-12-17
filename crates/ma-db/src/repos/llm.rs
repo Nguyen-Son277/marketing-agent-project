@@ -409,10 +409,7 @@ impl LlmRepo {
     }
 
     /// Resolves all enabled decrypted keys for a provider in priority order.
-    pub fn resolve_provider_keys(
-        &self,
-        provider_id: &str,
-    ) -> AppResult<Vec<ResolvedProviderKey>> {
+    pub fn resolve_provider_keys(&self, provider_id: &str) -> AppResult<Vec<ResolvedProviderKey>> {
         let rows = self.db.with_conn(|conn| {
             let mut stmt = conn
                 .prepare(

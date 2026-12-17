@@ -114,10 +114,12 @@ impl ToolRegistry {
             .collect();
 
         // Automatically expose `skill_read` when any granted skill carries reference files.
-        let has_refs = agent
-            .skills
-            .iter()
-            .any(|s| s.references.as_ref().map(|r| !r.is_empty()).unwrap_or(false));
+        let has_refs = agent.skills.iter().any(|s| {
+            s.references
+                .as_ref()
+                .map(|r| !r.is_empty())
+                .unwrap_or(false)
+        });
         if has_refs {
             out.push(ToolCatalogItem {
                 name: "skill_read".to_string(),
@@ -188,17 +190,32 @@ impl ToolRegistry {
             "kb_search" => self.tool_kb_search(args, ctx).await,
             "kb_read" => self.tool_kb_read(args, ctx),
             "kb_write" => self.tool_kb_write(args, ctx).await,
-            "content_tracker_read" => {
-                crate::content_tracker::execute_content_tracker_read(&self.repos, &ctx.company_id, args)
-            }
+            "content_tracker_read" => crate::content_tracker::execute_content_tracker_read(
+                &self.repos,
+                &ctx.company_id,
+                args,
+            ),
             "gsc_query" => {
-                crate::gsc::execute_gsc_query(&self.client, &self.repos, &ctx.company_id, args).await
+                crate::gsc::execute_gsc_query(&self.client, &self.repos, &ctx.company_id, args)
+                    .await
             }
             "gsc_inspect_url" => {
-                crate::gsc::execute_gsc_inspect_url(&self.client, &self.repos, &ctx.company_id, args).await
+                crate::gsc::execute_gsc_inspect_url(
+                    &self.client,
+                    &self.repos,
+                    &ctx.company_id,
+                    args,
+                )
+                .await
             }
             "gsc_opportunities" => {
-                crate::gsc::execute_gsc_opportunities(&self.client, &self.repos, &ctx.company_id, args).await
+                crate::gsc::execute_gsc_opportunities(
+                    &self.client,
+                    &self.repos,
+                    &ctx.company_id,
+                    args,
+                )
+                .await
             }
             "files_list" => self.tool_files_list(args, ctx),
             "files_read" => self.tool_files_read(args, ctx),
@@ -269,7 +286,9 @@ impl ToolRegistry {
             .repos
             .knowledge
             .find_document(&ctx.company_id, &path)?
-            .ok_or_else(|| AppError::not_found(format!("Knowledge document '{path}' not found.")))?;
+            .ok_or_else(|| {
+                AppError::not_found(format!("Knowledge document '{path}' not found."))
+            })?;
         if !ctx.agent.knowledge_read.iter().any(|c| c == &doc.category) {
             return Err(AppError::forbidden(format!(
                 "Agent '{}' cannot read knowledge category '{}'.",
@@ -339,7 +358,10 @@ impl ToolRegistry {
         )?;
         let _ = embed_chunks(&self.repos, &self.embeddings, &ctx.company_id, &stored).await;
         Ok(ToolOutput {
-            content: format!("Saved knowledge document '{}' (version {}).", doc.path, doc.version),
+            content: format!(
+                "Saved knowledge document '{}' (version {}).",
+                doc.path, doc.version
+            ),
             is_error: false,
             data: Some(json!({ "id": doc.id, "path": doc.path, "version": doc.version })),
         })
@@ -353,7 +375,9 @@ impl ToolRegistry {
                 comp,
                 Component::ParentDir | Component::RootDir | Component::Prefix(_)
             ) {
-                return Err(AppError::forbidden("Path traversal outside company workspace is forbidden."));
+                return Err(AppError::forbidden(
+                    "Path traversal outside company workspace is forbidden.",
+                ));
             }
         }
         Ok(root.join(candidate))
@@ -496,7 +520,11 @@ impl ToolRegistry {
         })
     }
 
-    async fn tool_firecrawl_search(&self, args: &Value, ctx: &ToolContext) -> AppResult<ToolOutput> {
+    async fn tool_firecrawl_search(
+        &self,
+        args: &Value,
+        ctx: &ToolContext,
+    ) -> AppResult<ToolOutput> {
         let query = str_arg(args, "query")?;
         let (base_url, api_key) = self.require_firecrawl(&ctx.company_id)?;
         assert_public_url(&base_url, false).await?;
@@ -517,7 +545,11 @@ impl ToolRegistry {
         })
     }
 
-    async fn tool_firecrawl_scrape(&self, args: &Value, ctx: &ToolContext) -> AppResult<ToolOutput> {
+    async fn tool_firecrawl_scrape(
+        &self,
+        args: &Value,
+        ctx: &ToolContext,
+    ) -> AppResult<ToolOutput> {
         let url_str = str_arg(args, "url")?;
         let _ = assert_public_url(&url_str, false).await?;
         let (base_url, api_key) = self.require_firecrawl(&ctx.company_id)?;
@@ -602,14 +634,43 @@ impl ToolRegistry {
             .decrypt_integration_config(&integration)?
             .ok_or_else(|| AppError::needs_configuration("Missing SMTP config."))?;
         let smtp = SmtpConfig {
-            host: cfg_val.get("host").and_then(Value::as_str).unwrap_or("").to_string(),
+            host: cfg_val
+                .get("host")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             port: cfg_val.get("port").and_then(Value::as_u64).unwrap_or(587) as u16,
-            username: cfg_val.get("user").or_else(|| cfg_val.get("username")).and_then(Value::as_str).unwrap_or("").to_string(),
-            password: cfg_val.get("pass").or_else(|| cfg_val.get("password")).and_then(Value::as_str).unwrap_or("").to_string(),
-            from: cfg_val.get("from").and_then(Value::as_str).unwrap_or("").to_string(),
-            secure: cfg_val.get("secure").and_then(Value::as_bool).unwrap_or(false),
+            username: cfg_val
+                .get("user")
+                .or_else(|| cfg_val.get("username"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            password: cfg_val
+                .get("pass")
+                .or_else(|| cfg_val.get("password"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            from: cfg_val
+                .get("from")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            secure: cfg_val
+                .get("secure")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         };
-        send_smtp_email(&smtp, &EmailPayload { to: to.clone(), subject, body }).await?;
+        send_smtp_email(
+            &smtp,
+            &EmailPayload {
+                to: to.clone(),
+                subject,
+                body,
+            },
+        )
+        .await?;
         Ok(ToolOutput {
             content: format!("Email sent to {to}."),
             is_error: false,

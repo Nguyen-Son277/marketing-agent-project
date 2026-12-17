@@ -36,8 +36,13 @@ pub use planner::{
     plan_levels, resolve_role, topological_order, validate_plan, PlanResult, PlanRow, PlannedTask,
     PlannedTaskInput,
 };
-pub use reporter::{compose_report, first_sentence, persist_report, BuildReportInput, ReportResult};
-pub use review::{has_source_evidence, mechanical_checks, review_outcomes, source_checks, ReviewDecision, ReviewIssue};
+pub use reporter::{
+    compose_report, first_sentence, persist_report, BuildReportInput, ReportResult,
+};
+pub use review::{
+    has_source_evidence, mechanical_checks, review_outcomes, source_checks, ReviewDecision,
+    ReviewIssue,
+};
 pub use service::{
     ConversationOrchestrator, LeaderTurnResult, RunPlanResult, SendMessageInput,
     WorkflowConversationHeader, WorkflowDependencyEdge, WorkflowRunNode, WorkflowSnapshotResponse,

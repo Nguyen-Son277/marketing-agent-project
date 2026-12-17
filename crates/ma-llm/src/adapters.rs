@@ -10,9 +10,7 @@ use serde_json::{json, Value};
 use ma_core::{AppError, AppErrorCode, AppResult};
 use ma_db::LlmProviderRecord;
 
-use crate::types::{
-    LlmChatRequest, LlmChatResponse, LlmToolCall, LlmUsage, RemoteModelEntry,
-};
+use crate::types::{LlmChatRequest, LlmChatResponse, LlmToolCall, LlmUsage, RemoteModelEntry};
 
 const MAX_SSE_FRAME_BYTES: usize = 8 * 1024 * 1024;
 const DEFAULT_ANTHROPIC_MAX_TOKENS: i64 = 4096;
@@ -85,10 +83,10 @@ pub async fn probe_provider_models(
     let status = resp.status().as_u16();
     let body_text = resp.text().await.unwrap_or_default();
     if !(200..300).contains(&status) {
-        return Err(
-            AppError::provider_error(format!("Provider returned HTTP {status}: {body_text}"))
-                .with_details(json!({ "status": status })),
-        );
+        return Err(AppError::provider_error(format!(
+            "Provider returned HTTP {status}: {body_text}"
+        ))
+        .with_details(json!({ "status": status })));
     }
     let parsed: Value = serde_json::from_str(&body_text)
         .map_err(|e| AppError::provider_error(format!("Invalid JSON from /models: {e}")))?;
@@ -118,7 +116,10 @@ async fn complete_openai_compatible(
     request: &LlmChatRequest,
     mut on_text_delta: Option<TextDeltaCallback<'_>>,
 ) -> AppResult<LlmChatResponse> {
-    let url = format!("{}/chat/completions", provider.base_url.trim_end_matches('/'));
+    let url = format!(
+        "{}/chat/completions",
+        provider.base_url.trim_end_matches('/')
+    );
     let extra: Value = provider
         .extra_json
         .as_deref()
@@ -277,7 +278,9 @@ async fn complete_openai_compatible(
         }
         buffer.push_str(&part);
         if buffer.len() > MAX_SSE_FRAME_BYTES {
-            return Err(AppError::provider_error("SSE frame exceeded 8 MiB safety limit."));
+            return Err(AppError::provider_error(
+                "SSE frame exceeded 8 MiB safety limit.",
+            ));
         }
 
         while let Some(pos) = buffer.find('\n') {

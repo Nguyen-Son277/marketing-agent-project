@@ -26,7 +26,10 @@ pub fn routes() -> Router<AppState> {
             patch(update_site).delete(delete_site),
         )
         .route(&format!("{base}/sites/{{site_id}}/test"), post(test_site))
-        .route(&format!("{base}/sites/{{site_id}}/events"), get(site_events))
+        .route(
+            &format!("{base}/sites/{{site_id}}/events"),
+            get(site_events),
+        )
         .route(
             &format!("{base}/sites/{{site_id}}/resources"),
             get(list_resources),

@@ -85,9 +85,12 @@ async fn process_classification_job(
         .knowledge
         .find_document_by_id(company_id, document_id)?
     else {
-        repos
-            .knowledge
-            .finish_classification_job(job_id, "failed", Some("Document deleted"), None)?;
+        repos.knowledge.finish_classification_job(
+            job_id,
+            "failed",
+            Some("Document deleted"),
+            None,
+        )?;
         return Ok(());
     };
     let content = doc.content.clone().unwrap_or_default();

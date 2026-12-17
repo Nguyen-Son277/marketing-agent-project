@@ -73,7 +73,10 @@ pub async fn list_wordpress_resources(
     resource: &str,
     search: Option<&str>,
 ) -> AppResult<Vec<Value>> {
-    if !matches!(resource, "posts" | "pages" | "media" | "categories" | "tags") {
+    if !matches!(
+        resource,
+        "posts" | "pages" | "media" | "categories" | "tags"
+    ) {
         return Err(AppError::validation(
             "Unsupported WordPress resource. Use posts, pages, media, categories, or tags.",
         ));
@@ -89,7 +92,10 @@ pub async fn list_wordpress_resources(
     let mut url = format!("{base}/wp-json/wp/v2/{resource}?per_page=25");
     if let Some(q) = search.map(str::trim).filter(|s| !s.is_empty()) {
         url.push_str("&search=");
-        url.push_str(&percent_encoding::utf8_percent_encode(q, percent_encoding::NON_ALPHANUMERIC).to_string());
+        url.push_str(
+            &percent_encoding::utf8_percent_encode(q, percent_encoding::NON_ALPHANUMERIC)
+                .to_string(),
+        );
     }
     let resp = client
         .get(&url)
@@ -112,7 +118,11 @@ pub async fn list_wordpress_resources(
             let id = entry.get("id").and_then(Value::as_i64)?;
             let title = entry
                 .get("title")
-                .and_then(|t| t.get("rendered").and_then(Value::as_str).or_else(|| t.as_str()))
+                .and_then(|t| {
+                    t.get("rendered")
+                        .and_then(Value::as_str)
+                        .or_else(|| t.as_str())
+                })
                 .or_else(|| entry.get("name").and_then(Value::as_str))
                 .unwrap_or("")
                 .to_string();
@@ -193,7 +203,9 @@ async fn execute_wordpress_job(
         .wordpress
         .find_site(&job.company_id, &job.site_id)?
         .ok_or_else(|| AppError::not_found("WordPress site not found."))?;
-    let password = repos.wordpress.decrypt_password(&job.company_id, &job.site_id)?;
+    let password = repos
+        .wordpress
+        .decrypt_password(&job.company_id, &job.site_id)?;
     let _ = assert_public_url(&site.url, true).await?;
 
     // Production destructive mutations require owner/admin approval hash before executing.
@@ -244,8 +256,8 @@ async fn execute_wordpress_job(
             "WordPress returned HTTP {status}: {body_text}"
         )));
     }
-    let result: Value = serde_json::from_str(&body_text)
-        .unwrap_or_else(|_| json!({ "raw": body_text }));
+    let result: Value =
+        serde_json::from_str(&body_text).unwrap_or_else(|_| json!({ "raw": body_text }));
     repos
         .wordpress
         .finish_job(&job.id, "succeeded", None, Some(&result), None, None)?;

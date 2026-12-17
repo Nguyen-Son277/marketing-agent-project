@@ -109,7 +109,9 @@ impl NotificationsRepo {
         cursor: Option<&str>,
     ) -> AppResult<(Vec<NotificationItem>, Option<String>)> {
         if !(1..=100).contains(&limit) {
-            return Err(AppError::validation("limit must be an integer from 1 to 100"));
+            return Err(AppError::validation(
+                "limit must be an integer from 1 to 100",
+            ));
         }
         let decoded_cursor: Option<(String, String)> = match cursor {
             Some(c) if !c.is_empty() => {
@@ -139,7 +141,10 @@ impl NotificationsRepo {
                     )
                     .map_err(map_sqlite_err)?;
                 let iter = stmt
-                    .query_map(params![company_id, user_id, cur_at, cur_id, fetch], row_to_item)
+                    .query_map(
+                        params![company_id, user_id, cur_at, cur_id, fetch],
+                        row_to_item,
+                    )
                     .map_err(map_sqlite_err)?;
                 let mut out = Vec::new();
                 for r in iter {

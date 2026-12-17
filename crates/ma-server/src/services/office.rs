@@ -571,7 +571,12 @@ pub fn get_agent_desk_detail(company_id: &str, role: &str, repos: &Repos) -> App
         .unwrap_or_default();
     let skill_names = preset
         .as_ref()
-        .map(|p| repos.team.list_preset_skill_names(&p.id).unwrap_or_default())
+        .map(|p| {
+            repos
+                .team
+                .list_preset_skill_names(&p.id)
+                .unwrap_or_default()
+        })
         .unwrap_or_default();
     let all_skills: HashMap<String, ma_db::AgentSkillRecord> = repos
         .team

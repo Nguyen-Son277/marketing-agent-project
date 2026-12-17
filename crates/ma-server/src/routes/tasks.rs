@@ -308,10 +308,7 @@ async fn run_task(
         .map_err(|e| ApiError::from_headers(e, &headers))?
         .ok_or_else(|| ApiError::from_headers(AppError::not_found("Task not found."), &headers))?;
 
-    if matches!(
-        task.status.as_str(),
-        "in_progress" | "done" | "cancelled"
-    ) {
+    if matches!(task.status.as_str(), "in_progress" | "done" | "cancelled") {
         return Err(ApiError::from_headers(
             AppError::conflict(format!(
                 "Task cannot be run while in '{}' status.",
@@ -469,10 +466,7 @@ async fn respond_task(
         .map_err(|e| ApiError::from_headers(e, &headers))?
         .ok_or_else(|| ApiError::from_headers(AppError::not_found("Task not found."), &headers))?;
 
-    if matches!(
-        task.status.as_str(),
-        "in_progress" | "done" | "cancelled"
-    ) {
+    if matches!(task.status.as_str(), "in_progress" | "done" | "cancelled") {
         return Err(ApiError::from_headers(
             AppError::conflict(format!(
                 "Task cannot accept clarification while in '{}' status.",

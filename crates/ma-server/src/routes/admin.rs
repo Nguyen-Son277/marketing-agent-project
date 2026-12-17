@@ -10,9 +10,7 @@ use serde_json::json;
 
 use ma_core::AppError;
 
-use crate::http::{
-    assert_same_origin_for_config, require_system_admin, ApiError, ApiResult,
-};
+use crate::http::{assert_same_origin_for_config, require_system_admin, ApiError, ApiResult};
 use crate::state::AppState;
 
 /// Registers admin approval endpoints.
@@ -58,7 +56,12 @@ async fn list_users(
     let (users, total) = state
         .repos
         .auth
-        .list_users_for_admin(Some(status), if q.is_empty() { None } else { Some(q) }, page, page_size)
+        .list_users_for_admin(
+            Some(status),
+            if q.is_empty() { None } else { Some(q) },
+            page,
+            page_size,
+        )
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     Ok(Json(json!({
         "users": users,

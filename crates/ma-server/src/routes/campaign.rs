@@ -22,7 +22,10 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/agencies", get(list_agencies).post(create_agency))
         .route("/api/agencies/{agency_id}", get(get_agency))
-        .route("/api/agencies/{agency_id}/clients", post(link_agency_client))
+        .route(
+            "/api/agencies/{agency_id}/clients",
+            post(link_agency_client),
+        )
         .route(
             "/api/companies/{company_id}/campaign-loop",
             get(campaign_loop_overview),
@@ -165,7 +168,9 @@ async fn get_agency(
     let agency = agencies
         .into_iter()
         .find(|a| a.id == agency_id)
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Agency not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("Agency not found."), &headers)
+        })?;
     let clients = state
         .repos
         .campaign
@@ -187,7 +192,9 @@ async fn link_agency_client(
         .campaign
         .agency_role(&agency_id, &user.id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Agency not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("Agency not found."), &headers)
+        })?;
     require_manage(&agency_role, &headers)?;
     let company_role = require_membership(&state.repos, &body.company_id, &user, &headers)?;
     require_manage(&company_role, &headers)?;

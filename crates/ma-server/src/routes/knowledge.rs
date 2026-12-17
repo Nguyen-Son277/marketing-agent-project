@@ -58,8 +58,14 @@ pub fn routes() -> Router<AppState> {
                 .patch(update_document_metadata)
                 .delete(delete_document),
         )
-        .route(&format!("{base}/{{doc_id}}/original"), get(download_original))
-        .route(&format!("{base}/{{doc_id}}/download"), get(download_original))
+        .route(
+            &format!("{base}/{{doc_id}}/original"),
+            get(download_original),
+        )
+        .route(
+            &format!("{base}/{{doc_id}}/download"),
+            get(download_original),
+        )
         .route(
             &format!("{base}/{{doc_id}}/image-metadata"),
             patch(update_image_metadata),
@@ -490,7 +496,10 @@ async fn download_original(
             } else {
                 format!(
                     "attachment; filename*=UTF-8''{}",
-                    percent_encoding::utf8_percent_encode(&name, percent_encoding::NON_ALPHANUMERIC)
+                    percent_encoding::utf8_percent_encode(
+                        &name,
+                        percent_encoding::NON_ALPHANUMERIC
+                    )
                 )
             };
             return Ok((
@@ -525,7 +534,10 @@ async fn download_original(
                 header::CONTENT_DISPOSITION,
                 format!(
                     "attachment; filename*=UTF-8''{}.md",
-                    percent_encoding::utf8_percent_encode(&doc.title, percent_encoding::NON_ALPHANUMERIC)
+                    percent_encoding::utf8_percent_encode(
+                        &doc.title,
+                        percent_encoding::NON_ALPHANUMERIC
+                    )
                 ),
             ),
         ],
@@ -718,7 +730,9 @@ async fn run_image_analysis(
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let view = knowledge_doc_view(&state.repos, &updated, false)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
-    Ok(Json(json!({ "document": view, "result": { "description": resp.text.trim() } })))
+    Ok(Json(
+        json!({ "document": view, "result": { "description": resp.text.trim() } }),
+    ))
 }
 
 async fn delete_document(
@@ -831,7 +845,11 @@ fn resolve_effective_classifier_models(
             candidate_fks.push(fk.clone());
         }
         candidate_fks.extend(settings.fallback_model_fks.clone());
-    } else if let Ok(leader) = state.repos.team.resolve_agent(company_id, "marketing-leader") {
+    } else if let Ok(leader) = state
+        .repos
+        .team
+        .resolve_agent(company_id, "marketing-leader")
+    {
         if let Some(m) = leader.model {
             candidate_fks.push(m.id);
         }
@@ -932,7 +950,10 @@ async fn test_classification_settings(
             "message": issues.join(" "),
         })));
     };
-    let label = first.get("label").and_then(Value::as_str).unwrap_or("model");
+    let label = first
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("model");
     Ok(Json(json!({
         "ok": true,
         "message": format!("Classification model '{label}' is configured and ready."),
@@ -1029,7 +1050,13 @@ async fn update_section_category(
     state
         .repos
         .knowledge
-        .update_section_category(&company_id, &doc_id, &section_id, &body.category, Some(body.tags.as_slice()))
+        .update_section_category(
+            &company_id,
+            &doc_id,
+            &section_id,
+            &body.category,
+            Some(body.tags.as_slice()),
+        )
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let doc = state
         .repos

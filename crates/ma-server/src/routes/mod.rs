@@ -3,8 +3,8 @@
 pub mod admin;
 pub mod auth;
 pub mod campaign;
-pub mod content;
 pub mod chat;
+pub mod content;
 pub mod costs_dashboard;
 pub mod gsc;
 pub mod health_static;
@@ -35,7 +35,7 @@ pub fn build_api_routes() -> Router<AppState> {
         .merge(wordpress::routes())
         .merge(notifications::routes())
         .merge(campaign::routes())
-.merge(content::routes())
+        .merge(content::routes())
         .merge(team_tools::routes())
         .merge(skills::routes())
         .merge(knowledge::routes())

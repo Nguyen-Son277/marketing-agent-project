@@ -176,7 +176,16 @@ impl SocialBrowserRepo {
                 "INSERT INTO browser_desktops
                    (id, company_id, name, endpoint, token_enc, token_iv, region, mode, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'human', ?8)",
-                params![id, company_id, name, clean_endpoint, encrypted.enc, encrypted.iv, region, now],
+                params![
+                    id,
+                    company_id,
+                    name,
+                    clean_endpoint,
+                    encrypted.enc,
+                    encrypted.iv,
+                    region,
+                    now
+                ],
             )
             .map_err(map_sqlite_err)?;
             Ok(())
@@ -210,7 +219,15 @@ impl SocialBrowserRepo {
                     "UPDATE browser_desktops
                         SET name = ?1, endpoint = ?2, token_enc = ?3, token_iv = ?4, region = ?5
                       WHERE company_id = ?6 AND id = ?7",
-                    params![next_name, next_ep, enc.enc, enc.iv, next_region, company_id, desktop_id],
+                    params![
+                        next_name,
+                        next_ep,
+                        enc.enc,
+                        enc.iv,
+                        next_region,
+                        company_id,
+                        desktop_id
+                    ],
                 )
                 .map_err(map_sqlite_err)?;
             } else {
@@ -351,7 +368,9 @@ impl SocialBrowserRepo {
             .ok_or_else(|| AppError::not_found("Browser channel not found."))?;
         let next_hosts = allowed_hosts
             .map(|h| serde_json::to_string(h).unwrap_or_else(|_| "[]".to_string()))
-            .unwrap_or_else(|| serde_json::to_string(&cur.allowed_hosts).unwrap_or_else(|_| "[]".to_string()));
+            .unwrap_or_else(|| {
+                serde_json::to_string(&cur.allowed_hosts).unwrap_or_else(|_| "[]".to_string())
+            });
         self.db.with_conn(|conn| {
             conn.execute(
                 "UPDATE browser_channels
@@ -365,7 +384,11 @@ impl SocialBrowserRepo {
                     entry_url.unwrap_or(&cur.entry_url),
                     next_hosts,
                     instructions.unwrap_or(&cur.instructions),
-                    if can_post.unwrap_or(cur.can_post) { 1 } else { 0 },
+                    if can_post.unwrap_or(cur.can_post) {
+                        1
+                    } else {
+                        0
+                    },
                     company_id,
                     channel_id
                 ],
@@ -587,7 +610,17 @@ impl SocialBrowserRepo {
                    (id, company_id, channel_id, content_id, kind, status, instructions,
                     idempotency_key, created_by, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, 'queued', ?6, ?7, ?8, ?9, ?9)",
-                params![id, company_id, channel_id, content_id, kind, instructions, idempotency_key, created_by, now],
+                params![
+                    id,
+                    company_id,
+                    channel_id,
+                    content_id,
+                    kind,
+                    instructions,
+                    idempotency_key,
+                    created_by,
+                    now
+                ],
             )
             .map_err(map_sqlite_err)?;
             Ok(())
@@ -814,9 +847,7 @@ impl SocialBrowserRepo {
                 ));
             }
             let mut stmt = conn
-                .prepare(
-                    "SELECT id FROM browser_assets WHERE company_id = ?1 AND content_id = ?2",
-                )
+                .prepare("SELECT id FROM browser_assets WHERE company_id = ?1 AND content_id = ?2")
                 .map_err(map_sqlite_err)?;
             let asset_ids = stmt
                 .query_map(params![company_id, content_id], |r| r.get::<_, String>(0))

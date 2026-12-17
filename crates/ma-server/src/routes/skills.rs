@@ -45,7 +45,10 @@ pub fn routes() -> Router<AppState> {
             &format!("{item}/test-runs"),
             get(list_test_runs).post(run_skill_trial),
         )
-        .route(&format!("{item}/test-runs/{{trial_id}}"), patch(review_trial))
+        .route(
+            &format!("{item}/test-runs/{{trial_id}}"),
+            patch(review_trial),
+        )
         .layer(DefaultBodyLimit::max(15 * 1024 * 1024))
 }
 
@@ -224,7 +227,10 @@ async fn commit_import(
             .iter()
             .find(|b| b.path == choice.path)
             .ok_or_else(|| {
-                ApiError::from_headers(AppError::validation("Selected SKILL.md not found."), &headers)
+                ApiError::from_headers(
+                    AppError::validation("Selected SKILL.md not found."),
+                    &headers,
+                )
             })?;
         for asset in &bundle.assets {
             state
@@ -368,7 +374,8 @@ async fn patch_skill(
     }
 
     let action = body.action.as_deref().unwrap_or("");
-    let valid_action = (action == "default" && skill.builtin) || (action == "archive" && !skill.builtin);
+    let valid_action =
+        (action == "default" && skill.builtin) || (action == "archive" && !skill.builtin);
     if !valid_action {
         return Err(ApiError::from_headers(
             AppError::validation("Invalid skill action for this skill type."),
@@ -432,7 +439,11 @@ async fn publish_skill_handler(
         Some(&company_id),
         Some(&user.id),
         "skill.publish",
-        Some(&format!("{}@{}", name, updated.version.as_deref().unwrap_or(""))),
+        Some(&format!(
+            "{}@{}",
+            name,
+            updated.version.as_deref().unwrap_or("")
+        )),
         None,
     );
     Ok(Json(updated))
@@ -464,8 +475,14 @@ async fn restore_skill_version(
         body_md: snap.body_md.clone(),
         files: snap.files.clone(),
     };
-    let saved = save_skill_draft(&state.repos, &company_id, &name, &restored, Some(body.revision))
-        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let saved = save_skill_draft(
+        &state.repos,
+        &company_id,
+        &name,
+        &restored,
+        Some(body.revision),
+    )
+    .map_err(|e| ApiError::from_headers(e, &headers))?;
     let _ = state.repos.accounting.write_audit(
         Some(&company_id),
         Some(&user.id),
@@ -616,13 +633,17 @@ async fn run_skill_trial(
     } else if body.version == "default" {
         skill.original.clone()
     } else {
-        skill.versions.iter().find(|v| v.version == body.version).map(|v| SkillDraft {
-            title: v.title.clone(),
-            description: v.description.clone(),
-            category: v.category.clone(),
-            body_md: v.body_md.clone(),
-            files: v.files.clone(),
-        })
+        skill
+            .versions
+            .iter()
+            .find(|v| v.version == body.version)
+            .map(|v| SkillDraft {
+                title: v.title.clone(),
+                description: v.description.clone(),
+                category: v.category.clone(),
+                body_md: v.body_md.clone(),
+                files: v.files.clone(),
+            })
     }
     .ok_or_else(|| {
         ApiError::from_headers(
@@ -759,6 +780,11 @@ async fn run_skill_trial(
         }
     });
 
-    Ok(Sse::new(tokio_stream::wrappers::ReceiverStream::new(rx))
-        .keep_alive(KeepAlive::new().interval(Duration::from_secs(20)).text("ping")))
+    Ok(
+        Sse::new(tokio_stream::wrappers::ReceiverStream::new(rx)).keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(20))
+                .text("ping"),
+        ),
+    )
 }

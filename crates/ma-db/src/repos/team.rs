@@ -205,7 +205,10 @@ impl TeamRepo {
     }
 
     /// Ensures every global `agent_def` has a company preset, default skills, and default tools.
-    pub fn ensure_presets_for_company(&self, company_id: &str) -> AppResult<Vec<AgentPresetRecord>> {
+    pub fn ensure_presets_for_company(
+        &self,
+        company_id: &str,
+    ) -> AppResult<Vec<AgentPresetRecord>> {
         let defs = self.list_agent_defs()?;
         let now = now_iso();
         self.db.transaction(|conn| {

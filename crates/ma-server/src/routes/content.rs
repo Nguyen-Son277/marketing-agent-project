@@ -21,7 +21,10 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route(root, get(list).post(add))
         .route(&format!("{root}/preview"), post(preview))
-        .route(&format!("{root}/{{id}}"), get(cached).patch(update_settings).delete(remove))
+        .route(
+            &format!("{root}/{{id}}"),
+            get(cached).patch(update_settings).delete(remove),
+        )
         .route(&format!("{root}/{{id}}/refresh"), post(refresh))
 }
 

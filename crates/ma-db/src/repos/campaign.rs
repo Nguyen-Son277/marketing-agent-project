@@ -387,12 +387,16 @@ impl CampaignRepo {
         let next_tz = timezone.unwrap_or(&cur.timezone);
         let next_channels = channels
             .map(|c| serde_json::to_string(c).unwrap_or_else(|_| "[]".to_string()))
-            .unwrap_or_else(|| serde_json::to_string(&cur.channels).unwrap_or_else(|_| "[]".to_string()));
+            .unwrap_or_else(|| {
+                serde_json::to_string(&cur.channels).unwrap_or_else(|_| "[]".to_string())
+            });
         let next_posts = max_posts_per_day.unwrap_or(cur.max_posts_per_day).max(0);
         let next_emails = max_emails_per_day.unwrap_or(cur.max_emails_per_day).max(0);
         let next_hosts = allowed_hosts
             .map(|h| serde_json::to_string(h).unwrap_or_else(|_| "[]".to_string()))
-            .unwrap_or_else(|| serde_json::to_string(&cur.allowed_hosts).unwrap_or_else(|_| "[]".to_string()));
+            .unwrap_or_else(|| {
+                serde_json::to_string(&cur.allowed_hosts).unwrap_or_else(|_| "[]".to_string())
+            });
         let next_qs = match quiet_start {
             Some(opt) => opt.map(str::to_string),
             None => cur.quiet_start,
@@ -554,7 +558,11 @@ impl CampaignRepo {
     }
 
     /// Activates a campaign and enqueues `execution_jobs` for each item (per opted-in contact for email).
-    pub fn activate_campaign(&self, company_id: &str, campaign_id: &str) -> AppResult<CampaignView> {
+    pub fn activate_campaign(
+        &self,
+        company_id: &str,
+        campaign_id: &str,
+    ) -> AppResult<CampaignView> {
         let camp = self
             .find_campaign(company_id, campaign_id)?
             .ok_or_else(|| AppError::not_found("Campaign not found."))?;
@@ -898,8 +906,8 @@ impl CampaignRepo {
     pub fn lease_due_jobs(&self, limit: usize, lease_ms: i64) -> AppResult<Vec<ExecutionJobView>> {
         let now = Utc::now();
         let now_s = now.to_rfc3339_opts(SecondsFormat::Millis, true);
-        let lease_until = (now + Duration::milliseconds(lease_ms))
-            .to_rfc3339_opts(SecondsFormat::Millis, true);
+        let lease_until =
+            (now + Duration::milliseconds(lease_ms)).to_rfc3339_opts(SecondsFormat::Millis, true);
         self.db.transaction(|conn| {
             let mut stmt = conn
                 .prepare(
@@ -936,7 +944,11 @@ impl CampaignRepo {
     }
 
     /// Lists metric snapshots for `company_id`.
-    pub fn list_metrics(&self, company_id: &str, limit: usize) -> AppResult<Vec<MetricSnapshotView>> {
+    pub fn list_metrics(
+        &self,
+        company_id: &str,
+        limit: usize,
+    ) -> AppResult<Vec<MetricSnapshotView>> {
         self.db.with_conn(|conn| {
             let mut stmt = conn
                 .prepare(
@@ -948,7 +960,8 @@ impl CampaignRepo {
             let rows = stmt
                 .query_map(params![company_id, limit as i64], |r| {
                     let raw: String = r.get(4)?;
-                    let metrics: Value = serde_json::from_str(&raw).unwrap_or(Value::Object(Default::default()));
+                    let metrics: Value =
+                        serde_json::from_str(&raw).unwrap_or(Value::Object(Default::default()));
                     Ok(MetricSnapshotView {
                         id: r.get(0)?,
                         campaign_item_id: r.get(1)?,

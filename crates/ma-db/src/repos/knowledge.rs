@@ -293,7 +293,11 @@ impl KnowledgeRepo {
     }
 
     /// Finds a document by `(company_id, path)`.
-    pub fn find_document(&self, company_id: &str, path: &str) -> AppResult<Option<KbDocumentRecord>> {
+    pub fn find_document(
+        &self,
+        company_id: &str,
+        path: &str,
+    ) -> AppResult<Option<KbDocumentRecord>> {
         self.db.with_conn(|conn| {
             conn.query_row(
                 "SELECT id, company_id, path, title, category, tags_json, checksum, content,
@@ -1076,7 +1080,11 @@ impl KnowledgeRepo {
     }
 
     /// Lists recent knowledge index jobs for a company.
-    pub fn list_index_jobs(&self, company_id: &str, limit: usize) -> AppResult<Vec<KbIndexJobRecord>> {
+    pub fn list_index_jobs(
+        &self,
+        company_id: &str,
+        limit: usize,
+    ) -> AppResult<Vec<KbIndexJobRecord>> {
         self.db.with_conn(|conn| {
             let mut stmt = conn
                 .prepare(

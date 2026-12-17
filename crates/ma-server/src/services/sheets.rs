@@ -184,7 +184,11 @@ pub(crate) fn parse_sheets_api_json(payload: &Value) -> AppResult<Vec<Tab>> {
         let Some(props) = sheet.get("properties") else {
             continue;
         };
-        if props.get("hidden").and_then(Value::as_bool).unwrap_or(false) {
+        if props
+            .get("hidden")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             continue;
         }
         let Some(name) = props.get("title").and_then(Value::as_str) else {
@@ -313,7 +317,8 @@ pub(crate) async fn read_for_company(
         .accounting
         .find_integration_by_kind(company_id, "google-sheets")
     {
-        if let Ok(Some(Value::Object(mut cfg))) = repos.accounting.decrypt_integration_config(&rec) {
+        if let Ok(Some(Value::Object(mut cfg))) = repos.accounting.decrypt_integration_config(&rec)
+        {
             if let Some(access_token) = cfg
                 .get("accessToken")
                 .and_then(Value::as_str)

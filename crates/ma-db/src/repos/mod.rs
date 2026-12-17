@@ -13,8 +13,8 @@ pub mod notifications;
 pub mod oauth;
 pub mod social_browser;
 pub mod team;
-pub mod work;
 pub mod wordpress;
+pub mod work;
 
 use ma_core::AppResult;
 

@@ -44,7 +44,12 @@ pub fn resolve_locale(accept_language: Option<&str>) -> Locale {
         return Locale::Vi;
     };
     for part in header.split(',') {
-        let lang = part.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let lang = part
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         if lang.starts_with("en") {
             return Locale::En;
         }
@@ -142,9 +147,7 @@ fn lookup_vi(key: &str) -> Option<&'static str> {
 fn lookup_en(key: &str) -> Option<&'static str> {
     Some(match key {
         "errors.auth.accountPending" => "Your account is awaiting admin approval.",
-        "errors.auth.adminOnlyApproval" => {
-            "Admin accounts can only use account approval features."
-        }
+        "errors.auth.adminOnlyApproval" => "Admin accounts can only use account approval features.",
         "errors.generic.internal" => "System error. Please try again.",
         "errors.generic.validation" => "The submitted data is not valid.",
         "errors.generic.notFound" => "The requested resource was not found.",
@@ -177,14 +180,14 @@ fn lookup_en(key: &str) -> Option<&'static str> {
         "errors.provider.noModelForAgent" => {
             "This company has no usable LLM model for agent {{role}}."
         }
-        "errors.provider.apiKeyMissing" => {
-            "Provider {{name}} has no API key. Add one in Settings."
-        }
+        "errors.provider.apiKeyMissing" => "Provider {{name}} has no API key. Add one in Settings.",
         "errors.provider.baseUrlInvalid" => "The base URL for provider {{name}} is not valid.",
         "errors.provider.noToolSupport" => "Model {{label}} does not support tool calling.",
         "errors.tool.notConfigured" => "Tool {{tool}} is not configured for this company.",
         "errors.tool.notGranted" => "Agent {{role}} has not been granted tool {{tool}}.",
-        "errors.tool.hostBlocked" => "Address {{host}} is blocked because it is in a private range.",
+        "errors.tool.hostBlocked" => {
+            "Address {{host}} is blocked because it is in a private range."
+        }
         "errors.kb.readDenied" => {
             "You do not have permission to read the \"{{category}}\" knowledge category."
         }

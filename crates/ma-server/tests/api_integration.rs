@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 use ma_core::{ConfigOverrides, EmbeddingProviderKind, ServerConfig};
-use ma_server::state::AppState;
 use ma_server::build_router;
+use ma_server::state::AppState;
 
 fn test_state() -> AppState {
     let tmp_dir = std::env::temp_dir().join(format!("ma-srv-test-{}", ma_core::new_id()));
@@ -56,8 +56,8 @@ async fn send(
 
     let resp = app.clone().oneshot(req).await.unwrap();
     let status = resp.status();
-    if std::env::var("NODE_ENV").as_deref()==Ok("production") {
-        if let Some(cookie)=resp.headers().get(header::SET_COOKIE) {
+    if std::env::var("NODE_ENV").as_deref() == Ok("production") {
+        if let Some(cookie) = resp.headers().get(header::SET_COOKIE) {
             assert!(cookie.to_str().unwrap().contains("; Secure"));
         }
     }
@@ -70,7 +70,8 @@ async fn send(
     let val = if bytes.is_empty() {
         Value::Null
     } else {
-        serde_json::from_slice(&bytes).unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).to_string()))
+        serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).to_string()))
     };
     (status, set_cookie, val)
 }
@@ -85,7 +86,8 @@ async fn health_auth_approval_isolation_and_daily_reports_removed() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(body["ok"], json!(true));
 
-    let (st, _, status_body) = send(&app, Method::GET, "/api/system/status", None, None, None).await;
+    let (st, _, status_body) =
+        send(&app, Method::GET, "/api/system/status", None, None, None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(status_body["ready"], json!(true));
     assert_eq!(status_body["catalog"]["agentDefs"], json!(11));
@@ -138,7 +140,10 @@ async fn health_auth_approval_isolation_and_daily_reports_removed() {
     )
     .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
-    assert_eq!(err_body["error"]["messageKey"], json!("errors.auth.accountPending"));
+    assert_eq!(
+        err_body["error"]["messageKey"],
+        json!("errors.auth.accountPending")
+    );
     assert_eq!(
         err_body["error"]["message"],
         json!("Your account is awaiting admin approval.")
@@ -370,7 +375,10 @@ async fn core_domain_routes_team_settings_kb_chat_office_skills_campaign() {
     .await;
     assert_eq!(st, StatusCode::CREATED);
     assert_eq!(prov["provider"]["apiKeyConfigured"], json!(true));
-    assert!(prov["provider"]["apiKeyHint"].as_str().unwrap().ends_with("9999"));
+    assert!(prov["provider"]["apiKeyHint"]
+        .as_str()
+        .unwrap()
+        .ends_with("9999"));
     let pid = prov["provider"]["id"].as_str().unwrap();
 
     let (st, _, mdl) = send(
@@ -585,7 +593,12 @@ async fn core_domain_routes_team_settings_kb_chat_office_skills_campaign() {
         })
         .unwrap();
     let session = state.repos.auth.create_session(&employee.id, 1).unwrap();
-    assert!(state.repos.auth.resolve_session(&session.token).unwrap().is_none());
+    assert!(state
+        .repos
+        .auth
+        .resolve_session(&session.token)
+        .unwrap()
+        .is_none());
 
     let (st, emp_cookie, _) = send(
         &app,
@@ -686,7 +699,10 @@ async fn verify_team_models(
     let other = company["company"]["id"].as_str().unwrap();
     let other_path = format!("/api/companies/{other}/team");
     let (_, _, before) = send(app, Method::GET, &other_path, auth, None, None).await;
-    for body in [json!({"modelFk": primary}), json!({"fallbackModelFks": backups})] {
+    for body in [
+        json!({"modelFk": primary}),
+        json!({"fallbackModelFks": backups}),
+    ] {
         let (status, _, _) = send(
             app,
             Method::PATCH,
@@ -949,7 +965,8 @@ fn skill_import_rejects_excess_expansion() {
 }
 
 #[tokio::test]
-async fn phase1_onboarding_readiness_change_password_office_preflight_task_rerun_and_costs_filter() {
+async fn phase1_onboarding_readiness_change_password_office_preflight_task_rerun_and_costs_filter()
+{
     let state = test_state();
     let app = build_router(state.clone());
 
@@ -1266,8 +1283,14 @@ async fn phase1_onboarding_readiness_change_password_office_preflight_task_rerun
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(costs_all["byAgent"][0]["agentRole"], json!("marketing-leader"));
-    assert!(!costs_all["byAgent"][0]["agentName"].as_str().unwrap().is_empty());
+    assert_eq!(
+        costs_all["byAgent"][0]["agentRole"],
+        json!("marketing-leader")
+    );
+    assert!(!costs_all["byAgent"][0]["agentName"]
+        .as_str()
+        .unwrap()
+        .is_empty());
     assert_eq!(costs_all["runs"][0]["agentRole"], json!("marketing-leader"));
     assert!(costs_all["limits"]["dailyCostUsd"].is_number());
 
@@ -1275,7 +1298,10 @@ async fn phase1_onboarding_readiness_change_password_office_preflight_task_rerun
     let (st, _, costs_empty) = send(
         &app,
         Method::GET,
-        &format!("/api/companies/{}/costs?from=2000-01-01&to=2000-01-02", company_a.id),
+        &format!(
+            "/api/companies/{}/costs?from=2000-01-01&to=2000-01-02",
+            company_a.id
+        ),
         Some(&alice_cookie),
         None,
         None,
@@ -1577,7 +1603,14 @@ async fn phase2_members_notifications_action_inbox_and_kb_image_description() {
     state
         .repos
         .wordpress
-        .finish_job(&wp_job.id, "awaiting_approval", None, None, None, Some("hash1"))
+        .finish_job(
+            &wp_job.id,
+            "awaiting_approval",
+            None,
+            None,
+            None,
+            Some("hash1"),
+        )
         .unwrap();
 
     // Browser job paused for human action (update_job_status also triggers notification!).
@@ -1650,7 +1683,18 @@ async fn phase2_members_notifications_action_inbox_and_kb_image_description() {
     state
         .repos
         .accounting
-        .finish_run(&run.id, "succeeded", 100, 100, 0.9, 50, 1, None, None, Some("m1"))
+        .finish_run(
+            &run.id,
+            "succeeded",
+            100,
+            100,
+            0.9,
+            50,
+            1,
+            None,
+            None,
+            Some("m1"),
+        )
         .unwrap();
 
     // Emit task & WP notifications twice to verify dedupe_key prevents duplicates.
@@ -1663,7 +1707,12 @@ async fn phase2_members_notifications_action_inbox_and_kb_image_description() {
         state
             .repos
             .notifications
-            .observe_task_attention(&company_a.id, &blocked_task.id, &blocked_task.title, "blocked")
+            .observe_task_attention(
+                &company_a.id,
+                &blocked_task.id,
+                &blocked_task.title,
+                "blocked",
+            )
             .unwrap();
         state
             .repos
@@ -1689,10 +1738,7 @@ async fn phase2_members_notifications_action_inbox_and_kb_image_description() {
     .await;
     assert_eq!(st, StatusCode::OK);
     let items = dash["actionItems"].as_array().unwrap();
-    let kinds: Vec<&str> = items
-        .iter()
-        .filter_map(|i| i["kind"].as_str())
-        .collect();
+    let kinds: Vec<&str> = items.iter().filter_map(|i| i["kind"].as_str()).collect();
     assert!(kinds.contains(&"task_review"));
     assert!(kinds.contains(&"task_blocked"));
     assert!(kinds.contains(&"wordpress_approval"));
@@ -1984,8 +2030,20 @@ async fn phase3_browser_jobs_delete_guards_and_wordpress_resource_validation() {
     ] {
         let (st, _, _) = send(&app, Method::DELETE, &path, Some(&alice_cookie), None, None).await;
         assert_eq!(st, StatusCode::CONFLICT, "expected 409 for {path}");
-        let (st, _, _) = send(&app, Method::DELETE, &path, Some(&outsider_cookie), None, None).await;
-        assert_eq!(st, StatusCode::NOT_FOUND, "expected 404 for outsider on {path}");
+        let (st, _, _) = send(
+            &app,
+            Method::DELETE,
+            &path,
+            Some(&outsider_cookie),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(
+            st,
+            StatusCode::NOT_FOUND,
+            "expected 404 for outsider on {path}"
+        );
     }
 
     // Cancel queued job, then delete content -> channel -> desktop cleanly.
@@ -2375,15 +2433,31 @@ async fn agent_qa_real_peer_inquiry_two_tier_escalation_and_blocked_task_resume(
             must_change_password: false,
         })
         .unwrap();
-    let company_a = state.repos.auth.create_company("QA Alpha Co", &alice.id).unwrap();
+    let company_a = state
+        .repos
+        .auth
+        .create_company("QA Alpha Co", &alice.id)
+        .unwrap();
     state
         .repos
         .auth
         .add_membership(&company_a.id, &victor.id, "viewer")
         .unwrap();
-    let company_b = state.repos.auth.create_company("QA Beta Co", &outsider.id).unwrap();
-    state.repos.team.ensure_presets_for_company(&company_a.id).unwrap();
-    state.repos.team.ensure_presets_for_company(&company_b.id).unwrap();
+    let company_b = state
+        .repos
+        .auth
+        .create_company("QA Beta Co", &outsider.id)
+        .unwrap();
+    state
+        .repos
+        .team
+        .ensure_presets_for_company(&company_a.id)
+        .unwrap();
+    state
+        .repos
+        .team
+        .ensure_presets_for_company(&company_b.id)
+        .unwrap();
 
     // Configure local mock LLM provider + model for content-writer, seo-technical, marketing-leader.
     let provider = state
@@ -2511,12 +2585,19 @@ async fn agent_qa_real_peer_inquiry_two_tier_escalation_and_blocked_task_resume(
         .work
         .list_agent_messages_for_task(&company_a.id, &task1.id)
         .unwrap();
-    assert!(msgs1.iter().any(|m| m.from_agent == "content-writer" && m.to_agent == "seo-technical" && m.kind == "request"));
-    assert!(msgs1.iter().any(|m| m.from_agent == "seo-technical" && m.to_agent == "content-writer" && m.kind == "reply" && m.content_md.contains("phan mem ban hang spa")));
+    assert!(msgs1.iter().any(|m| m.from_agent == "content-writer"
+        && m.to_agent == "seo-technical"
+        && m.kind == "request"));
+    assert!(msgs1.iter().any(|m| m.from_agent == "seo-technical"
+        && m.to_agent == "content-writer"
+        && m.kind == "reply"
+        && m.content_md.contains("phan mem ban hang spa")));
 
     let mut peer_events = Vec::new();
     while let Ok(ev) = rx.try_recv() {
-        if ev.event_type == "agent.message" && ev.payload.get("taskId").and_then(Value::as_str) == Some(task1.id.as_str()) {
+        if ev.event_type == "agent.message"
+            && ev.payload.get("taskId").and_then(Value::as_str) == Some(task1.id.as_str())
+        {
             assert!(
                 ev.payload.get("contentMd").is_none(),
                 "SSE agent.message must never leak message body"
@@ -2524,9 +2605,18 @@ async fn agent_qa_real_peer_inquiry_two_tier_escalation_and_blocked_task_resume(
             peer_events.push(ev);
         }
     }
-    let req_ev = peer_events.iter().find(|e| e.payload["kind"] == json!("request")).expect("request SSE");
-    let rep_ev = peer_events.iter().find(|e| e.payload["kind"] == json!("reply")).expect("reply SSE");
-    assert_eq!(rep_ev.payload["replyToMessageId"], req_ev.payload["messageId"]);
+    let req_ev = peer_events
+        .iter()
+        .find(|e| e.payload["kind"] == json!("request"))
+        .expect("request SSE");
+    let rep_ev = peer_events
+        .iter()
+        .find(|e| e.payload["kind"] == json!("reply"))
+        .expect("reply SSE");
+    assert_eq!(
+        rep_ev.payload["replyToMessageId"],
+        req_ev.payload["messageId"]
+    );
 
     // Scenario B: `agent_escalate` Tier 1 resolved internally by Marketing Leader.
     let task2 = state
@@ -2604,22 +2694,53 @@ async fn agent_qa_real_peer_inquiry_two_tier_escalation_and_blocked_task_resume(
         .list(&company_a.id, &alice.id, 20, None)
         .unwrap();
     assert!(
-        notifs.iter().any(|n| n.link.as_deref().map(|h| h.contains(&task3.id)).unwrap_or(false)),
+        notifs.iter().any(|n| n
+            .link
+            .as_deref()
+            .map(|h| h.contains(&task3.id))
+            .unwrap_or(false)),
         "expected ActionRequired notification for blocked task3"
     );
 
     // Access control & validation checks on POST /api/tasks/{id}/respond.
     let respond_url = format!("/api/tasks/{}/respond", task3.id);
     assert_eq!(
-        send(&app, Method::POST, &respond_url, Some(&outsider_cookie), None, Some(json!({ "answer": "x" }))).await.0,
+        send(
+            &app,
+            Method::POST,
+            &respond_url,
+            Some(&outsider_cookie),
+            None,
+            Some(json!({ "answer": "x" }))
+        )
+        .await
+        .0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        send(&app, Method::POST, &respond_url, Some(&viewer_cookie), None, Some(json!({ "answer": "x" }))).await.0,
+        send(
+            &app,
+            Method::POST,
+            &respond_url,
+            Some(&viewer_cookie),
+            None,
+            Some(json!({ "answer": "x" }))
+        )
+        .await
+        .0,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(&app, Method::POST, &respond_url, Some(&alice_cookie), None, Some(json!({ "answer": "   " }))).await.0,
+        send(
+            &app,
+            Method::POST,
+            &respond_url,
+            Some(&alice_cookie),
+            None,
+            Some(json!({ "answer": "   " }))
+        )
+        .await
+        .0,
         StatusCode::BAD_REQUEST
     );
 
@@ -2640,8 +2761,18 @@ async fn agent_qa_real_peer_inquiry_two_tier_escalation_and_blocked_task_resume(
     let mut t3_done = false;
     let mut t4_done = false;
     for _ in 0..40 {
-        let t3 = state.repos.work.find_task(&company_a.id, &task3.id).unwrap().unwrap();
-        let t4 = state.repos.work.find_task(&company_a.id, &task4.id).unwrap().unwrap();
+        let t3 = state
+            .repos
+            .work
+            .find_task(&company_a.id, &task3.id)
+            .unwrap()
+            .unwrap();
+        let t4 = state
+            .repos
+            .work
+            .find_task(&company_a.id, &task4.id)
+            .unwrap()
+            .unwrap();
         t3_done = t3.status == "done";
         t4_done = t4.status == "done";
         if t3_done && t4_done {
@@ -2652,11 +2783,23 @@ async fn agent_qa_real_peer_inquiry_two_tier_escalation_and_blocked_task_resume(
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert!(t3_done, "task3 should finish done after user clarification");
-    assert!(t4_done, "downstream task4 should auto-resume and finish done");
+    assert!(
+        t4_done,
+        "downstream task4 should auto-resume and finish done"
+    );
 
     // Responding to an already-done task must fail with 409 Conflict.
     assert_eq!(
-        send(&app, Method::POST, &respond_url, Some(&alice_cookie), None, Some(json!({ "answer": "extra" }))).await.0,
+        send(
+            &app,
+            Method::POST,
+            &respond_url,
+            Some(&alice_cookie),
+            None,
+            Some(json!({ "answer": "extra" }))
+        )
+        .await
+        .0,
         StatusCode::CONFLICT
     );
     assert!(!recorded_requests.lock().unwrap().is_empty());
@@ -2670,7 +2813,8 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
     let app = build_router(state.clone());
 
     // Confirm migration 0035_mcp_access_tokens is applied.
-    let (st, _, status_body) = send(&app, Method::GET, "/api/system/status", None, None, None).await;
+    let (st, _, status_body) =
+        send(&app, Method::GET, "/api/system/status", None, None, None).await;
     assert_eq!(st, StatusCode::OK);
     let migrations = status_body["appliedMigrations"].as_array().unwrap();
     assert!(migrations
@@ -2833,7 +2977,15 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
     let full_id = full_created["token"]["id"].as_str().unwrap().to_string();
 
     // Listing tokens NEVER exposes plaintext secrets or token hashes.
-    let (st, _, listed) = send(&app, Method::GET, &tokens_url, Some(&alice_cookie), None, None).await;
+    let (st, _, listed) = send(
+        &app,
+        Method::GET,
+        &tokens_url,
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
     let listed_str = listed.to_string();
     assert!(!listed_str.contains(&ro_plain));
@@ -2875,11 +3027,25 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
 
     // Unauthenticated or wrong-company token -> 401.
     assert_eq!(
-        call_mcp(Method::POST, &mcp_a, None, Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))).await.0,
+        call_mcp(
+            Method::POST,
+            &mcp_a,
+            None,
+            Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        )
+        .await
+        .0,
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(
-        call_mcp(Method::POST, &mcp_b, Some(&full_plain), Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))).await.0,
+        call_mcp(
+            Method::POST,
+            &mcp_b,
+            Some(&full_plain),
+            Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }))
+        )
+        .await
+        .0,
         StatusCode::UNAUTHORIZED
     );
 
@@ -2922,8 +3088,18 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(ping_res["result"], json!({}));
-    assert_eq!(call_mcp(Method::GET, &mcp_a, Some(&full_plain), None).await.0, StatusCode::METHOD_NOT_ALLOWED);
-    assert_eq!(call_mcp(Method::DELETE, &mcp_a, Some(&full_plain), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(
+        call_mcp(Method::GET, &mcp_a, Some(&full_plain), None)
+            .await
+            .0,
+        StatusCode::METHOD_NOT_ALLOWED
+    );
+    assert_eq!(
+        call_mcp(Method::DELETE, &mcp_a, Some(&full_plain), None)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
 
     // Read-only token sees only kb:read + tasks:read tools and is rejected on kb_upsert.
     let (st, ro_tools) = call_mcp(
@@ -3089,7 +3265,10 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
         })),
     )
     .await;
-    assert_eq!(kb_del_res["result"]["structuredContent"]["deleted"], json!(true));
+    assert_eq!(
+        kb_del_res["result"]["structuredContent"]["deleted"],
+        json!(true)
+    );
 
     // Team, dashboard, conversations, tasks (create task in DB, inspect & approve via MCP).
     let (_, team_res) = call_mcp(
@@ -3104,7 +3283,13 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
         })),
     )
     .await;
-    assert_eq!(team_res["result"]["structuredContent"]["agents"].as_array().unwrap().len(), 11);
+    assert_eq!(
+        team_res["result"]["structuredContent"]["agents"]
+            .as_array()
+            .unwrap()
+            .len(),
+        11
+    );
 
     let (_, conv_res) = call_mcp(
         Method::POST,
@@ -3135,11 +3320,13 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
         })),
     )
     .await;
-    assert!(conv_list_res["result"]["structuredContent"]["conversations"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|c| c["id"] == json!(conv_id)));
+    assert!(
+        conv_list_res["result"]["structuredContent"]["conversations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["id"] == json!(conv_id))
+    );
 
     let leader_def = state
         .repos
@@ -3178,7 +3365,10 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
         })),
     )
     .await;
-    assert_eq!(task_get_res["result"]["structuredContent"]["task"]["status"], json!("review"));
+    assert_eq!(
+        task_get_res["result"]["structuredContent"]["task"]["status"],
+        json!("review")
+    );
 
     let (_, task_rev_res) = call_mcp(
         Method::POST,
@@ -3192,7 +3382,10 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
         })),
     )
     .await;
-    assert_eq!(task_rev_res["result"]["structuredContent"]["task"]["status"], json!("done"));
+    assert_eq!(
+        task_rev_res["result"]["structuredContent"]["task"]["status"],
+        json!("done")
+    );
 
     // Resources (marketing://skill, marketing://status) & Prompts (prompts/list, prompts/get).
     let (_, res_skill) = call_mcp(
@@ -3235,7 +3428,10 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
         Some(json!({ "jsonrpc": "2.0", "id": 19, "method": "prompts/list" })),
     )
     .await;
-    assert_eq!(prompts_list["result"]["prompts"].as_array().unwrap().len(), 4);
+    assert_eq!(
+        prompts_list["result"]["prompts"].as_array().unwrap().len(),
+        4
+    );
 
     let (_, prompt_get) = call_mcp(
         Method::POST,
@@ -3267,7 +3463,10 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(setup_body["toolCount"], json!(26));
     assert_eq!(setup_body["clientConfigs"].as_array().unwrap().len(), 5);
-    assert!(setup_body["skillMd"].as_str().unwrap().contains("Acme MCP Co"));
+    assert!(setup_body["skillMd"]
+        .as_str()
+        .unwrap()
+        .contains("Acme MCP Co"));
 
     let skill_md_req = Request::builder()
         .method(Method::GET)
@@ -3277,7 +3476,9 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
         .unwrap();
     let skill_md_resp = app.clone().oneshot(skill_md_req).await.unwrap();
     assert_eq!(skill_md_resp.status(), StatusCode::OK);
-    let skill_md_bytes = to_bytes(skill_md_resp.into_body(), usize::MAX).await.unwrap();
+    let skill_md_bytes = to_bytes(skill_md_resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
     let skill_md_str = String::from_utf8(skill_md_bytes.to_vec()).unwrap();
     assert!(skill_md_str.contains("Acme MCP Co"));
     assert!(!skill_md_str.contains("{{ENDPOINT_URL}}"));
@@ -3290,7 +3491,9 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
         .unwrap();
     let skill_zip_resp = app.clone().oneshot(skill_zip_req).await.unwrap();
     assert_eq!(skill_zip_resp.status(), StatusCode::OK);
-    let zip_bytes = to_bytes(skill_zip_resp.into_body(), usize::MAX).await.unwrap();
+    let zip_bytes = to_bytes(skill_zip_resp.into_body(), usize::MAX)
+        .await
+        .unwrap();
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip_bytes.to_vec())).unwrap();
     assert_eq!(archive.len(), 2);
     let mut zipped_skill = String::new();
@@ -3321,7 +3524,14 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(
-        call_mcp(Method::POST, &mcp_a, Some(&full_plain), Some(json!({ "jsonrpc": "2.0", "id": 21, "method": "ping" }))).await.0,
+        call_mcp(
+            Method::POST,
+            &mcp_a,
+            Some(&full_plain),
+            Some(json!({ "jsonrpc": "2.0", "id": 21, "method": "ping" }))
+        )
+        .await
+        .0,
         StatusCode::UNAUTHORIZED
     );
 
@@ -3336,7 +3546,15 @@ async fn mcp_inbound_tokens_tools_resources_prompts_and_skill_bundle() {
     )
     .await;
     assert_eq!(st, StatusCode::NO_CONTENT);
-    let (_, _, listed_after) = send(&app, Method::GET, &tokens_url, Some(&alice_cookie), None, None).await;
+    let (_, _, listed_after) = send(
+        &app,
+        Method::GET,
+        &tokens_url,
+        Some(&alice_cookie),
+        None,
+        None,
+    )
+    .await;
     assert_eq!(listed_after["tokens"].as_array().unwrap().len(), 1);
 }
 
@@ -3351,7 +3569,8 @@ async fn gsc_oauth_refresh_multi_project_sync_opportunities_inspect_kb_and_mcp()
     let app = build_router(state.clone());
 
     // Verify migration 0036_gsc_properties_and_snapshots is applied.
-    let (st, _, status_body) = send(&app, Method::GET, "/api/system/status", None, None, None).await;
+    let (st, _, status_body) =
+        send(&app, Method::GET, "/api/system/status", None, None, None).await;
     assert_eq!(st, StatusCode::OK);
     assert!(status_body["appliedMigrations"]
         .as_array()
@@ -3595,7 +3814,11 @@ async fn gsc_oauth_refresh_multi_project_sync_opportunities_inspect_kb_and_mcp()
     .await;
     assert_eq!(st, StatusCode::CREATED);
     let cid = comp_res["company"]["id"].as_str().unwrap().to_string();
-    state.repos.auth.add_membership(&cid, &bob.id, "member").unwrap();
+    state
+        .repos
+        .auth
+        .add_membership(&cid, &bob.id, "member")
+        .unwrap();
 
     // Seed a matching WordPress site so adding `sc-domain:acme.vn` auto-links it.
     let wp_site = state
@@ -3634,7 +3857,16 @@ async fn gsc_oauth_refresh_multi_project_sync_opportunities_inspect_kb_and_mcp()
 
     // Tenant anti-enumeration (outsider -> 404) and RBAC (member -> 403 on write).
     assert_eq!(
-        send(&app, Method::GET, &format!("/api/companies/{cid}/gsc/status"), Some(&carol_cookie), None, None).await.0,
+        send(
+            &app,
+            Method::GET,
+            &format!("/api/companies/{cid}/gsc/status"),
+            Some(&carol_cookie),
+            None,
+            None
+        )
+        .await
+        .0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
@@ -3776,10 +4008,17 @@ async fn gsc_oauth_refresh_multi_project_sync_opportunities_inspect_kb_and_mcp()
     .await;
     assert_eq!(st, StatusCode::CREATED);
     assert_eq!(kb_res["document"]["category"], json!("40-du-lieu"));
-    assert!(kb_res["document"]["path"].as_str().unwrap().starts_with("40-du-lieu/gsc-"));
+    assert!(kb_res["document"]["path"]
+        .as_str()
+        .unwrap()
+        .starts_with("40-du-lieu/gsc-"));
 
     // Real agent tools (`gsc_query`, `gsc_inspect_url`, `gsc_opportunities`) work for `seo-technical`.
-    let seo_agent = state.repos.team.resolve_agent(&cid, "seo-technical").unwrap();
+    let seo_agent = state
+        .repos
+        .team
+        .resolve_agent(&cid, "seo-technical")
+        .unwrap();
     let tool_ctx = ma_tools::ToolContext {
         company_id: cid.clone(),
         actor_user_id: Some(alice.id.clone()),
@@ -3796,7 +4035,11 @@ async fn gsc_oauth_refresh_multi_project_sync_opportunities_inspect_kb_and_mcp()
 
     let i_out = state
         .tools
-        .execute("gsc_inspect_url", &json!({ "url": "https://acme.vn/crm-spa" }), &tool_ctx)
+        .execute(
+            "gsc_inspect_url",
+            &json!({ "url": "https://acme.vn/crm-spa" }),
+            &tool_ctx,
+        )
         .await;
     assert!(!i_out.is_error, "gsc_inspect_url failed: {}", i_out.content);
     assert!(i_out.content.contains("PASS"));
@@ -3805,7 +4048,11 @@ async fn gsc_oauth_refresh_multi_project_sync_opportunities_inspect_kb_and_mcp()
         .tools
         .execute("gsc_opportunities", &json!({ "rangeDays": 28 }), &tool_ctx)
         .await;
-    assert!(!o_out.is_error, "gsc_opportunities failed: {}", o_out.content);
+    assert!(
+        !o_out.is_error,
+        "gsc_opportunities failed: {}",
+        o_out.content
+    );
     assert!(o_out.content.contains("striking_distance"));
 
     // External agents via Inbound MCP can list properties, query GSC, and inspect opportunities.
@@ -3844,7 +4091,11 @@ async fn gsc_oauth_refresh_multi_project_sync_opportunities_inspect_kb_and_mcp()
         assert_eq!(resp.status(), StatusCode::OK);
         let bytes = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         let val: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(val["result"]["isError"], json!(false), "MCP {tool_name} failed: {val}");
+        assert_eq!(
+            val["result"]["isError"],
+            json!(false),
+            "MCP {tool_name} failed: {val}"
+        );
     }
 
     std::env::remove_var("GSC_API_BASE_URL");
@@ -3853,9 +4104,9 @@ async fn gsc_oauth_refresh_multi_project_sync_opportunities_inspect_kb_and_mcp()
 
 #[tokio::test]
 async fn production_proxy_rate_limit_csrf_error_masking_and_static_spa() {
-    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use axum::extract::ConnectInfo;
     use axum::routing::get;
+    use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
     let tmp_dir = std::env::temp_dir().join(format!("ma-prod-test-{}", ma_core::new_id()));
     let web_dist = tmp_dir.join("web-dist");
@@ -3908,11 +4159,19 @@ async fn production_proxy_rate_limit_csrf_error_masking_and_static_spa() {
     // 1. Static SPA serves index.html + /theme-init.js with CSP & HSTS, and blocks .map in prod.
     let resp = app
         .clone()
-        .oneshot(Request::builder().method(Method::GET).uri("/").body(Body::empty()).unwrap())
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/")
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
-    assert!(resp.headers().contains_key(header::STRICT_TRANSPORT_SECURITY));
+    assert!(resp
+        .headers()
+        .contains_key(header::STRICT_TRANSPORT_SECURITY));
     assert!(resp.headers().contains_key(header::CONTENT_SECURITY_POLICY));
 
     let resp = app
@@ -4057,11 +4316,13 @@ async fn production_proxy_rate_limit_csrf_error_masking_and_static_spa() {
         .route(
             "/boom",
             get(|| async {
-                Result::<(), ma_server::http::ApiError>::Err(ma_server::http::ApiError::with_locale(
-                    ma_core::AppError::internal("SQLite secret path /data/internal.db failed")
-                        .with_details(json!({ "sql": "SELECT * FROM secrets" })),
-                    ma_core::Locale::En,
-                ))
+                Result::<(), ma_server::http::ApiError>::Err(
+                    ma_server::http::ApiError::with_locale(
+                        ma_core::AppError::internal("SQLite secret path /data/internal.db failed")
+                            .with_details(json!({ "sql": "SELECT * FROM secrets" })),
+                        ma_core::Locale::En,
+                    ),
+                )
             }),
         )
         .layer(axum::middleware::from_fn_with_state(

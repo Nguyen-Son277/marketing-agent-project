@@ -15,9 +15,7 @@ use ma_llm::{
 };
 use ma_tools::{ToolContext, ToolRegistry};
 
-use crate::collaboration::{
-    execute_collaboration_tool, is_collaboration_tool, CollaborationState,
-};
+use crate::collaboration::{execute_collaboration_tool, is_collaboration_tool, CollaborationState};
 use crate::context::{compact_messages, estimate_message_tokens, estimate_messages_tokens};
 use crate::prompt::build_system_prompt;
 
@@ -576,11 +574,9 @@ async fn invoke_with_failover(
 
             if let Some(kid) = key_id {
                 if let Some(bid) = block_id {
-                    let _ = repos.llm.skip_failed_provider_key(
-                        &candidate.provider.id,
-                        &kid,
-                        &bid,
-                    );
+                    let _ = repos
+                        .llm
+                        .skip_failed_provider_key(&candidate.provider.id, &kid, &bid);
                 }
                 excluded_keys.push(kid);
             } else {

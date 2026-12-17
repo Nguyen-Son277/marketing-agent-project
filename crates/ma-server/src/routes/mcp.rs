@@ -35,10 +35,7 @@ pub fn routes() -> Router<AppState> {
             &format!("{base}/{{server_id}}"),
             patch(update_server).delete(delete_server),
         )
-        .route(
-            &format!("{base}/{{server_id}}/test"),
-            post(test_server),
-        )
+        .route(&format!("{base}/{{server_id}}/test"), post(test_server))
         .route(
             &format!("{base}/{{server_id}}/oauth/start"),
             get(mcp_oauth_start),
@@ -57,15 +54,25 @@ pub fn routes() -> Router<AppState> {
             delete(delete_access_token),
         )
         .route("/api/companies/{company_id}/mcp/setup", get(mcp_setup))
-        .route("/api/companies/{company_id}/mcp/skill.md", get(download_skill_md))
-        .route("/api/companies/{company_id}/mcp/skill.zip", get(download_skill_zip))
+        .route(
+            "/api/companies/{company_id}/mcp/skill.md",
+            get(download_skill_md),
+        )
+        .route(
+            "/api/companies/{company_id}/mcp/skill.zip",
+            get(download_skill_zip),
+        )
         .route(
             "/mcp/{company_id}",
-            post(inbound_mcp).get(inbound_mcp_get).delete(inbound_mcp_delete),
+            post(inbound_mcp)
+                .get(inbound_mcp_get)
+                .delete(inbound_mcp_delete),
         )
         .route(
             "/mcp/{company_id}/sse",
-            post(inbound_mcp).get(inbound_mcp_get).delete(inbound_mcp_delete),
+            post(inbound_mcp)
+                .get(inbound_mcp_get)
+                .delete(inbound_mcp_delete),
         )
 }
 
@@ -353,7 +360,8 @@ async fn mcp_oauth_start(
         }
         None => resolve_public_base(&state, &headers),
     };
-    let redirect_uri = format!("{base}/api/companies/{company_id}/mcp-servers/{server_id}/oauth/callback");
+    let redirect_uri =
+        format!("{base}/api/companies/{company_id}/mcp-servers/{server_id}/oauth/callback");
     let verifier = random_token(32);
     let challenge = sha256_base64url(verifier.as_bytes());
     let raw_state = random_token(24);
@@ -568,7 +576,13 @@ async fn create_access_token(
     let (token_view, raw_token) = state
         .repos
         .mcp
-        .create_access_token(&company_id, &body.name, &scopes, &user.id, body.expires_in_days)
+        .create_access_token(
+            &company_id,
+            &body.name,
+            &scopes,
+            &user.id,
+            body.expires_in_days,
+        )
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let _ = state.repos.accounting.write_audit(
         Some(&company_id),
@@ -647,14 +661,17 @@ async fn mcp_setup(
         .auth
         .find_company_by_id(&company_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Company not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("Company not found."), &headers)
+        })?;
     let base = resolve_public_base(&state, &headers);
     let endpoint_url = format!("{base}/mcp/{company_id}");
     let enabled_roles = state
         .orchestrator
         .available_roles(&company_id)
         .unwrap_or_default();
-    let skill_md = render_company_skill_md(&company.name, &company.id, &endpoint_url, &enabled_roles);
+    let skill_md =
+        render_company_skill_md(&company.name, &company.id, &endpoint_url, &enabled_roles);
     let client_configs = build_client_configs(&company.slug, &endpoint_url, "<YOUR_MCP_TOKEN>");
     let catalog = inbound_tool_catalog();
     let tools_summary: Vec<Value> = catalog
@@ -696,19 +713,25 @@ async fn download_skill_md(
         .auth
         .find_company_by_id(&company_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Company not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("Company not found."), &headers)
+        })?;
     let base = resolve_public_base(&state, &headers);
     let endpoint_url = format!("{base}/mcp/{company_id}");
     let enabled_roles = state
         .orchestrator
         .available_roles(&company_id)
         .unwrap_or_default();
-    let skill_md = render_company_skill_md(&company.name, &company.id, &endpoint_url, &enabled_roles);
+    let skill_md =
+        render_company_skill_md(&company.name, &company.id, &endpoint_url, &enabled_roles);
     Ok((
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, "text/markdown; charset=utf-8"),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"SKILL.md\""),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"SKILL.md\"",
+            ),
             (header::CACHE_CONTROL, "no-store, private"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
@@ -730,14 +753,17 @@ async fn download_skill_zip(
         .auth
         .find_company_by_id(&company_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Company not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("Company not found."), &headers)
+        })?;
     let base = resolve_public_base(&state, &headers);
     let endpoint_url = format!("{base}/mcp/{company_id}");
     let enabled_roles = state
         .orchestrator
         .available_roles(&company_id)
         .unwrap_or_default();
-    let skill_md = render_company_skill_md(&company.name, &company.id, &endpoint_url, &enabled_roles);
+    let skill_md =
+        render_company_skill_md(&company.name, &company.id, &endpoint_url, &enabled_roles);
     let bytes = build_skill_zip(&skill_md).map_err(|e| ApiError::from_headers(e, &headers))?;
     Ok((
         StatusCode::OK,
@@ -766,7 +792,10 @@ fn extract_mcp_token(headers: &HeaderMap) -> String {
             headers
                 .get(header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok())
-                .and_then(|s| s.strip_prefix("Bearer ").or_else(|| s.strip_prefix("bearer ")))
+                .and_then(|s| {
+                    s.strip_prefix("Bearer ")
+                        .or_else(|| s.strip_prefix("bearer "))
+                })
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string)
@@ -852,7 +881,11 @@ async fn inbound_mcp_get(
     if accept.contains("text/event-stream") {
         let stream = futures_util::stream::pending::<Result<Event, Infallible>>();
         return Sse::new(stream)
-            .keep_alive(KeepAlive::new().interval(Duration::from_secs(20)).text("ping"))
+            .keep_alive(
+                KeepAlive::new()
+                    .interval(Duration::from_secs(20))
+                    .text("ping"),
+            )
             .into_response();
     }
     (

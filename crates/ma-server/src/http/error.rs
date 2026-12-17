@@ -99,7 +99,9 @@ impl ApiError {
 
         let mut response = (status, Json(json!({ "error": err_obj }))).into_response();
         if is_internal {
-            response.extensions_mut().insert(InternalErrorMarker(locale));
+            response
+                .extensions_mut()
+                .insert(InternalErrorMarker(locale));
         }
         response
     }

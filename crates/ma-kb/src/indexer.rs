@@ -119,7 +119,8 @@ pub async fn index_company_directory(
         ) {
             Ok((doc, stored_chunks)) => {
                 let count = stored_chunks.len();
-                if let Err(err) = embed_chunks(repos, embeddings, company_id, &stored_chunks).await {
+                if let Err(err) = embed_chunks(repos, embeddings, company_id, &stored_chunks).await
+                {
                     let msg = err.to_string();
                     let _ = repos.knowledge.record_index_job(
                         company_id,

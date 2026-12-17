@@ -51,14 +51,22 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/api/conversations/{conversation_id}/attachments",
-            post(upload_attachment).layer(DefaultBodyLimit::max(CHAT_ATTACHMENT_MAX_BYTES + 1024 * 1024)),
+            post(upload_attachment).layer(DefaultBodyLimit::max(
+                CHAT_ATTACHMENT_MAX_BYTES + 1024 * 1024,
+            )),
         )
         .route(
             "/api/conversations/{conversation_id}/attachments/{attachment_id}",
             get(download_attachment).delete(delete_attachment),
         )
-        .route("/api/conversations/{conversation_id}/plan", post(plan_conversation))
-        .route("/api/conversations/{conversation_id}/run", post(run_conversation))
+        .route(
+            "/api/conversations/{conversation_id}/plan",
+            post(plan_conversation),
+        )
+        .route(
+            "/api/conversations/{conversation_id}/run",
+            post(run_conversation),
+        )
         .route(
             "/api/conversations/{conversation_id}/report",
             post(report_conversation),
@@ -115,8 +123,7 @@ async fn list_conversations(
     let mut views = Vec::with_capacity(list.len());
     for c in &list {
         views.push(
-            conversation_view(&state.repos, c)
-                .map_err(|e| ApiError::from_headers(e, &headers))?,
+            conversation_view(&state.repos, c).map_err(|e| ApiError::from_headers(e, &headers))?,
         );
     }
     Ok(Json(json!({ "conversations": views })))
@@ -138,8 +145,8 @@ async fn create_conversation(
         .work
         .create_conversation(&company_id, &user.id, &body.title, lang)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
-    let view = conversation_view(&state.repos, &conv)
-        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let view =
+        conversation_view(&state.repos, &conv).map_err(|e| ApiError::from_headers(e, &headers))?;
     Ok((StatusCode::CREATED, Json(json!({ "conversation": view }))))
 }
 
@@ -203,8 +210,8 @@ async fn get_conversation(
         .accounting
         .conversation_usage(&company_id, &conv.id)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
-    let conv_view = conversation_view(&state.repos, &conv)
-        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let conv_view =
+        conversation_view(&state.repos, &conv).map_err(|e| ApiError::from_headers(e, &headers))?;
 
     Ok(Json(json!({
         "conversation": conv_view,
@@ -240,7 +247,14 @@ async fn rename_conversation(
     let updated = state
         .repos
         .work
-        .update_conversation(&company_id, &conversation_id, Some(trimmed), None, None, None)
+        .update_conversation(
+            &company_id,
+            &conversation_id,
+            Some(trimmed),
+            None,
+            None,
+            None,
+        )
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let view = conversation_view(&state.repos, &updated)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
@@ -327,8 +341,8 @@ async fn send_message(
         .ok_or_else(|| {
             ApiError::from_headers(AppError::not_found("Conversation not found."), &headers)
         })?;
-    let conv_view = conversation_view(&state.repos, &conv)
-        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let conv_view =
+        conversation_view(&state.repos, &conv).map_err(|e| ApiError::from_headers(e, &headers))?;
     let msgs = state
         .repos
         .work
@@ -370,10 +384,7 @@ async fn upload_attachment(
         if field.name() != Some("file") {
             continue;
         }
-        let filename = field
-            .file_name()
-            .unwrap_or("attachment.bin")
-            .to_string();
+        let filename = field.file_name().unwrap_or("attachment.bin").to_string();
         let mime_type = field
             .content_type()
             .unwrap_or("application/octet-stream")
@@ -433,7 +444,10 @@ async fn download_attachment(
     } else {
         format!(
             "attachment; filename*=UTF-8''{}",
-            percent_encoding::utf8_percent_encode(&rec.filename, percent_encoding::NON_ALPHANUMERIC)
+            percent_encoding::utf8_percent_encode(
+                &rec.filename,
+                percent_encoding::NON_ALPHANUMERIC
+            )
         )
     };
     Ok((

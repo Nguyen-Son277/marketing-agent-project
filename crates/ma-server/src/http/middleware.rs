@@ -605,7 +605,10 @@ mod tests {
         );
 
         // Cloudflare header takes priority when present from a trusted proxy peer.
-        headers.insert("cf-connecting-ip", HeaderValue::from_static("198.51.100.99"));
+        headers.insert(
+            "cf-connecting-ip",
+            HeaderValue::from_static("198.51.100.99"),
+        );
         assert_eq!(
             extract_client_ip(&private_peer, &headers, true),
             "198.51.100.99"
@@ -615,14 +618,26 @@ mod tests {
     #[test]
     fn same_origin_normalizes_case_default_ports_and_forwarded_host() {
         let mut headers = HeaderMap::new();
-        headers.insert(header::ORIGIN, HeaderValue::from_static("https://app.example.com"));
-        headers.insert(header::HOST, HeaderValue::from_static("APP.EXAMPLE.COM:443"));
+        headers.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://app.example.com"),
+        );
+        headers.insert(
+            header::HOST,
+            HeaderValue::from_static("APP.EXAMPLE.COM:443"),
+        );
         assert!(assert_same_origin(&headers).is_ok());
 
         // Internal proxy Host + X-Forwarded-Host: rejected unless proxy headers trusted.
         let mut proxied = HeaderMap::new();
-        proxied.insert(header::ORIGIN, HeaderValue::from_static("https://app.example.com"));
-        proxied.insert(header::HOST, HeaderValue::from_static("marketing-agent:3000"));
+        proxied.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://app.example.com"),
+        );
+        proxied.insert(
+            header::HOST,
+            HeaderValue::from_static("marketing-agent:3000"),
+        );
         proxied.insert(
             "x-forwarded-host",
             HeaderValue::from_static("app.example.com:443"),
@@ -632,7 +647,10 @@ mod tests {
 
         // Cross-origin attacker is always rejected even behind trusted proxy.
         let mut evil = proxied.clone();
-        evil.insert(header::ORIGIN, HeaderValue::from_static("https://evil.example.com"));
+        evil.insert(
+            header::ORIGIN,
+            HeaderValue::from_static("https://evil.example.com"),
+        );
         assert!(
             assert_same_origin_with_options(&evil, true, Some("https://app.example.com")).is_err()
         );

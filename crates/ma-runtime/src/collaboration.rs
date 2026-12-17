@@ -435,7 +435,8 @@ async fn handle_escalation(
     };
     emit_agent_message(observer, &esc_msg, ctx.conversation_id.as_deref(), None);
 
-    let can_try_leader = ctx.agent.role != LEADER_ROLE && state.escalations_in_run < MAX_ESCALATIONS_PER_RUN;
+    let can_try_leader =
+        ctx.agent.role != LEADER_ROLE && state.escalations_in_run < MAX_ESCALATIONS_PER_RUN;
     state.escalations_in_run += 1;
 
     // Tier 1: Ask Marketing Leader (full company KB [*] + brief + conversation context) first.
@@ -584,9 +585,12 @@ async fn handle_escalation(
                 "leaderEscalated": leader_user_questions.is_some(),
             })),
         );
-        let _ = repos
-            .notifications
-            .observe_task_attention(&ctx.company_id, tid, &task_title, "blocked");
+        let _ = repos.notifications.observe_task_attention(
+            &ctx.company_id,
+            tid,
+            &task_title,
+            "blocked",
+        );
         if let Some(obs) = observer {
             let mut payload = json!({
                 "taskId": tid,
@@ -595,7 +599,9 @@ async fn handle_escalation(
                 "status": "blocked",
                 "reason": truncate_str(&blocker_md, 400),
             });
-            if let (Some(obj), Some(cid)) = (payload.as_object_mut(), ctx.conversation_id.as_deref()) {
+            if let (Some(obj), Some(cid)) =
+                (payload.as_object_mut(), ctx.conversation_id.as_deref())
+            {
                 obj.insert("conversationId".to_string(), json!(cid));
             }
             obs("task.updated", payload);
@@ -604,7 +610,9 @@ async fn handle_escalation(
 
     CollaborationOutcome {
         output: ToolOutput {
-            content: format!("Task paused in 'blocked' status awaiting user input:\n\n{blocker_md}"),
+            content: format!(
+                "Task paused in 'blocked' status awaiting user input:\n\n{blocker_md}"
+            ),
             is_error: false,
             data: Some(json!({
                 "blocked": true,
@@ -729,7 +737,9 @@ fn build_peer_inquiry_prompt(
     }
 
     if target_role == LEADER_ROLE {
-        if let Some(conv_ctx) = load_conversation_context(repos, &ctx.company_id, ctx.conversation_id.as_deref()) {
+        if let Some(conv_ctx) =
+            load_conversation_context(repos, &ctx.company_id, ctx.conversation_id.as_deref())
+        {
             sections.push(conv_ctx);
         }
     }
@@ -771,7 +781,9 @@ fn build_leader_triage_prompt(
         }
     }
 
-    if let Some(conv_ctx) = load_conversation_context(repos, &ctx.company_id, ctx.conversation_id.as_deref()) {
+    if let Some(conv_ctx) =
+        load_conversation_context(repos, &ctx.company_id, ctx.conversation_id.as_deref())
+    {
         sections.push(conv_ctx);
     }
 
@@ -804,15 +816,27 @@ fn load_conversation_context(
     let cid = conversation_id?;
     let conv = repos.work.find_conversation(company_id, cid).ok()??;
     let mut blocks = Vec::new();
-    if let Some(brief_raw) = conv.brief_json.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        blocks.push(format!("## Campaign Brief\n{}", truncate_str(brief_raw, 2_000)));
+    if let Some(brief_raw) = conv
+        .brief_json
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        blocks.push(format!(
+            "## Campaign Brief\n{}",
+            truncate_str(brief_raw, 2_000)
+        ));
     }
     if let Ok(msgs) = repos.work.list_messages(company_id, cid) {
         let start = msgs.len().saturating_sub(6);
         let snippet: String = msgs[start..]
             .iter()
             .map(|m| {
-                let who = if m.author_kind == "user" { "User" } else { "Leader" };
+                let who = if m.author_kind == "user" {
+                    "User"
+                } else {
+                    "Leader"
+                };
                 format!("- **{who}:** {}", truncate_str(m.content_md.trim(), 500))
             })
             .collect::<Vec<_>>()
@@ -832,7 +856,11 @@ fn format_escalation_markdown(reason: &str, questions: &[String]) -> String {
     if questions.is_empty() {
         return reason.to_string();
     }
-    let mut lines = vec![reason.to_string(), String::new(), "**Questions:**".to_string()];
+    let mut lines = vec![
+        reason.to_string(),
+        String::new(),
+        "**Questions:**".to_string(),
+    ];
     for (idx, q) in questions.iter().enumerate() {
         lines.push(format!("{}. {q}", idx + 1));
     }

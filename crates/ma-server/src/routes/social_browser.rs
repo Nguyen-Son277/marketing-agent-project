@@ -15,7 +15,11 @@ use serde_json::{json, Value};
 use ma_core::{new_id, AppError};
 use ma_tools::assert_browser_worker_origin;
 
-fn browser_asset_path(companies_root: &std::path::Path, company_id: &str, asset_id: &str) -> std::path::PathBuf {
+fn browser_asset_path(
+    companies_root: &std::path::Path,
+    company_id: &str,
+    asset_id: &str,
+) -> std::path::PathBuf {
     companies_root
         .join(company_id)
         .join("browser-assets")
@@ -81,10 +85,7 @@ pub fn routes() -> Router<AppState> {
             &format!("{base}/jobs/{{job_id}}/approve"),
             post(approve_job),
         )
-        .route(
-            &format!("{base}/jobs/{{job_id}}/cancel"),
-            post(cancel_job),
-        )
+        .route(&format!("{base}/jobs/{{job_id}}/cancel"), post(cancel_job))
         .route(&format!("{base}/jobs/{{job_id}}/events"), get(job_events))
 }
 
@@ -535,7 +536,10 @@ async fn download_asset(
         })?;
     let path = browser_asset_path(&state.config.companies_root, &asset.company_id, &asset.id);
     let bytes = tokio::fs::read(&path).await.map_err(|_| {
-        ApiError::from_headers(AppError::not_found("Asset binary missing on disk."), &headers)
+        ApiError::from_headers(
+            AppError::not_found("Asset binary missing on disk."),
+            &headers,
+        )
     })?;
     let disp = format!(
         "attachment; filename*=UTF-8''{}",
@@ -569,9 +573,12 @@ async fn delete_asset(
         .social_browser
         .delete_asset(&company_id, &asset_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
-    let _ =
-        tokio::fs::remove_file(browser_asset_path(&state.config.companies_root, &company_id, &asset_id))
-            .await;
+    let _ = tokio::fs::remove_file(browser_asset_path(
+        &state.config.companies_root,
+        &company_id,
+        &asset_id,
+    ))
+    .await;
     Ok(Json(json!({ "deleted": true })))
 }
 
@@ -735,13 +742,17 @@ async fn run_job(
         .social_browser
         .find_channel(&company_id, &job.channel_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Channel not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("Channel not found."), &headers)
+        })?;
     let desktop = state
         .repos
         .social_browser
         .find_desktop(&company_id, &channel.desktop_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("Desktop not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("Desktop not found."), &headers)
+        })?;
     if desktop.mode != "agent" {
         return Err(ApiError::from_headers(
             AppError::conflict(
@@ -756,10 +767,12 @@ async fn run_job(
         .social_browser
         .update_job_status(&company_id, &job.id, "running", None, None)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
-    let _ = state
-        .repos
-        .social_browser
-        .set_desktop_mode(&company_id, &desktop.id, "agent", Some(&job.id));
+    let _ = state.repos.social_browser.set_desktop_mode(
+        &company_id,
+        &desktop.id,
+        "agent",
+        Some(&job.id),
+    );
     let _ = state
         .repos
         .social_browser
@@ -797,7 +810,9 @@ async fn run_job(
                 } else {
                     (
                         "waiting_human",
-                        format!("Opened {summary}; human confirmation required to complete publish."),
+                        format!(
+                            "Opened {summary}; human confirmation required to complete publish."
+                        ),
                     )
                 };
                 let _ = bg_state.repos.social_browser.update_job_status(

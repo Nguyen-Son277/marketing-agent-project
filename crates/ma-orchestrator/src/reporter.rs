@@ -73,7 +73,8 @@ pub fn compose_report(repos: &Repos, input: &BuildReportInput<'_>) -> String {
                 .iter()
                 .map(|img| {
                     let encoded_id = utf8_percent_encode(&img.id, NON_ALPHANUMERIC).to_string();
-                    let url = format!("/api/companies/{encoded_cid}/knowledge/{encoded_id}/original");
+                    let url =
+                        format!("/api/companies/{encoded_cid}/knowledge/{encoded_id}/original");
                     let desc = img
                         .image_description
                         .as_deref()
@@ -293,7 +294,9 @@ fn cost_section(input: &BuildReportInput<'_>) -> String {
         }
     }
     rows.push(String::new());
-    rows.push(format!("**Tổng theo lượt chạy:** {tokens} token · {cost:.4} USD"));
+    rows.push(format!(
+        "**Tổng theo lượt chạy:** {tokens} token · {cost:.4} USD"
+    ));
     rows.push(String::new());
     rows.push(format!(
         "**Tổng ghi trong sổ chi phí của phiên:** {:.4} USD",
@@ -410,7 +413,9 @@ mod tests {
                 title: "Keyword Research".into(),
                 assignee_role: "market-research".into(),
                 status: "done".into(),
-                result_md: "# Findings\nIdentified 40 high-intent B2B keywords from https://example.com.".into(),
+                result_md:
+                    "# Findings\nIdentified 40 high-intent B2B keywords from https://example.com."
+                        .into(),
                 artifact_ids: vec![],
                 run: None,
                 reason: None,

@@ -75,7 +75,11 @@ pub fn seed_catalog(repos: &Repos) -> AppResult<SeedCatalogResult> {
             name: def.name.to_string(),
             description: def.description.to_string(),
             system_prompt: def.base_prompt.to_string(),
-            default_skills: def.default_skills.iter().map(|s| (*s).to_string()).collect(),
+            default_skills: def
+                .default_skills
+                .iter()
+                .map(|s| (*s).to_string())
+                .collect(),
             default_tools: def.default_tools.iter().map(|s| (*s).to_string()).collect(),
             is_leader: def.is_leader,
         })?;
@@ -108,9 +112,10 @@ pub fn provision_company_defaults(repos: &Repos, company_id: &str) -> AppResult<
                 )?;
             }
         }
-        let readable: HashSet<String> = expand_knowledge_read(def.knowledge_read, KB_CATEGORY_CODES)
-            .into_iter()
-            .collect();
+        let readable: HashSet<String> =
+            expand_knowledge_read(def.knowledge_read, KB_CATEGORY_CODES)
+                .into_iter()
+                .collect();
         let writable: HashSet<&str> = def.knowledge_write.iter().copied().collect();
         let entries: Vec<(String, bool, bool)> = KB_CATEGORY_CODES
             .iter()
@@ -153,9 +158,10 @@ pub fn sync_company_defaults(
         {
             continue;
         }
-        let readable: HashSet<String> = expand_knowledge_read(def.knowledge_read, KB_CATEGORY_CODES)
-            .into_iter()
-            .collect();
+        let readable: HashSet<String> =
+            expand_knowledge_read(def.knowledge_read, KB_CATEGORY_CODES)
+                .into_iter()
+                .collect();
         let writable: HashSet<&str> = def.knowledge_write.iter().copied().collect();
         let entries: Vec<(String, bool, bool)> = KB_CATEGORY_CODES
             .iter()
@@ -198,9 +204,10 @@ pub fn seed_company(repos: &Repos, options: SeedCompanyOptions) -> AppResult<See
     let slug = ma_core::slugify(&options.company_name);
     let mut owner: Option<PublicUser> = None;
 
-    let owner_user_id = if let (Some(email), Some(password)) =
-        (options.owner_email.as_deref(), options.owner_password.as_deref())
-    {
+    let owner_user_id = if let (Some(email), Some(password)) = (
+        options.owner_email.as_deref(),
+        options.owner_password.as_deref(),
+    ) {
         let user = match repos.auth.find_user_by_email(email)? {
             Some(existing) => existing,
             None => repos.auth.create_user(CreateUserInput {
@@ -232,7 +239,9 @@ pub fn seed_company(repos: &Repos, options: SeedCompanyOptions) -> AppResult<See
         None => {
             let uid = owner_user_id.as_deref().unwrap_or("");
             if uid.is_empty() {
-                repos.auth.create_company_standalone(&options.company_name)?
+                repos
+                    .auth
+                    .create_company_standalone(&options.company_name)?
             } else {
                 repos.auth.create_company(&options.company_name, uid)?
             }
@@ -369,7 +378,12 @@ mod tests {
             .expect("resolve leader");
         let hits = repos
             .knowledge
-            .lexical_search(&seeded.company.id, &leader.knowledge_read, "Sapa Digital", 5)
+            .lexical_search(
+                &seeded.company.id,
+                &leader.knowledge_read,
+                "Sapa Digital",
+                5,
+            )
             .expect("fts search");
         assert!(!hits.is_empty());
 
@@ -389,12 +403,19 @@ mod tests {
             .set_preset_skills(
                 &leader_preset.id,
                 &seeded.company.id,
-                &["brief-intake".to_string(), "custom-company-skill".to_string()],
+                &[
+                    "brief-intake".to_string(),
+                    "custom-company-skill".to_string(),
+                ],
             )
             .unwrap();
         repos
             .team
-            .set_preset_tools(&leader_preset.id, &seeded.company.id, &["kb_read".to_string()])
+            .set_preset_tools(
+                &leader_preset.id,
+                &seeded.company.id,
+                &["kb_read".to_string()],
+            )
             .unwrap();
 
         let synced = sync_all_companies_defaults(&repos).expect("sync defaults");
@@ -402,10 +423,16 @@ mod tests {
         assert!(synced[0].skills_added > 0);
         assert!(synced[0].tools_added > 0);
 
-        let skills_after = repos.team.list_preset_skill_names(&leader_preset.id).unwrap();
+        let skills_after = repos
+            .team
+            .list_preset_skill_names(&leader_preset.id)
+            .unwrap();
         assert!(skills_after.contains(&"custom-company-skill".to_string()));
         assert!(skills_after.contains(&"seo-editorial-tracker".to_string()));
-        let tools_after = repos.team.list_preset_tool_names(&leader_preset.id).unwrap();
+        let tools_after = repos
+            .team
+            .list_preset_tool_names(&leader_preset.id)
+            .unwrap();
         assert!(tools_after.contains(&"content_tracker_read".to_string()));
 
         // Re-running sync is idempotent (0 additions).

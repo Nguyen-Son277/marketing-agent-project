@@ -242,13 +242,7 @@ impl WorkflowLiveRegistry {
             }
             "model.finished" => {
                 let idx = payload.get("requestIndex").and_then(Value::as_i64);
-                if idx.is_none()
-                    || run
-                        .model_request
-                        .as_ref()
-                        .map(|r| r.request_index)
-                        == idx
-                {
+                if idx.is_none() || run.model_request.as_ref().map(|r| r.request_index) == idx {
                     run.model_request = None;
                 }
             }
@@ -421,8 +415,7 @@ impl EventBus {
                         obj.entry("conversationId").or_insert_with(|| json!(cid));
                     }
                 } else {
-                    obj.entry("companyId")
-                        .or_insert_with(|| json!(company_id));
+                    obj.entry("companyId").or_insert_with(|| json!(company_id));
                     if let Some(ref cid) = conversation_id {
                         obj.entry("conversationId").or_insert_with(|| json!(cid));
                     }

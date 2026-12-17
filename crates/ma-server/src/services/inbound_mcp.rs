@@ -16,12 +16,13 @@ use ma_llm::read_company_limits;
 use ma_orchestrator::{ClarificationAnswer, SendMessageInput};
 use ma_tools::ToolContext;
 
-use crate::services::view_mappers::{artifact_view, conversation_view, message_view, task_view, team_member_view};
+use crate::services::view_mappers::{
+    artifact_view, conversation_view, message_view, task_view, team_member_view,
+};
 use crate::state::AppState;
 
 /// Canonical MCP Skill template embedded from `skills/marketing-agent-mcp/SKILL.md`.
-pub const RAW_SKILL_MD: &str =
-    include_str!("../../../../skills/marketing-agent-mcp/SKILL.md");
+pub const RAW_SKILL_MD: &str = include_str!("../../../../skills/marketing-agent-mcp/SKILL.md");
 
 /// Canonical MCP tool/resource/prompt reference embedded from `skills/marketing-agent-mcp/references/tools-reference.md`.
 pub const RAW_TOOLS_REFERENCE_MD: &str =
@@ -83,7 +84,9 @@ pub fn build_skill_zip(skill_md: &str) -> AppResult<Vec<u8>> {
             .map_err(|e| AppError::internal(format!("Failed writing SKILL.md bytes: {e}")))?;
 
         zip.start_file("marketing-agent-mcp/references/tools-reference.md", opts)
-            .map_err(|e| AppError::internal(format!("Failed writing tools-reference.md to zip: {e}")))?;
+            .map_err(|e| {
+                AppError::internal(format!("Failed writing tools-reference.md to zip: {e}"))
+            })?;
         zip.write_all(RAW_TOOLS_REFERENCE_MD.as_bytes())
             .map_err(|e| AppError::internal(format!("Failed writing reference bytes: {e}")))?;
 
@@ -94,7 +97,11 @@ pub fn build_skill_zip(skill_md: &str) -> AppResult<Vec<u8>> {
 }
 
 /// Generates ready-to-copy MCP configuration snippets for popular external AI agents.
-pub fn build_client_configs(company_slug: &str, endpoint_url: &str, token_placeholder: &str) -> Vec<Value> {
+pub fn build_client_configs(
+    company_slug: &str,
+    endpoint_url: &str,
+    token_placeholder: &str,
+) -> Vec<Value> {
     let server_key = format!("marketing-agent-{company_slug}");
     let bearer = format!("Bearer {token_placeholder}");
 
@@ -722,7 +729,8 @@ pub async fn handle_json_rpc(
             let res = execute_inbound_tool(state, principal, tool_name, &args).await;
             match res {
                 Ok(val) => {
-                    let text = serde_json::to_string_pretty(&val).unwrap_or_else(|_| val.to_string());
+                    let text =
+                        serde_json::to_string_pretty(&val).unwrap_or_else(|_| val.to_string());
                     McpRpcOutcome::JsonResponse(json!({
                         "jsonrpc": "2.0",
                         "id": id,
@@ -914,7 +922,10 @@ async fn execute_inbound_tool(
     let cid = principal.company_id.as_str();
     let actor = principal.actor_user_id.as_str();
 
-    let Some(spec) = inbound_tool_catalog().into_iter().find(|t| t.name == tool_name) else {
+    let Some(spec) = inbound_tool_catalog()
+        .into_iter()
+        .find(|t| t.name == tool_name)
+    else {
         return Err(AppError::validation(format!(
             "Unknown MCP tool '{tool_name}'. Call `tools/list` to inspect available tools."
         )));
@@ -969,7 +980,8 @@ async fn execute_inbound_tool(
                 .and_then(Value::as_u64)
                 .unwrap_or(6)
                 .clamp(1, 20) as usize;
-            let all_cats: Vec<String> = KB_CATEGORY_CODES.iter().map(|c| (*c).to_string()).collect();
+            let all_cats: Vec<String> =
+                KB_CATEGORY_CODES.iter().map(|c| (*c).to_string()).collect();
             let hits = hybrid_retrieve(
                 &state.repos,
                 &state.embeddings,
@@ -982,7 +994,11 @@ async fn execute_inbound_tool(
             Ok(json!({ "query": query, "count": hits.len(), "hits": hits }))
         }
         "kb_read" => {
-            let doc = if let Some(id) = args.get("id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+            let doc = if let Some(id) = args
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
                 state.repos.knowledge.find_document_by_id(cid, id.trim())?
             } else {
                 let path = req_str(args, "path")?;
@@ -1003,7 +1019,9 @@ async fn execute_inbound_tool(
         "kb_upsert" => {
             let path = req_str(args, "path")?;
             if path.contains("..") || path.starts_with('/') {
-                return Err(AppError::validation("Document path must be a safe relative path."));
+                return Err(AppError::validation(
+                    "Document path must be a safe relative path.",
+                ));
             }
             let title = req_str(args, "title")?;
             let category = req_str(args, "category")?;
@@ -1034,7 +1052,10 @@ async fn execute_inbound_tool(
                     category,
                     tags,
                     content,
-                    source: format!("mcp:{}", principal.token_name.as_deref().unwrap_or("external")),
+                    source: format!(
+                        "mcp:{}",
+                        principal.token_name.as_deref().unwrap_or("external")
+                    ),
                     created_by: Some(actor.to_string()),
                     original_name: None,
                     mime_type: Some("text/markdown".to_string()),
@@ -1062,7 +1083,11 @@ async fn execute_inbound_tool(
             }))
         }
         "kb_delete" => {
-            let doc = if let Some(id) = args.get("id").and_then(Value::as_str).filter(|s| !s.trim().is_empty()) {
+            let doc = if let Some(id) = args
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+            {
                 state.repos.knowledge.find_document_by_id(cid, id.trim())?
             } else {
                 let path = req_str(args, "path")?;
@@ -1098,7 +1123,10 @@ async fn execute_inbound_tool(
                 .and_then(Value::as_str)
                 .filter(|l| matches!(*l, "vi" | "en"))
                 .unwrap_or("vi");
-            let conv = state.repos.work.create_conversation(cid, actor, title, lang)?;
+            let conv = state
+                .repos
+                .work
+                .create_conversation(cid, actor, title, lang)?;
             let view = conversation_view(&state.repos, &conv)?;
             Ok(json!({ "conversation": view }))
         }
@@ -1117,7 +1145,10 @@ async fn execute_inbound_tool(
                 .map(message_view)
                 .collect();
             let (defs_by_id, presets_by_def) = load_team_maps(state, cid)?;
-            let tasks_raw = state.repos.work.list_tasks(cid, None, Some(&conv.id), 200)?;
+            let tasks_raw = state
+                .repos
+                .work
+                .list_tasks(cid, None, Some(&conv.id), 200)?;
             let mut tasks = Vec::with_capacity(tasks_raw.len());
             for t in &tasks_raw {
                 tasks.push(task_view(&state.repos, t, &defs_by_id, &presets_by_def)?);
@@ -1164,7 +1195,10 @@ async fn execute_inbound_tool(
                 .work
                 .find_conversation(cid, &conv_id)?
                 .ok_or_else(|| AppError::not_found("Conversation not found."))?;
-            let tasks = state.repos.work.list_tasks(cid, None, Some(&conv_id), 200)?;
+            let tasks = state
+                .repos
+                .work
+                .list_tasks(cid, None, Some(&conv_id), 200)?;
             if tasks.is_empty() {
                 return Err(AppError::conflict(
                     "No planned tasks found for this conversation. Call `leader_plan` first.",
@@ -1418,7 +1452,10 @@ async fn execute_inbound_tool(
             let task_id = req_str(args, "taskId")?;
             let decision = req_str(args, "decision")?;
             let note = args.get("note").and_then(Value::as_str);
-            let auto_rerun = args.get("autoRerun").and_then(Value::as_bool).unwrap_or(false);
+            let auto_rerun = args
+                .get("autoRerun")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
 
             let _task = state
                 .repos
@@ -1448,7 +1485,9 @@ async fn execute_inbound_tool(
                 &task_id,
                 cid,
                 "reviewed",
-                Some(json!({ "decision": decision, "note": note, "userId": actor, "source": "mcp" })),
+                Some(
+                    json!({ "decision": decision, "note": note, "userId": actor, "source": "mcp" }),
+                ),
             );
             state.events.emit(
                 "task.updated",
@@ -1484,7 +1523,9 @@ async fn execute_inbound_tool(
             let task_id = req_str(args, "taskId")?;
             let answer = req_str(args, "answer")?;
             if answer.chars().count() > 8_000 {
-                return Err(AppError::validation("Answer cannot exceed 8,000 characters."));
+                return Err(AppError::validation(
+                    "Answer cannot exceed 8,000 characters.",
+                ));
             }
             let resume_downstream = args
                 .get("resumeDownstream")
@@ -1552,7 +1593,12 @@ async fn execute_inbound_tool(
             let actor_bg = actor.to_string();
             tokio::spawn(async move {
                 let _ = orch
-                    .dispatch_task_and_resume_dependents(&cid_bg, &tid_bg, Some(&actor_bg), resume_downstream)
+                    .dispatch_task_and_resume_dependents(
+                        &cid_bg,
+                        &tid_bg,
+                        Some(&actor_bg),
+                        resume_downstream,
+                    )
                     .await;
             });
             let (defs_by_id, presets_by_def) = load_team_maps(state, cid)?;
@@ -1614,7 +1660,10 @@ async fn execute_inbound_tool(
                 task_id: None,
                 conversation_id: None,
             };
-            let out = state.tools.execute("content_tracker_read", args, &ctx).await;
+            let out = state
+                .tools
+                .execute("content_tracker_read", args, &ctx)
+                .await;
             if out.is_error {
                 return Err(AppError::tool_error(out.content));
             }
@@ -1634,7 +1683,8 @@ async fn execute_inbound_tool(
             }))
         }
         "gsc_query" => {
-            let out = ma_tools::gsc::execute_gsc_query(&state.client, &state.repos, cid, args).await?;
+            let out =
+                ma_tools::gsc::execute_gsc_query(&state.client, &state.repos, cid, args).await?;
             if out.is_error {
                 return Err(AppError::tool_error(out.content));
             }
@@ -1649,7 +1699,9 @@ async fn execute_inbound_tool(
             }
             Ok(out.data.unwrap_or_else(|| json!({ "text": out.content })))
         }
-        _ => Err(AppError::validation(format!("Unknown MCP tool '{tool_name}'."))),
+        _ => Err(AppError::validation(format!(
+            "Unknown MCP tool '{tool_name}'."
+        ))),
     }
 }
 
@@ -1674,7 +1726,11 @@ fn read_inbound_resource(
         ));
     }
     if uri == "marketing://status" {
-        require_scope(principal, "tasks:read", "resources/read(marketing://status)")?;
+        require_scope(
+            principal,
+            "tasks:read",
+            "resources/read(marketing://status)",
+        )?;
         let summary = build_dashboard_summary(state, cid)?;
         return Ok((
             "application/json",
@@ -1722,18 +1778,31 @@ fn read_inbound_resource(
             .repos
             .knowledge
             .find_document(cid, clean)?
-            .ok_or_else(|| AppError::not_found(format!("Knowledge document '{clean}' not found.")))?;
+            .ok_or_else(|| {
+                AppError::not_found(format!("Knowledge document '{clean}' not found."))
+            })?;
         return Ok(("text/markdown", doc.content.unwrap_or_default()));
     }
-    Err(AppError::not_found(format!("Unknown MCP resource URI '{uri}'.")))
+    Err(AppError::not_found(format!(
+        "Unknown MCP resource URI '{uri}'."
+    )))
 }
 
 fn render_prompt(name: &str, args: &Value) -> AppResult<(&'static str, String)> {
     match name {
         "marketing_brief" => {
-            let goal = args.get("goal").and_then(Value::as_str).unwrap_or("(specify campaign goal)");
-            let channel = args.get("channel").and_then(Value::as_str).unwrap_or("(specify channels)");
-            let budget = args.get("budget").and_then(Value::as_str).unwrap_or("(specify budget)");
+            let goal = args
+                .get("goal")
+                .and_then(Value::as_str)
+                .unwrap_or("(specify campaign goal)");
+            let channel = args
+                .get("channel")
+                .and_then(Value::as_str)
+                .unwrap_or("(specify channels)");
+            let budget = args
+                .get("budget")
+                .and_then(Value::as_str)
+                .unwrap_or("(specify budget)");
             Ok((
                 "Launch a campaign through the Marketing Leader using the 6-field BriefGate.",
                 format!(
@@ -1749,8 +1818,14 @@ fn render_prompt(name: &str, args: &Value) -> AppResult<(&'static str, String)> 
             ))
         }
         "delegate_specialist_task" => {
-            let role = args.get("role").and_then(Value::as_str).unwrap_or("choose from team_list_agents");
-            let objective = args.get("objective").and_then(Value::as_str).unwrap_or("(describe deliverable)");
+            let role = args
+                .get("role")
+                .and_then(Value::as_str)
+                .unwrap_or("choose from team_list_agents");
+            let objective = args
+                .get("objective")
+                .and_then(Value::as_str)
+                .unwrap_or("(describe deliverable)");
             Ok((
                 "Delegate a single focused task directly to a specialist agent.",
                 format!(
@@ -1761,8 +1836,14 @@ fn render_prompt(name: &str, args: &Value) -> AppResult<(&'static str, String)> 
             ))
         }
         "kb_sync_document" => {
-            let topic = args.get("topic").and_then(Value::as_str).unwrap_or("(document topic)");
-            let category = args.get("category").and_then(Value::as_str).unwrap_or("00-cong-ty");
+            let topic = args
+                .get("topic")
+                .and_then(Value::as_str)
+                .unwrap_or("(document topic)");
+            let category = args
+                .get("category")
+                .and_then(Value::as_str)
+                .unwrap_or("00-cong-ty");
             Ok((
                 "Safely update or add a company Knowledge Base document.",
                 format!(
@@ -1777,7 +1858,9 @@ fn render_prompt(name: &str, args: &Value) -> AppResult<(&'static str, String)> 
                 .get("conversationId")
                 .and_then(Value::as_str)
                 .map(|c| format!("Focus on conversation `{c}` using `workflow_status`."))
-                .unwrap_or_else(|| "Inspect all recent work via `dashboard_summary` and `task_list`.".to_string());
+                .unwrap_or_else(|| {
+                    "Inspect all recent work via `dashboard_summary` and `task_list`.".to_string()
+                });
             Ok((
                 "Monitor workspace progress, review deliverables, and unblock paused tasks.",
                 format!(

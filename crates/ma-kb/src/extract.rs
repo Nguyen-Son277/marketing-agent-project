@@ -75,8 +75,8 @@ pub fn extract_uploaded_file(filename: &str, bytes: &[u8]) -> AppResult<Extracte
     if ext == "docx" && bytes.starts_with(&[b'P', b'K', 0x03, 0x04]) {
         let text = extract_docx_text(bytes)?;
         return Ok(ExtractedUpload {
-            mime_type:
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
+            mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                .to_string(),
             is_image: false,
             text: Some(text),
         });
@@ -120,7 +120,9 @@ pub fn extract_docx_text(bytes: &[u8]) -> AppResult<String> {
             .map_err(|e| AppError::validation(format!("Corrupt DOCX entry: {e}")))?;
         let name = entry.name().to_ascii_lowercase();
         if name.contains("vbaproject") || name.ends_with(".bin") {
-            return Err(AppError::validation("Macro-enabled DOCX files are rejected."));
+            return Err(AppError::validation(
+                "Macro-enabled DOCX files are rejected.",
+            ));
         }
         total_uncompressed = total_uncompressed.saturating_add(entry.size());
         if total_uncompressed > MAX_DOCX_EXPANDED_BYTES {

@@ -27,9 +27,10 @@ pub async fn hybrid_retrieve(
     }
 
     let candidate_limit = (limit * 3).max(15);
-    let lexical = repos
-        .knowledge
-        .lexical_search(company_id, allowed_categories, query, candidate_limit)?;
+    let lexical =
+        repos
+            .knowledge
+            .lexical_search(company_id, allowed_categories, query, candidate_limit)?;
 
     let query_vecs = embeddings.embed_batch(&[query.to_string()]).await.ok();
     let vector = match query_vecs.and_then(|mut v| v.pop()) {

@@ -44,7 +44,9 @@ mod tests {
         assert!(is_private_ip("10.0.0.5".parse().unwrap()));
         assert!(is_private_ip("192.168.1.1".parse().unwrap()));
         assert!(is_private_ip("169.254.169.254".parse().unwrap()));
-        assert!(is_private_ip("::ffff:127.0.0.1".parse::<Ipv6Addr>().unwrap().into()));
+        assert!(is_private_ip(
+            "::ffff:127.0.0.1".parse::<Ipv6Addr>().unwrap().into()
+        ));
         assert!(!is_private_ip("8.8.8.8".parse().unwrap()));
     }
 }

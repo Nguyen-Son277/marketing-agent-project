@@ -41,7 +41,12 @@ impl BrowserWorkerClient {
     }
 
     /// Probes `GET /health` on a configured remote desktop.
-    pub async fn health(&self, repos: &Repos, company_id: &str, desktop_id: &str) -> AppResult<Value> {
+    pub async fn health(
+        &self,
+        repos: &Repos,
+        company_id: &str,
+        desktop_id: &str,
+    ) -> AppResult<Value> {
         let desktop = repos
             .social_browser
             .find_desktop(company_id, desktop_id)?
@@ -108,13 +113,20 @@ impl BrowserWorkerClient {
     }
 
     /// Fetches a raw PNG screenshot (`GET /screen`) when desktop is in `human` mode.
-    pub async fn screen(&self, repos: &Repos, company_id: &str, desktop_id: &str) -> AppResult<Vec<u8>> {
+    pub async fn screen(
+        &self,
+        repos: &Repos,
+        company_id: &str,
+        desktop_id: &str,
+    ) -> AppResult<Vec<u8>> {
         let desktop = repos
             .social_browser
             .find_desktop(company_id, desktop_id)?
             .ok_or_else(|| AppError::not_found("Browser desktop not found."))?;
         if desktop.mode != "human" {
-            return Err(AppError::conflict("Desktop must be in 'human' mode to view screen."));
+            return Err(AppError::conflict(
+                "Desktop must be in 'human' mode to view screen.",
+            ));
         }
         let token = repos.social_browser.desktop_token(company_id, desktop_id)?;
         let base = assert_browser_worker_origin(&desktop.endpoint, &self.allowed_origins)?;
@@ -155,7 +167,9 @@ impl BrowserWorkerClient {
             .find_desktop(company_id, desktop_id)?
             .ok_or_else(|| AppError::not_found("Browser desktop not found."))?;
         if desktop.mode != "human" {
-            return Err(AppError::conflict("Desktop must be in 'human' mode for human input."));
+            return Err(AppError::conflict(
+                "Desktop must be in 'human' mode for human input.",
+            ));
         }
         let token = repos.social_browser.desktop_token(company_id, desktop_id)?;
         let base = assert_browser_worker_origin(&desktop.endpoint, &self.allowed_origins)?;

@@ -152,17 +152,17 @@ pub fn strip_diacritics_lower(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         let mapped = match ch {
-            'à' | 'á' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ằ' | 'ắ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ầ'
-            | 'ấ' | 'ẩ' | 'ẫ' | 'ậ' | 'À' | 'Á' | 'Ả' | 'Ã' | 'Ạ' | 'Ă' | 'Ằ' | 'Ắ' | 'Ẳ'
-            | 'Ẵ' | 'Ặ' | 'Â' | 'Ầ' | 'Ấ' | 'Ẩ' | 'Ẫ' | 'Ậ' => 'a',
-            'è' | 'é' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ề' | 'ế' | 'ể' | 'ễ' | 'ệ' | 'È' | 'É'
-            | 'Ẻ' | 'Ẽ' | 'Ẹ' | 'Ê' | 'Ề' | 'Ế' | 'Ể' | 'Ễ' | 'Ệ' => 'e',
+            'à' | 'á' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ằ' | 'ắ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ầ' | 'ấ'
+            | 'ẩ' | 'ẫ' | 'ậ' | 'À' | 'Á' | 'Ả' | 'Ã' | 'Ạ' | 'Ă' | 'Ằ' | 'Ắ' | 'Ẳ' | 'Ẵ' | 'Ặ'
+            | 'Â' | 'Ầ' | 'Ấ' | 'Ẩ' | 'Ẫ' | 'Ậ' => 'a',
+            'è' | 'é' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ề' | 'ế' | 'ể' | 'ễ' | 'ệ' | 'È' | 'É' | 'Ẻ'
+            | 'Ẽ' | 'Ẹ' | 'Ê' | 'Ề' | 'Ế' | 'Ể' | 'Ễ' | 'Ệ' => 'e',
             'ì' | 'í' | 'ỉ' | 'ĩ' | 'ị' | 'Ì' | 'Í' | 'Ỉ' | 'Ĩ' | 'Ị' => 'i',
-            'ò' | 'ó' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ồ' | 'ố' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ờ'
-            | 'ớ' | 'ở' | 'ỡ' | 'ợ' | 'Ò' | 'Ó' | 'Ỏ' | 'Õ' | 'Ọ' | 'Ô' | 'Ồ' | 'Ố' | 'Ổ'
-            | 'Ỗ' | 'Ộ' | 'Ơ' | 'Ờ' | 'Ớ' | 'Ở' | 'Ỡ' | 'Ợ' => 'o',
-            'ù' | 'ú' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ừ' | 'ứ' | 'ử' | 'ữ' | 'ự' | 'Ù' | 'Ú'
-            | 'Ủ' | 'Ũ' | 'Ụ' | 'Ư' | 'Ừ' | 'Ứ' | 'Ử' | 'Ữ' | 'Ự' => 'u',
+            'ò' | 'ó' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ồ' | 'ố' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ờ' | 'ớ'
+            | 'ở' | 'ỡ' | 'ợ' | 'Ò' | 'Ó' | 'Ỏ' | 'Õ' | 'Ọ' | 'Ô' | 'Ồ' | 'Ố' | 'Ổ' | 'Ỗ' | 'Ộ'
+            | 'Ơ' | 'Ờ' | 'Ớ' | 'Ở' | 'Ỡ' | 'Ợ' => 'o',
+            'ù' | 'ú' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ừ' | 'ứ' | 'ử' | 'ữ' | 'ự' | 'Ù' | 'Ú' | 'Ủ'
+            | 'Ũ' | 'Ụ' | 'Ư' | 'Ừ' | 'Ứ' | 'Ử' | 'Ữ' | 'Ự' => 'u',
             'ỳ' | 'ý' | 'ỷ' | 'ỹ' | 'ỵ' | 'Ỳ' | 'Ý' | 'Ỷ' | 'Ỹ' | 'Ỵ' => 'y',
             'đ' | 'Đ' => 'd',
             other => other.to_ascii_lowercase(),
@@ -528,7 +528,9 @@ fn clarify_vi(key: &str) -> Option<&'static str> {
         "clarify.scope-no-video.label" => "Không sản xuất video",
         "clarify.scope-other.label" => "Phạm vi khác (tôi sẽ ghi rõ)",
         "clarify.deadline.question" => "Cần xong trước khi nào?",
-        "clarify.deadline.helper" => "Chọn mốc gần nhất; ghi mốc trung gian ở ô ý kiến khác nếu có.",
+        "clarify.deadline.helper" => {
+            "Chọn mốc gần nhất; ghi mốc trung gian ở ô ý kiến khác nếu có."
+        }
         "clarify.deadline-30.label" => "Trong 30 ngày tới",
         "clarify.deadline-60.label" => "Trong 60 ngày tới",
         "clarify.deadline-90.label" => "Trong 90 ngày tới (một quý)",
@@ -546,9 +548,15 @@ fn clarify_vi(key: &str) -> Option<&'static str> {
         "clarify.budget-unknown.label" => "Chưa xác định",
         "clarify.budget-other.label" => "Mức khác (tôi sẽ ghi rõ)",
         "clarify.constraints.question" => "Có ràng buộc bắt buộc nào không?",
-        "clarify.constraints.helper" => "Chọn những điều bắt buộc phải tuân; thêm chi tiết ở ô ý kiến khác.",
-        "clarify.constraints-no-customer-photos.label" => "Không dùng ảnh khách hàng khi chưa xin phép",
-        "clarify.constraints-no-unverified-claims.label" => "Không cam kết/khẳng định chưa kiểm chứng",
+        "clarify.constraints.helper" => {
+            "Chọn những điều bắt buộc phải tuân; thêm chi tiết ở ô ý kiến khác."
+        }
+        "clarify.constraints-no-customer-photos.label" => {
+            "Không dùng ảnh khách hàng khi chưa xin phép"
+        }
+        "clarify.constraints-no-unverified-claims.label" => {
+            "Không cam kết/khẳng định chưa kiểm chứng"
+        }
         "clarify.constraints-brand-guidelines.label" => "Phải theo đúng hướng dẫn thương hiệu",
         "clarify.constraints-legal-review.label" => "Nội dung phải qua kiểm duyệt pháp lý",
         "clarify.constraints-tone.label" => "Giữ đúng giọng điệu thương hiệu đã định",
@@ -566,10 +574,14 @@ fn clarify_vi(key: &str) -> Option<&'static str> {
 
 fn clarify_en(key: &str) -> Option<&'static str> {
     Some(match key {
-        "clarify.intro" => "Before I plan, I need to pin down a few points so the team does the right work:",
+        "clarify.intro" => {
+            "Before I plan, I need to pin down a few points so the team does the right work:"
+        }
         "clarify.improved" => "The suggestions below were written for this company’s context.",
         "clarify.objective.question" => "What business result do you ultimately want?",
-        "clarify.objective.helper" => "Pick the closest result; add anything else in the free-text box.",
+        "clarify.objective.helper" => {
+            "Pick the closest result; add anything else in the free-text box."
+        }
         "clarify.objective-trial.label" => "Increase trial sign-ups",
         "clarify.objective-trial.hint" => "Prioritise the number of new users.",
         "clarify.objective-lead.label" => "Increase qualified leads",
@@ -590,7 +602,9 @@ fn clarify_en(key: &str) -> Option<&'static str> {
         "clarify.kpi-engagement.label" => "Social engagement",
         "clarify.kpi-other.label" => "A different metric (I will describe it)",
         "clarify.scope.question" => "What is in scope this time, and what is NOT?",
-        "clarify.scope.helper" => "Multiple choices allowed. Items marked \"not doing\" are exclusions.",
+        "clarify.scope.helper" => {
+            "Multiple choices allowed. Items marked \"not doing\" are exclusions."
+        }
         "clarify.scope-facebook.label" => "Run Facebook ads",
         "clarify.scope-seo.label" => "Do SEO and search content",
         "clarify.scope-social-organic.label" => "Run organic social posts",
@@ -602,7 +616,9 @@ fn clarify_en(key: &str) -> Option<&'static str> {
         "clarify.scope-no-video.label" => "Not producing video",
         "clarify.scope-other.label" => "A different scope (I will describe it)",
         "clarify.deadline.question" => "When does it need to be done?",
-        "clarify.deadline.helper" => "Pick the nearest milestone; note interim milestones in the free-text box.",
+        "clarify.deadline.helper" => {
+            "Pick the nearest milestone; note interim milestones in the free-text box."
+        }
         "clarify.deadline-30.label" => "Within 30 days",
         "clarify.deadline-60.label" => "Within 60 days",
         "clarify.deadline-90.label" => "Within 90 days (one quarter)",
@@ -620,8 +636,12 @@ fn clarify_en(key: &str) -> Option<&'static str> {
         "clarify.budget-unknown.label" => "Not decided yet",
         "clarify.budget-other.label" => "A different amount (I will describe it)",
         "clarify.constraints.question" => "Are there any mandatory constraints?",
-        "clarify.constraints.helper" => "Pick every constraint that must be respected; add detail in the free-text box.",
-        "clarify.constraints-no-customer-photos.label" => "No customer photos without written consent",
+        "clarify.constraints.helper" => {
+            "Pick every constraint that must be respected; add detail in the free-text box."
+        }
+        "clarify.constraints-no-customer-photos.label" => {
+            "No customer photos without written consent"
+        }
         "clarify.constraints-no-unverified-claims.label" => "No unverified claims or promises",
         "clarify.constraints-brand-guidelines.label" => "Must follow the brand guidelines exactly",
         "clarify.constraints-legal-review.label" => "Content must pass legal review",
@@ -701,7 +721,9 @@ pub fn build_clarification(missing: &[String], locale: Locale) -> ClarificationR
         }
     }
     ClarificationRequest {
-        intro: clarify_text(locale, "clarify.intro").unwrap_or("").to_string(),
+        intro: clarify_text(locale, "clarify.intro")
+            .unwrap_or("")
+            .to_string(),
         questions,
     }
 }
@@ -1028,7 +1050,11 @@ pub fn derive_conversation_title(
         .map(|s| clean_conversation_title(s, 60))
         .unwrap_or_default();
 
-    let starts_with_digit = obj.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(false);
+    let starts_with_digit = obj
+        .chars()
+        .next()
+        .map(|c| c.is_ascii_digit())
+        .unwrap_or(false);
     if obj.chars().count() >= 10 && !starts_with_digit {
         return obj;
     }
@@ -1091,7 +1117,11 @@ mod tests {
     #[test]
     fn derives_clean_conversation_title() {
         assert_eq!(
-            derive_conversation_title(Some("Xin chào leader, tôi muốn lập kế hoạch SEO quý 4"), None, &[]),
+            derive_conversation_title(
+                Some("Xin chào leader, tôi muốn lập kế hoạch SEO quý 4"),
+                None,
+                &[]
+            ),
             "Lập kế hoạch SEO quý 4"
         );
     }

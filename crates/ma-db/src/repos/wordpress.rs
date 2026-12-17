@@ -298,7 +298,16 @@ impl WordpressRepo {
                    (id, company_id, site_id, actor_id, action, input_json, status,
                     idempotency_key, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'queued', ?7, ?8, ?8)",
-                params![id, company_id, site_id, actor_id, action, input.to_string(), idempotency_key, now],
+                params![
+                    id,
+                    company_id,
+                    site_id,
+                    actor_id,
+                    action,
+                    input.to_string(),
+                    idempotency_key,
+                    now
+                ],
             )
             .map_err(map_sqlite_err)?;
             Ok(())
@@ -378,7 +387,11 @@ impl WordpressRepo {
     }
 
     /// Cancels a queued/awaiting job immediately or marks a running job `'cancelling'`.
-    pub fn cancel_job(&self, company_id: &str, job_id: &str) -> AppResult<(&'static str, WordpressJobView)> {
+    pub fn cancel_job(
+        &self,
+        company_id: &str,
+        job_id: &str,
+    ) -> AppResult<(&'static str, WordpressJobView)> {
         let job = self
             .find_job(company_id, job_id)?
             .ok_or_else(|| AppError::not_found("WordPress job not found."))?;
@@ -525,7 +538,8 @@ impl WordpressRepo {
             let rows = stmt
                 .query_map(params![company_id, site_id, limit as i64], |r| {
                     let raw: String = r.get(4)?;
-                    let details = serde_json::from_str(&raw).unwrap_or(Value::Object(Default::default()));
+                    let details =
+                        serde_json::from_str(&raw).unwrap_or(Value::Object(Default::default()));
                     Ok(WordpressEventView {
                         id: r.get(0)?,
                         site_id: r.get(1)?,

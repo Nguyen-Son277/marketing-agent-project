@@ -229,8 +229,10 @@ async fn diagram(
         .team
         .list_agent_defs()
         .map_err(|e| ApiError::from_headers(e, &headers))?;
-    let id_by_role: HashMap<String, String> =
-        defs.iter().map(|d| (d.role.clone(), d.id.clone())).collect();
+    let id_by_role: HashMap<String, String> = defs
+        .iter()
+        .map(|d| (d.role.clone(), d.id.clone()))
+        .collect();
 
     let mut nodes = Vec::new();
     let mut roles_by_cat: HashMap<String, Vec<String>> = HashMap::new();
@@ -498,7 +500,11 @@ async fn dashboard(
 
     let mut action_items: Vec<Value> = Vec::new();
     // 1. Tasks awaiting review or blocked.
-    if let Ok(review_tasks) = state.repos.work.list_tasks(&company_id, Some("review"), None, 10) {
+    if let Ok(review_tasks) = state
+        .repos
+        .work
+        .list_tasks(&company_id, Some("review"), None, 10)
+    {
         for t in review_tasks {
             action_items.push(json!({
                 "id": format!("task-review:{}", t.id),
@@ -511,7 +517,11 @@ async fn dashboard(
             }));
         }
     }
-    if let Ok(blocked_tasks) = state.repos.work.list_tasks(&company_id, Some("blocked"), None, 10) {
+    if let Ok(blocked_tasks) = state
+        .repos
+        .work
+        .list_tasks(&company_id, Some("blocked"), None, 10)
+    {
         for t in blocked_tasks {
             action_items.push(json!({
                 "id": format!("task-blocked:{}", t.id),

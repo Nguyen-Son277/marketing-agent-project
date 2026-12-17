@@ -9,8 +9,8 @@ use tracing::{error, info, warn};
 use ma_core::{load_dot_env, ConfigOverrides, ServerConfig};
 use ma_db::Repos;
 use ma_kb::{index_company_directory, spawn_classification_worker, EmbeddingProvider};
-use ma_server::state::AppState;
 use ma_server::build_router;
+use ma_server::state::AppState;
 use ma_tools::{spawn_campaign_worker, spawn_wordpress_worker};
 
 #[tokio::main]
@@ -157,9 +157,7 @@ async fn run_serve() -> anyhow::Result<()> {
 
 /// Parse a `--flag value` CLI argument pair.
 fn parse_flag_value(args: &[String], flag: &str) -> Option<String> {
-    args.windows(2)
-        .find(|w| w[0] == flag)
-        .map(|w| w[1].clone())
+    args.windows(2).find(|w| w[0] == flag).map(|w| w[1].clone())
 }
 
 fn run_seed(args: &[String]) -> anyhow::Result<()> {
@@ -271,7 +269,8 @@ async fn run_kb_index(args: &[String]) -> anyhow::Result<()> {
                     continue;
                 };
                 let report =
-                    index_company_directory(&repos, &embeddings, &company.id, &kb_dir, force).await?;
+                    index_company_directory(&repos, &embeddings, &company.id, &kb_dir, force)
+                        .await?;
                 info!(
                     slug = %company.slug,
                     indexed = report.indexed,

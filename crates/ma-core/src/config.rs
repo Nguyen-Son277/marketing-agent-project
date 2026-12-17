@@ -305,12 +305,11 @@ impl ServerConfig {
             )?,
         };
 
-        let embedding_model = env_str("EMBEDDING_MODEL").unwrap_or_else(|| {
-            match embedding_provider {
+        let embedding_model =
+            env_str("EMBEDDING_MODEL").unwrap_or_else(|| match embedding_provider {
                 EmbeddingProviderKind::Remote => "text-embedding-3-small".to_string(),
                 _ => "Xenova/multilingual-e5-small".to_string(),
-            }
-        });
+            });
 
         let embedding_dim = env_str("EMBEDDING_DIM")
             .and_then(|v| v.parse::<usize>().ok())
@@ -457,11 +456,10 @@ mod tests {
     fn production_rejects_short_or_placeholder_app_secret() {
         assert!(validate_app_secret("short-secret-16c", false).is_ok());
         assert!(validate_app_secret("short-secret-16c", true).is_err());
-        assert!(validate_app_secret(
-            "doi-thanh-mot-chuoi-ngau-nhien-dai-it-nhat-32-ky-tu",
-            true
-        )
-        .is_err());
+        assert!(
+            validate_app_secret("doi-thanh-mot-chuoi-ngau-nhien-dai-it-nhat-32-ky-tu", true)
+                .is_err()
+        );
         assert!(validate_app_secret("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true).is_err());
         assert!(validate_app_secret(
             "9f3a8c1e7b2d4056a1f9c8e2b7d4036e91c4a2f8e7d6b50123456789abcdef01",

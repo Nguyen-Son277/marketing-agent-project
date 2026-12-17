@@ -224,8 +224,12 @@ impl McpRepo {
             .map_err(map_sqlite_err)?
             .ok_or_else(|| AppError::not_found("MCP server not found."))
         })?;
-        let auth = self.secrets.decrypt_json(row.0.as_deref(), row.1.as_deref())?;
-        let env = self.secrets.decrypt_json(row.2.as_deref(), row.3.as_deref())?;
+        let auth = self
+            .secrets
+            .decrypt_json(row.0.as_deref(), row.1.as_deref())?;
+        let env = self
+            .secrets
+            .decrypt_json(row.2.as_deref(), row.3.as_deref())?;
         Ok((auth, env))
     }
 
@@ -258,7 +262,9 @@ impl McpRepo {
         };
         let next_args = args
             .map(|a| serde_json::to_string(a).unwrap_or_else(|_| "[]".to_string()))
-            .unwrap_or_else(|| serde_json::to_string(&cur.args).unwrap_or_else(|_| "[]".to_string()));
+            .unwrap_or_else(|| {
+                serde_json::to_string(&cur.args).unwrap_or_else(|_| "[]".to_string())
+            });
         let next_auth = auth_type.unwrap_or(&cur.auth_type);
         let next_enabled = enabled.unwrap_or(cur.enabled);
         let now = now_iso();
@@ -426,7 +432,9 @@ impl McpRepo {
         let expires_at = match expires_in_days {
             Some(days) if days > 0 => {
                 let bounded = days.clamp(1, 3650);
-                Some((now_dt + Duration::days(bounded)).to_rfc3339_opts(SecondsFormat::Millis, true))
+                Some(
+                    (now_dt + Duration::days(bounded)).to_rfc3339_opts(SecondsFormat::Millis, true),
+                )
             }
             _ => None,
         };
@@ -660,10 +668,7 @@ impl McpRepo {
     }
 
     /// Consumes an MCP OAuth state row, returning `(company_id, server_id, user_id, verifier, redirect_uri)`.
-    pub fn consume_oauth_state(
-        &self,
-        raw_state: &str,
-    ) -> AppResult<Option<ConsumedMcpOauthState>> {
+    pub fn consume_oauth_state(&self, raw_state: &str) -> AppResult<Option<ConsumedMcpOauthState>> {
         let hash = sha256_hex(raw_state);
         let now = now_iso();
         let row = self.db.transaction(|conn| {

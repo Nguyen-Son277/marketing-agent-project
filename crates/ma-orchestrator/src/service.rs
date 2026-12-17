@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use parking_lot::Mutex;
 use ma_llm::outbound::LlmClient as Client;
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -25,8 +25,8 @@ use crate::brief::{
     apply_clarification_answers, build_clarification, build_clarification_rewrite_instruction,
     check_brief, derive_conversation_title, extract_labeled_brief, format_brief,
     format_remaining_fields_note, is_default_conversation_title, merge_brief_fields, parse_brief,
-    parse_clarification_rewrite, parse_extracted_brief, ClarificationAnswer,
-    ClarificationRequest, BRIEF_EXTRACTION_INSTRUCTION, BRIEF_FIELDS,
+    parse_clarification_rewrite, parse_extracted_brief, ClarificationAnswer, ClarificationRequest,
+    BRIEF_EXTRACTION_INSTRUCTION, BRIEF_FIELDS,
 };
 use crate::dispatcher::{
     count_resumable_dependents, dispatch_plan, execute_single_task,
@@ -35,8 +35,8 @@ use crate::dispatcher::{
 };
 use crate::events::{EventBus, WorkflowActiveRun};
 use crate::planner::{
-    normalize_dependencies, parse_plan_table, resolve_role, validate_plan, PlanResult,
-    PlannedTask, PlannedTaskInput,
+    normalize_dependencies, parse_plan_table, resolve_role, validate_plan, PlanResult, PlannedTask,
+    PlannedTaskInput,
 };
 use crate::reporter::{compose_report, persist_report, BuildReportInput, ReportResult};
 use crate::review::{recoverable_task_issues, review_outcomes, ReviewDecision};
@@ -217,7 +217,6 @@ impl ConversationOrchestrator {
             return res;
         }
 
-
         let conv = self.require_conversation(&input.company_id, &input.conversation_id)?;
         let limits = self.assert_budget(&input.company_id)?;
         let locale = Locale::from_code(&conv.language);
@@ -242,7 +241,8 @@ impl ConversationOrchestrator {
 
         // Apply deterministic clarification card answers first so user selections always win.
         let existing_brief = parse_brief(conv.brief_json.as_deref());
-        let from_cards = apply_clarification_answers(existing_brief.as_ref(), &input.answers, locale);
+        let from_cards =
+            apply_clarification_answers(existing_brief.as_ref(), &input.answers, locale);
 
         // Extract explicitly labeled fields across user messages.
         let history = self.repos.work.list_messages(&input.company_id, &conv.id)?;
@@ -589,8 +589,10 @@ impl ConversationOrchestrator {
             .repos
             .work
             .list_task_deps_for_conversation(company_id, &conv.id)?;
-        let title_by_id: HashMap<String, String> =
-            tasks.iter().map(|t| (t.id.clone(), t.title.clone())).collect();
+        let title_by_id: HashMap<String, String> = tasks
+            .iter()
+            .map(|t| (t.id.clone(), t.title.clone()))
+            .collect();
         let role_by_def_id: HashMap<String, String> = self
             .repos
             .team
@@ -681,11 +683,8 @@ impl ConversationOrchestrator {
             if recoverable.is_empty() || self.assert_budget(company_id).is_err() {
                 break;
             }
-            let plan_by_title: HashMap<&str, &PlannedTask> = plan
-                .tasks
-                .iter()
-                .map(|t| (t.title.as_str(), t))
-                .collect();
+            let plan_by_title: HashMap<&str, &PlannedTask> =
+                plan.tasks.iter().map(|t| (t.title.as_str(), t)).collect();
             let mut revised_any = false;
             for (task_title, issue_detail) in recoverable {
                 let Some(outcome_idx) = summary
@@ -771,7 +770,11 @@ impl ConversationOrchestrator {
             if !revised_any {
                 break;
             }
-            summary.completed = summary.outcomes.iter().filter(|o| o.status == "done").count();
+            summary.completed = summary
+                .outcomes
+                .iter()
+                .filter(|o| o.status == "done")
+                .count();
             summary.blocked = summary
                 .outcomes
                 .iter()
@@ -975,7 +978,9 @@ impl ConversationOrchestrator {
         actor_user_id: Option<&str>,
         resume_downstream: bool,
     ) -> AppResult<crate::dispatcher::TaskOutcome> {
-        let outcome = self.dispatch_task(company_id, task_id, actor_user_id).await?;
+        let outcome = self
+            .dispatch_task(company_id, task_id, actor_user_id)
+            .await?;
         if resume_downstream && outcome.status == "done" {
             if let Ok(limits) = self.assert_budget(company_id) {
                 let _ = resume_unblocked_dependents(
@@ -1512,7 +1517,11 @@ impl ConversationOrchestrator {
         if base.questions.is_empty() {
             return (base, 0.0);
         }
-        let Ok(leader) = self.repos.team.resolve_agent(company_id, "marketing-leader") else {
+        let Ok(leader) = self
+            .repos
+            .team
+            .resolve_agent(company_id, "marketing-leader")
+        else {
             return (base, 0.0);
         };
         let prompt = build_clarification_rewrite_instruction(&base);

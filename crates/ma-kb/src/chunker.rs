@@ -51,7 +51,11 @@ pub fn chunk_markdown(
         if !in_fence {
             if let Some((level, title)) = parse_heading(trimmed) {
                 flush_block(&heading_stack, &mut current_lines, &mut blocks);
-                while heading_stack.last().map(|(l, _)| *l >= level).unwrap_or(false) {
+                while heading_stack
+                    .last()
+                    .map(|(l, _)| *l >= level)
+                    .unwrap_or(false)
+                {
                     heading_stack.pop();
                 }
                 heading_stack.push((level, title));

@@ -200,7 +200,9 @@ async fn expect_code<S: AsyncRead + AsyncWrite + Unpin>(
             .await
             .map_err(|e| AppError::tool_error(format!("SMTP read failed: {e}")))?;
         if n == 0 {
-            return Err(AppError::tool_error("SMTP server closed connection unexpectedly."));
+            return Err(AppError::tool_error(
+                "SMTP server closed connection unexpectedly.",
+            ));
         }
         full.push_str(&line);
         if line.len() >= 4 && &line.as_bytes()[3..4] == b" " {

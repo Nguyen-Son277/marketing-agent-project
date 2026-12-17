@@ -63,7 +63,10 @@ pub fn normalize_vector(vector: &[f32]) -> Vec<f32> {
     if norm == 0.0 {
         return vector.to_vec();
     }
-    vector.iter().map(|&v| (f64::from(v) / norm) as f32).collect()
+    vector
+        .iter()
+        .map(|&v| (f64::from(v) / norm) as f32)
+        .collect()
 }
 
 /// Computes the element-wise arithmetic mean of a slice of vectors.

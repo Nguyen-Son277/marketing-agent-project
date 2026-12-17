@@ -71,7 +71,10 @@ pub fn routes() -> Router<AppState> {
             &format!("{base}/models/{{model_id}}"),
             patch(update_model).delete(delete_model),
         )
-        .route(&format!("{base}/routes"), get(list_routes).post(upsert_route))
+        .route(
+            &format!("{base}/routes"),
+            get(list_routes).post(upsert_route),
+        )
         .route(
             &format!("{base}/integrations"),
             get(list_integrations).post(upsert_integration),
@@ -84,7 +87,10 @@ pub fn routes() -> Router<AppState> {
             &format!("{base}/integrations/{{integration_id}}/test"),
             post(test_integration),
         )
-        .route(&format!("{base}/limits"), get(get_limits).patch(update_limits))
+        .route(
+            &format!("{base}/limits"),
+            get(get_limits).patch(update_limits),
+        )
 }
 
 #[derive(Deserialize)]
@@ -285,7 +291,8 @@ async fn list_providers(
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let mut views = Vec::with_capacity(list.len());
     for p in &list {
-        views.push(provider_view(&state.repos, p).map_err(|e| ApiError::from_headers(e, &headers))?);
+        views
+            .push(provider_view(&state.repos, p).map_err(|e| ApiError::from_headers(e, &headers))?);
     }
     Ok(Json(json!({ "providers": views })))
 }
@@ -547,7 +554,9 @@ async fn test_provider_key(
     require_manage(&role, &headers)?;
     ensure_key(&state, &provider_id, &key_id, &headers)?;
     let provider = ensure_provider_readable(&state, &company_id, &provider_id, &headers)?;
-    Ok(Json(run_provider_probe(&state, &provider, Some(&key_id)).await))
+    Ok(Json(
+        run_provider_probe(&state, &provider, Some(&key_id)).await,
+    ))
 }
 
 async fn run_provider_probe(
@@ -612,12 +621,14 @@ async fn fetch_models(
         ensure_key(&state, &provider_id, id, &headers)?;
     }
     let api_key = match key_id {
-        Some(kid) => state
-            .repos
-            .llm
-            .decrypt_provider_key(&kid)
-            .map_err(|e| ApiError::from_headers(e, &headers))?
-            .api_key,
+        Some(kid) => {
+            state
+                .repos
+                .llm
+                .decrypt_provider_key(&kid)
+                .map_err(|e| ApiError::from_headers(e, &headers))?
+                .api_key
+        }
         None => state
             .repos
             .llm
@@ -963,7 +974,13 @@ async fn upsert_integration(
     let rec = state
         .repos
         .accounting
-        .upsert_integration(&company_id, &body.kind, &body.name, &body.config, "configured")
+        .upsert_integration(
+            &company_id,
+            &body.kind,
+            &body.name,
+            &body.config,
+            "configured",
+        )
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let _ = state.repos.accounting.write_audit(
         Some(&company_id),
@@ -1045,8 +1062,8 @@ async fn get_limits(
 ) -> ApiResult<impl IntoResponse> {
     let user = require_auth_user(&ext, &headers)?;
     let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
-    let view = limits_view(&state.repos, &company_id)
-        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let view =
+        limits_view(&state.repos, &company_id).map_err(|e| ApiError::from_headers(e, &headers))?;
     Ok(Json(view))
 }
 
@@ -1084,7 +1101,7 @@ async fn update_limits(
     };
     write_company_limits(&state.repos, &company_id, &next)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
-    let view = limits_view(&state.repos, &company_id)
-        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let view =
+        limits_view(&state.repos, &company_id).map_err(|e| ApiError::from_headers(e, &headers))?;
     Ok(Json(view))
 }

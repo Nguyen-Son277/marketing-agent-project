@@ -46,9 +46,7 @@ pub fn parse_contacts_csv(csv_text: &str) -> Vec<ContactImportInput> {
         .map(|h| h.trim().to_ascii_lowercase())
         .collect();
     let idx_of = |names: &[&str]| -> Option<usize> {
-        headers
-            .iter()
-            .position(|h| names.iter().any(|n| h == n))
+        headers.iter().position(|h| names.iter().any(|n| h == n))
     };
     let email_idx = idx_of(&["email", "e-mail", "mail"]).unwrap_or(0);
     let name_idx = idx_of(&["name", "full_name", "fullname"]);
@@ -135,7 +133,10 @@ pub fn content_safety_errors(channel: &str, content: &str, link: Option<&str>) -
     if content.trim().is_empty() {
         errors.push("Content cannot be empty.".to_string());
     }
-    if content.chars().any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t') {
+    if content
+        .chars()
+        .any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
+    {
         errors.push("Content contains disallowed control characters.".to_string());
     }
     let lower = content.to_ascii_lowercase();
@@ -201,7 +202,10 @@ pub fn evaluate_automation_policy(
                 .iter()
                 .any(|h| h.eq_ignore_ascii_case(&host))
             {
-                return make("quarantine", "Link host is not in automation allowed_hosts.");
+                return make(
+                    "quarantine",
+                    "Link host is not in automation allowed_hosts.",
+                );
             }
         }
     }
@@ -243,8 +247,8 @@ pub fn encode_unsubscribe_token(
     company_id: &str,
     contact_id: &str,
 ) -> AppResult<String> {
-    let expires_at = (Utc::now() + chrono::Duration::days(30))
-        .to_rfc3339_opts(SecondsFormat::Millis, true);
+    let expires_at =
+        (Utc::now() + chrono::Duration::days(30)).to_rfc3339_opts(SecondsFormat::Millis, true);
     let enc = secrets.encrypt_json(&json!({
         "companyId": company_id,
         "contactId": contact_id,
@@ -255,10 +259,7 @@ pub fn encode_unsubscribe_token(
 }
 
 /// Decodes and validates a public CampaignLoop unsubscribe token, returning `(company_id, contact_id)`.
-pub fn decode_unsubscribe_token(
-    secrets: &SecretBox,
-    token: &str,
-) -> AppResult<(String, String)> {
+pub fn decode_unsubscribe_token(secrets: &SecretBox, token: &str) -> AppResult<(String, String)> {
     let raw = URL_SAFE_NO_PAD
         .decode(token)
         .map_err(|_| AppError::validation("Invalid unsubscribe token."))?;
@@ -362,10 +363,17 @@ async fn dispatch_execution_job(
 
     let safety_errs = content_safety_errors(&item.channel, &item.content, item.link.as_deref());
     if !safety_errs.is_empty() {
-        return mark_job_outcome(repos, job, "suppressed", None, Some(&safety_errs.join("; ")));
+        return mark_job_outcome(
+            repos,
+            job,
+            "suppressed",
+            None,
+            Some(&safety_errs.join("; ")),
+        );
     }
 
-    let eval = evaluate_automation_policy(&policy, &item.channel, item.link.as_deref(), 0, opted_in);
+    let eval =
+        evaluate_automation_policy(&policy, &item.channel, item.link.as_deref(), 0, opted_in);
     if eval.decision != "allow" {
         let status = if eval.decision == "pause" {
             "queued"
@@ -380,18 +388,41 @@ async fn dispatch_execution_job(
         let integration = repos
             .accounting
             .find_integration_by_kind(&job.company_id, "email-smtp")?
-            .ok_or_else(|| AppError::needs_configuration("email-smtp integration not configured."))?;
+            .ok_or_else(|| {
+                AppError::needs_configuration("email-smtp integration not configured.")
+            })?;
         let cfg_val = repos
             .accounting
             .decrypt_integration_config(&integration)?
             .ok_or_else(|| AppError::needs_configuration("Missing SMTP config."))?;
         let smtp_cfg = SmtpConfig {
-            host: cfg_val.get("host").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            host: cfg_val
+                .get("host")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
             port: cfg_val.get("port").and_then(|v| v.as_u64()).unwrap_or(587) as u16,
-            username: cfg_val.get("user").or_else(|| cfg_val.get("username")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
-            password: cfg_val.get("pass").or_else(|| cfg_val.get("password")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
-            from: cfg_val.get("from").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-            secure: cfg_val.get("secure").and_then(|v| v.as_bool()).unwrap_or(false),
+            username: cfg_val
+                .get("user")
+                .or_else(|| cfg_val.get("username"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            password: cfg_val
+                .get("pass")
+                .or_else(|| cfg_val.get("password"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            from: cfg_val
+                .get("from")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string(),
+            secure: cfg_val
+                .get("secure")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
         };
         let mut body = item.content.clone();
         if let (Some(base), Some(ref contact_id)) = (public_base_url, &job.contact_id) {

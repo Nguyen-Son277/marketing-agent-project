@@ -346,7 +346,18 @@ fn is_homepage_or_shallow_archive(url_str: &str) -> bool {
     if segments.len() == 1 {
         return matches!(
             segments[0],
-            "blog" | "news" | "tin-tuc" | "bai-viet" | "articles" | "category" | "danh-muc" | "tag" | "tags" | "products" | "san-pham" | "shop"
+            "blog"
+                | "news"
+                | "tin-tuc"
+                | "bai-viet"
+                | "articles"
+                | "category"
+                | "danh-muc"
+                | "tag"
+                | "tags"
+                | "products"
+                | "san-pham"
+                | "shop"
         );
     }
     matches!(
@@ -378,7 +389,9 @@ pub fn parse_service_account_json(raw_json: &str) -> AppResult<ParsedServiceAcco
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| s.contains('@') && !s.is_empty())
-        .ok_or_else(|| AppError::validation("Service Account JSON is missing a valid 'client_email'."))?
+        .ok_or_else(|| {
+            AppError::validation("Service Account JSON is missing a valid 'client_email'.")
+        })?
         .to_string();
     let private_key = obj
         .get("private_key")
@@ -417,9 +430,9 @@ fn parse_pkcs8_rsa_key(pem: &str) -> AppResult<RsaKeyPair> {
         }
         b64.push_str(trimmed);
     }
-    let der = B64_STANDARD
-        .decode(b64.as_bytes())
-        .map_err(|_| AppError::validation("Service Account 'private_key' is not valid base64 PEM."))?;
+    let der = B64_STANDARD.decode(b64.as_bytes()).map_err(|_| {
+        AppError::validation("Service Account 'private_key' is not valid base64 PEM.")
+    })?;
     RsaKeyPair::from_pkcs8(&der).map_err(|_| {
         AppError::validation("Service Account 'private_key' must be a valid PKCS#8 RSA key.")
     })
@@ -457,7 +470,12 @@ pub fn sign_service_account_jwt(
     let rng = SystemRandom::new();
     let mut signature = vec![0u8; key_pair.public().modulus_len()];
     key_pair
-        .sign(&RSA_PKCS1_SHA256, &rng, signing_input.as_bytes(), &mut signature)
+        .sign(
+            &RSA_PKCS1_SHA256,
+            &rng,
+            signing_input.as_bytes(),
+            &mut signature,
+        )
         .map_err(|_| AppError::internal("Failed signing Service Account JWT assertion."))?;
     let sig_b64 = B64_URL.encode(&signature);
     Ok(format!("{signing_input}.{sig_b64}"))
@@ -496,7 +514,11 @@ pub fn inspect_connection(repos: &Repos, company_id: &str) -> AppResult<GscConne
             .and_then(Value::as_str)
             .map(|s| !s.trim().is_empty())
             .unwrap_or(false);
-        (email.is_some() && has_key, "service_account".to_string(), email)
+        (
+            email.is_some() && has_key,
+            "service_account".to_string(),
+            email,
+        )
     } else {
         let has_token = cfg
             .get("accessToken")
@@ -623,7 +645,9 @@ async fn refresh_oauth_token(
             .or_else(|| body.get("error"))
             .and_then(Value::as_str)
             .unwrap_or("Refresh token expired or revoked. Please reconnect Google Search Console.");
-        return Err(AppError::unauthorized(format!("GSC OAuth refresh failed: {msg}")));
+        return Err(AppError::unauthorized(format!(
+            "GSC OAuth refresh failed: {msg}"
+        )));
     }
     body.get("access_token")
         .and_then(Value::as_str)
@@ -748,7 +772,9 @@ async fn resolve_bearer_token(
                 .get("clientSecret")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
-                .ok_or_else(|| AppError::unauthorized("Missing OAuth clientSecret for token refresh."))?
+                .ok_or_else(|| {
+                    AppError::unauthorized("Missing OAuth clientSecret for token refresh.")
+                })?
                 .to_string();
             let rt = cfg
                 .get("refreshToken")
@@ -812,10 +838,9 @@ async fn gsc_request_json(
         if let Some(payload) = body {
             req = req.json(payload);
         }
-        let resp = req
-            .send()
-            .await
-            .map_err(|e| AppError::tool_error(format!("Google Search Console request failed: {e}")))?;
+        let resp = req.send().await.map_err(|e| {
+            AppError::tool_error(format!("Google Search Console request failed: {e}"))
+        })?;
         let status = resp.status();
         if status.as_u16() == 401 && attempt == 0 {
             token = resolve_bearer_token(client, repos, company_id, endpoints, true).await?;
@@ -835,7 +860,9 @@ async fn gsc_request_json(
         }
         return Ok(val);
     }
-    Err(AppError::unauthorized("Google Search Console authentication failed."))
+    Err(AppError::unauthorized(
+        "Google Search Console authentication failed.",
+    ))
 }
 
 async fn list_sites_with_token(
@@ -1227,7 +1254,11 @@ pub fn analyze_opportunities(
     query_page_rows: &[GscRawRow],
     total_impressions: f64,
 ) -> Vec<GscOpportunity> {
-    let min_imp = if total_impressions < 500.0 { 10.0 } else { 50.0 };
+    let min_imp = if total_impressions < 500.0 {
+        10.0
+    } else {
+        50.0
+    };
     let mut opps: Vec<GscOpportunity> = Vec::new();
 
     struct QueryPageStat<'a> {
@@ -1292,7 +1323,8 @@ pub fn analyze_opportunities(
     // 2. Low CTR vs Rank (Position <= 10 with below-benchmark CTR -> optimize title/meta/snippet).
     for p in pages {
         let bench = expected_ctr_benchmark(p.position);
-        if p.position > 0.0 && p.position <= 10.0 && p.impressions >= min_imp * 1.5 && p.ctr < bench {
+        if p.position > 0.0 && p.position <= 10.0 && p.impressions >= min_imp * 1.5 && p.ctr < bench
+        {
             let upside = (p.impressions * bench - p.clicks).max(1.0);
             let priority = if p.impressions >= min_imp * 5.0 && p.position <= 5.0 {
                 "high"
@@ -1332,8 +1364,14 @@ pub fn analyze_opportunities(
 
     // 3. Content Decay (Clicks dropped >= 20% OR Position worsened by >= 2.0 -> refresh outdated page).
     for p in pages {
-        let click_drop = p.clicks_delta_pct.map(|d| d <= -20.0 && p.prev_clicks >= 5.0).unwrap_or(false);
-        let rank_drop = p.position_delta.map(|d| d <= -2.0 && p.prev_impressions >= min_imp).unwrap_or(false);
+        let click_drop = p
+            .clicks_delta_pct
+            .map(|d| d <= -20.0 && p.prev_clicks >= 5.0)
+            .unwrap_or(false);
+        let rank_drop = p
+            .position_delta
+            .map(|d| d <= -2.0 && p.prev_impressions >= min_imp)
+            .unwrap_or(false);
         if click_drop || rank_drop {
             let lost = (p.prev_clicks - p.clicks).max(1.0);
             let priority = if lost >= 20.0 || p.clicks_delta_pct.unwrap_or(0.0) <= -40.0 {
@@ -1377,7 +1415,8 @@ pub fn analyze_opportunities(
             .as_deref()
             .map(is_homepage_or_shallow_archive)
             .unwrap_or(true);
-        let is_gap = q.impressions >= min_imp && (q.position > 12.0 || (weak_landing && q.position > 5.0));
+        let is_gap =
+            q.impressions >= min_imp && (q.position > 12.0 || (weak_landing && q.position > 5.0));
         if is_gap {
             let upside = (q.impressions * 0.08 - q.clicks).max(1.0);
             let priority = if q.impressions >= min_imp * 4.0 {
@@ -1430,11 +1469,8 @@ pub fn analyze_opportunities(
             continue;
         }
         let total_q_clicks: f64 = urls.iter().map(|u| u.clicks).sum();
-        let avg_pos = urls
-            .iter()
-            .map(|u| u.position * u.impressions)
-            .sum::<f64>()
-            / total_q_imp.max(1.0);
+        let avg_pos =
+            urls.iter().map(|u| u.position * u.impressions).sum::<f64>() / total_q_imp.max(1.0);
         let competing: Vec<String> = urls.iter().take(4).map(|u| u.page.to_string()).collect();
         let upside = (total_q_imp * 0.06).max(1.0);
         let priority = if total_q_imp >= min_imp * 3.0 {
@@ -1479,9 +1515,10 @@ pub fn analyze_opportunities(
             "medium" => 1,
             _ => 2,
         };
-        rank(&a.priority)
-            .cmp(&rank(&b.priority))
-            .then_with(|| b.estimated_upside_clicks.total_cmp(&a.estimated_upside_clicks))
+        rank(&a.priority).cmp(&rank(&b.priority)).then_with(|| {
+            b.estimated_upside_clicks
+                .total_cmp(&a.estimated_upside_clicks)
+        })
     });
     opps.truncate(60);
     opps
@@ -1530,20 +1567,62 @@ pub async fn sync_property_analytics(
         qp_res,
         devices_res,
     ) = tokio::join!(
-        run_q(start_date.clone(), end_date.clone(), vec!["date".into()], 100),
-        run_q(prev_start_date.clone(), prev_end_date.clone(), vec!["date".into()], 100),
-        run_q(start_date.clone(), end_date.clone(), vec!["query".into()], 250),
-        run_q(prev_start_date.clone(), prev_end_date.clone(), vec!["query".into()], 250),
-        run_q(start_date.clone(), end_date.clone(), vec!["page".into()], 250),
-        run_q(prev_start_date.clone(), prev_end_date.clone(), vec!["page".into()], 250),
-        run_q(start_date.clone(), end_date.clone(), vec!["query".into(), "page".into()], 500),
-        run_q(start_date.clone(), end_date.clone(), vec!["device".into()], 10),
+        run_q(
+            start_date.clone(),
+            end_date.clone(),
+            vec!["date".into()],
+            100
+        ),
+        run_q(
+            prev_start_date.clone(),
+            prev_end_date.clone(),
+            vec!["date".into()],
+            100
+        ),
+        run_q(
+            start_date.clone(),
+            end_date.clone(),
+            vec!["query".into()],
+            250
+        ),
+        run_q(
+            prev_start_date.clone(),
+            prev_end_date.clone(),
+            vec!["query".into()],
+            250
+        ),
+        run_q(
+            start_date.clone(),
+            end_date.clone(),
+            vec!["page".into()],
+            250
+        ),
+        run_q(
+            prev_start_date.clone(),
+            prev_end_date.clone(),
+            vec!["page".into()],
+            250
+        ),
+        run_q(
+            start_date.clone(),
+            end_date.clone(),
+            vec!["query".into(), "page".into()],
+            500
+        ),
+        run_q(
+            start_date.clone(),
+            end_date.clone(),
+            vec!["device".into()],
+            10
+        ),
     );
 
     let daily_rows = match daily_res {
         Ok(v) => v,
         Err(e) => {
-            let _ = repos.gsc.record_sync_result(company_id, &property.id, Some(&e.to_string()));
+            let _ = repos
+                .gsc
+                .record_sync_result(company_id, &property.id, Some(&e.to_string()));
             return Err(e);
         }
     };
@@ -1556,7 +1635,8 @@ pub async fn sync_property_analytics(
     let device_rows = devices_res.unwrap_or_default();
 
     let (clicks, impressions, ctr, position) = aggregate_totals(&daily_rows);
-    let (prev_clicks, prev_impressions, prev_ctr, prev_position) = aggregate_totals(&prev_daily_rows);
+    let (prev_clicks, prev_impressions, prev_ctr, prev_position) =
+        aggregate_totals(&prev_daily_rows);
     let summary = GscMetricSummary {
         clicks,
         impressions,
@@ -1624,13 +1704,16 @@ pub async fn sync_property_analytics(
             entry.0 = p;
             entry.1 = r.impressions;
         }
-        queries_for_page.entry(p).or_default().push(GscPageTopQuery {
-            query: q.to_string(),
-            clicks: r.clicks,
-            impressions: r.impressions,
-            ctr: r.ctr,
-            position: r.position,
-        });
+        queries_for_page
+            .entry(p)
+            .or_default()
+            .push(GscPageTopQuery {
+                query: q.to_string(),
+                clicks: r.clicks,
+                impressions: r.impressions,
+                ctr: r.ctr,
+                position: r.position,
+            });
     }
     for list in queries_for_page.values_mut() {
         list.sort_by(|a, b| {
@@ -1878,7 +1961,11 @@ pub fn render_kb_report_markdown(snap: &GscAnalyticsPayload) -> String {
             p.impressions,
             p.ctr * 100.0,
             p.position,
-            if p.in_content_plan { "Tracked" } else { "Untracked" }
+            if p.in_content_plan {
+                "Tracked"
+            } else {
+                "Untracked"
+            }
         ));
     }
     md
@@ -2054,10 +2141,7 @@ pub async fn execute_gsc_opportunities(
     args: &Value,
 ) -> AppResult<ToolOutput> {
     let endpoints = GscEndpoints::from_env();
-    let range_days = args
-        .get("rangeDays")
-        .and_then(Value::as_i64)
-        .unwrap_or(28);
+    let range_days = args.get("rangeDays").and_then(Value::as_i64).unwrap_or(28);
     let days = match range_days {
         7 => 7,
         90 => 90,
@@ -2165,7 +2249,9 @@ mod tests {
         );
         assert!(is_homepage_or_shallow_archive("https://example.com/"));
         assert!(is_homepage_or_shallow_archive("https://example.com/blog/"));
-        assert!(!is_homepage_or_shallow_archive("https://example.com/blog/seo-guide"));
+        assert!(!is_homepage_or_shallow_archive(
+            "https://example.com/blog/seo-guide"
+        ));
     }
 
     #[test]
@@ -2230,14 +2316,20 @@ mod tests {
         ];
         let qp_rows = vec![
             GscRawRow {
-                keys: vec!["phan mem quan ly spa".into(), "https://example.com/crm-spa".into()],
+                keys: vec![
+                    "phan mem quan ly spa".into(),
+                    "https://example.com/crm-spa".into(),
+                ],
                 clicks: 15.0,
                 impressions: 300.0,
                 ctr: 0.05,
                 position: 6.0,
             },
             GscRawRow {
-                keys: vec!["phan mem quan ly spa".into(), "https://example.com/blog/spa-app".into()],
+                keys: vec![
+                    "phan mem quan ly spa".into(),
+                    "https://example.com/blog/spa-app".into(),
+                ],
                 clicks: 8.0,
                 impressions: 200.0,
                 ctr: 0.04,

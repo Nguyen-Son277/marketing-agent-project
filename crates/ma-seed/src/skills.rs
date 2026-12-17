@@ -95,7 +95,9 @@ pub fn parse_seo_skill(expected_name: &str, source: &str) -> Result<SkillSeed, S
         .ok_or_else(|| format!("Missing description in SKILL.md for {expected_name}"))?;
     let body_md = body.trim();
     if body_md.is_empty() || body_md.chars().count() > 4_000 {
-        return Err(format!("Invalid body length in SKILL.md for {expected_name}"));
+        return Err(format!(
+            "Invalid body length in SKILL.md for {expected_name}"
+        ));
     }
     Ok(SkillSeed {
         name: expected_name.to_string(),

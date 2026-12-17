@@ -50,7 +50,11 @@ async fn system_status(State(state): State<AppState>) -> Result<impl IntoRespons
     let providers = state.repos.llm.list_providers("", false)?;
     let mut model_count = 0usize;
     for p in providers {
-        model_count += state.repos.llm.list_models_for_provider(&p.id, false)?.len();
+        model_count += state
+            .repos
+            .llm
+            .list_models_for_provider(&p.id, false)?
+            .len();
     }
     let ready = !defs.is_empty() && !skills.is_empty();
     let applied = state.repos.db.applied_migrations()?;

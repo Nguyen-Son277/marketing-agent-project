@@ -298,13 +298,11 @@ async fn change_password(
 async fn logout(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
     if let Some(tok) = extract_session_token(&headers) {
         if let Ok(Some(user)) = state.repos.auth.resolve_session(&tok) {
-            let _ = state.repos.accounting.write_audit(
-                None,
-                Some(&user.id),
-                "auth.logout",
-                None,
-                None,
-            );
+            let _ =
+                state
+                    .repos
+                    .accounting
+                    .write_audit(None, Some(&user.id), "auth.logout", None, None);
         }
         let _ = state.repos.auth.delete_session_by_token(&tok);
     }

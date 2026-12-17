@@ -202,7 +202,10 @@ impl AppError {
         }
 
         let mut error_obj = serde_json::Map::new();
-        error_obj.insert("code".to_string(), Value::String(self.code.as_str().to_string()));
+        error_obj.insert(
+            "code".to_string(),
+            Value::String(self.code.as_str().to_string()),
+        );
         error_obj.insert("message".to_string(), Value::String(resolved_message));
 
         if let Some(ref key) = self.message_key {

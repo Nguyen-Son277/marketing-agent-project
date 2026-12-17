@@ -32,9 +32,15 @@ pub fn routes() -> Router<AppState> {
     let base = "/api/companies/{company_id}/gsc";
     Router::new()
         .route(&format!("{base}/status"), get(gsc_status))
-        .route(&format!("{base}/service-account"), post(save_service_account))
+        .route(
+            &format!("{base}/service-account"),
+            post(save_service_account),
+        )
         .route(&format!("{base}/connection"), delete(disconnect_gsc))
-        .route(&format!("{base}/properties/discover"), post(discover_properties))
+        .route(
+            &format!("{base}/properties/discover"),
+            post(discover_properties),
+        )
         .route(&format!("{base}/properties"), post(create_property))
         .route(
             &format!("{base}/properties/{{property_id}}"),
@@ -358,7 +364,11 @@ async fn create_property(
     }
 
     let prop_host = extract_property_host(site_url);
-    let wordpress_site_id = match body.wordpress_site_id.as_deref().filter(|s| !s.trim().is_empty()) {
+    let wordpress_site_id = match body
+        .wordpress_site_id
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
         Some(wp_id) => {
             // Verify tenant ownership before linking.
             let found = state
@@ -386,7 +396,11 @@ async fn create_property(
         }),
     };
 
-    let content_website = match body.content_website.as_deref().filter(|s| !s.trim().is_empty()) {
+    let content_website = match body
+        .content_website
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
         Some(cw) => Some(cw.trim().to_string()),
         None => prop_host.as_deref().and_then(|host| {
             state
@@ -529,7 +543,9 @@ async fn sync_property(
         .gsc
         .find_property(&company_id, &property_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("GSC property not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("GSC property not found."), &headers)
+        })?;
     let days = normalize_range_days(body.and_then(|b| b.0.range_days));
     let endpoints = GscEndpoints::from_env();
     let snapshot = sync_property_analytics(
@@ -579,7 +595,9 @@ async fn get_property_analytics(
         .gsc
         .find_property(&company_id, &property_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("GSC property not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("GSC property not found."), &headers)
+        })?;
     let days = normalize_range_days(q.range_days);
     let snapshot = state
         .repos
@@ -611,7 +629,9 @@ async fn inspect_property_url(
         .gsc
         .find_property(&company_id, &property_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("GSC property not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("GSC property not found."), &headers)
+        })?;
     let endpoints = GscEndpoints::from_env();
     let inspection = inspect_url(
         &state.client,
@@ -643,7 +663,9 @@ async fn export_property_to_kb(
         .gsc
         .find_property(&company_id, &property_id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
-        .ok_or_else(|| ApiError::from_headers(AppError::not_found("GSC property not found."), &headers))?;
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("GSC property not found."), &headers)
+        })?;
     let days = normalize_range_days(body.and_then(|b| b.0.range_days));
 
     let snap_record = state
@@ -676,7 +698,10 @@ async fn export_property_to_kb(
     let markdown = render_kb_report_markdown(&snap);
     let slug = slugify(&property.label);
     let path = format!("40-du-lieu/gsc-{}-{}.md", slug, snap.end_date);
-    let title = format!("GSC Report — {} ({}d, {})", property.label, snap.range_days, snap.end_date);
+    let title = format!(
+        "GSC Report — {} ({}d, {})",
+        property.label, snap.range_days, snap.end_date
+    );
     let chunks = chunk_markdown(&markdown, None, Some("40-du-lieu"));
     let (doc, stored) = state
         .repos

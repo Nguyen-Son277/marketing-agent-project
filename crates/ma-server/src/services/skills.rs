@@ -222,13 +222,16 @@ pub fn get_skill_detail(
         .clone()
         .or_else(|| {
             version.as_deref().and_then(|v| {
-                versions.iter().find(|sv| sv.version == v).map(|sv| SkillDraft {
-                    title: sv.title.clone(),
-                    description: sv.description.clone(),
-                    category: sv.category.clone(),
-                    body_md: sv.body_md.clone(),
-                    files: sv.files.clone(),
-                })
+                versions
+                    .iter()
+                    .find(|sv| sv.version == v)
+                    .map(|sv| SkillDraft {
+                        title: sv.title.clone(),
+                        description: sv.description.clone(),
+                        category: sv.category.clone(),
+                        body_md: sv.body_md.clone(),
+                        files: sv.files.clone(),
+                    })
             })
         })
         .or_else(|| original.clone())
@@ -304,7 +307,9 @@ pub fn save_skill_draft(
     let mut total_bytes: usize = 0;
     for f in &draft.files {
         if !seen_paths.insert(f.path.as_str()) {
-            return Err(AppError::validation("Duplicate attachment path in skill draft."));
+            return Err(AppError::validation(
+                "Duplicate attachment path in skill draft.",
+            ));
         }
         let stored = repos
             .team
@@ -319,8 +324,7 @@ pub fn save_skill_draft(
         }
     }
 
-    let draft_json =
-        serde_json::to_string(draft).map_err(|e| AppError::internal(e.to_string()))?;
+    let draft_json = serde_json::to_string(draft).map_err(|e| AppError::internal(e.to_string()))?;
     let published = existing_row.as_ref().and_then(|r| r.published.as_deref());
     repos.team.upsert_company_skill(
         company_id,
@@ -391,8 +395,14 @@ pub fn publish_skill(
         .first()
         .map(|v| {
             let mut parts = v.version.split('.');
-            let maj = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
-            let min = parts.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+            let maj = parts
+                .next()
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
+            let min = parts
+                .next()
+                .and_then(|s| s.parse::<u64>().ok())
+                .unwrap_or(0);
             (maj, min)
         })
         .unwrap_or((0, 0));
@@ -427,7 +437,9 @@ pub fn publish_skill(
 pub fn prepare_attachment(raw_path: &str, bytes: &[u8]) -> AppResult<PreparedSkillAsset> {
     let clean_path = sanitize_relative_path(raw_path)?;
     if bytes.is_empty() || bytes.len() > MAX_ATTACHMENT_TOTAL_BYTES {
-        return Err(AppError::validation("Attachment size must be between 1 B and 10 MiB."));
+        return Err(AppError::validation(
+            "Attachment size must be between 1 B and 10 MiB.",
+        ));
     }
     let hash = sha256_hex(bytes);
     let data_b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
@@ -494,7 +506,9 @@ pub fn unpack_uploaded_files(files_value: &Value) -> AppResult<BTreeMap<String, 
                     .map_err(|e| AppError::validation(format!("Failed reading ZIP entry: {e}")))?;
                 total_bytes = total_bytes.saturating_add(buf.len());
                 if total_bytes > MAX_SKILL_IMPORT_BYTES {
-                    return Err(AppError::validation("Unpacked archive exceeds 15 MiB limit."));
+                    return Err(AppError::validation(
+                        "Unpacked archive exceeds 15 MiB limit.",
+                    ));
                 }
                 if let Ok(clean) = sanitize_relative_path(&entry_name) {
                     out.insert(clean, buf);
@@ -586,9 +600,7 @@ pub fn import_skill_packages(files_value: &Value) -> AppResult<Vec<ImportedSkill
             }
         }
 
-        let title = parsed
-            .title
-            .unwrap_or_else(|| fallback_name.to_string());
+        let title = parsed.title.unwrap_or_else(|| fallback_name.to_string());
         let category = parsed.category.unwrap_or_else(|| "general".to_string());
         let body = parsed.body;
         let description = body

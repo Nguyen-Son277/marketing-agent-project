@@ -17,7 +17,10 @@ use crate::state::AppState;
 /// Registers notification and preference endpoints under `/api/companies/{company_id}`.
 pub fn routes() -> Router<AppState> {
     Router::new()
-        .route("/api/companies/{company_id}/notifications", get(list_notifications))
+        .route(
+            "/api/companies/{company_id}/notifications",
+            get(list_notifications),
+        )
         .route(
             "/api/companies/{company_id}/notifications/unread-count",
             get(unread_count),

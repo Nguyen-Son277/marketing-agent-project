@@ -45,7 +45,16 @@ impl AccountingRepo {
                    (id, company_id, task_id, conversation_id, agent_def_id, provider_id, model_id,
                     status, tokens_in, tokens_out, cost_usd, latency_ms, steps, error, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'running', 0, 0, 0, 0, 0, NULL, ?8)",
-                params![id, company_id, task_id, conversation_id, agent_def_id, provider_id, model_id, now],
+                params![
+                    id,
+                    company_id,
+                    task_id,
+                    conversation_id,
+                    agent_def_id,
+                    provider_id,
+                    model_id,
+                    now
+                ],
             )
             .map_err(map_sqlite_err)?;
             Ok(RunRecord {
@@ -190,7 +199,11 @@ impl AccountingRepo {
     }
 
     /// Returns total tokens, cost, and run count for a single conversation.
-    pub fn conversation_usage(&self, company_id: &str, conversation_id: &str) -> AppResult<(i64, i64, f64, i64)> {
+    pub fn conversation_usage(
+        &self,
+        company_id: &str,
+        conversation_id: &str,
+    ) -> AppResult<(i64, i64, f64, i64)> {
         self.db.with_conn(|conn| {
             conn.query_row(
                 "SELECT COALESCE(SUM(tokens_in), 0), COALESCE(SUM(tokens_out), 0),
@@ -270,11 +283,17 @@ impl AccountingRepo {
                 vec![rusqlite::types::Value::Text(company_id.to_string())];
             if let Some(f) = from_day.filter(|s| !s.is_empty()) {
                 vals.push(rusqlite::types::Value::Text(f.to_string()));
-                sql.push_str(&format!(" AND substr(created_at, 1, 10) >= ?{}", vals.len()));
+                sql.push_str(&format!(
+                    " AND substr(created_at, 1, 10) >= ?{}",
+                    vals.len()
+                ));
             }
             if let Some(t) = to_day.filter(|s| !s.is_empty()) {
                 vals.push(rusqlite::types::Value::Text(t.to_string()));
-                sql.push_str(&format!(" AND substr(created_at, 1, 10) <= ?{}", vals.len()));
+                sql.push_str(&format!(
+                    " AND substr(created_at, 1, 10) <= ?{}",
+                    vals.len()
+                ));
             }
             vals.push(rusqlite::types::Value::Integer(limit.clamp(1, 500) as i64));
             sql.push_str(&format!(
@@ -433,8 +452,10 @@ impl AccountingRepo {
         &self,
         integration: &IntegrationRecord,
     ) -> AppResult<Option<Value>> {
-        self.secrets
-            .decrypt_json(integration.config_enc.as_deref(), integration.config_iv.as_deref())
+        self.secrets.decrypt_json(
+            integration.config_enc.as_deref(),
+            integration.config_iv.as_deref(),
+        )
     }
 
     /// Updates an integration's status and `last_check_at` timestamp.

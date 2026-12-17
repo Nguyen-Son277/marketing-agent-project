@@ -94,10 +94,7 @@ fn action_list(repos: &Repos, company_id: &str) -> AppResult<ToolOutput> {
             data: Some(json!([])),
         });
     }
-    let mut lines = vec![format!(
-        "Connected editorial trackers ({}):",
-        sources.len()
-    )];
+    let mut lines = vec![format!("Connected editorial trackers ({}):", sources.len())];
     let mut items = Vec::with_capacity(sources.len());
     for s in &sources {
         let mode = if s.ymyl { "YMYL/Legal ON" } else { "Standard" };
@@ -196,10 +193,7 @@ fn action_tabs(repos: &Repos, company_id: &str, args: &Value) -> AppResult<ToolO
             .and_then(Value::as_str)
             .map(fold_text)
             .filter(|q| !q.is_empty());
-        let offset = args
-            .get("offset")
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as usize;
+        let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
         let limit = args
             .get("limit")
             .and_then(Value::as_u64)
@@ -310,7 +304,9 @@ fn action_entry(repos: &Repos, company_id: &str, args: &Value) -> AppResult<Tool
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| AppError::validation("Missing required parameter 'postId' for action 'entry'."))?;
+        .ok_or_else(|| {
+            AppError::validation("Missing required parameter 'postId' for action 'entry'.")
+        })?;
 
     let main_tab = tabs
         .iter()
@@ -368,11 +364,7 @@ fn action_entry(repos: &Repos, company_id: &str, args: &Value) -> AppResult<Tool
             }
             related_json.insert(
                 tab.name.clone(),
-                Value::Array(
-                    rows.iter()
-                        .map(|r| row_to_json(tab, r))
-                        .collect(),
-                ),
+                Value::Array(rows.iter().map(|r| row_to_json(tab, r)).collect()),
             );
         }
     }
@@ -629,7 +621,12 @@ fn audit_workbook(source: &Source, tabs: &[SnapshotTab]) -> Vec<TrackerFinding> 
     let duplicates: Vec<String> = kw_map
         .iter()
         .filter(|(_, ids)| ids.len() > 1)
-        .map(|(kw, ids)| format!("'{kw}' ({})", ids.iter().cloned().collect::<Vec<_>>().join(", ")))
+        .map(|(kw, ids)| {
+            format!(
+                "'{kw}' ({})",
+                ids.iter().cloned().collect::<Vec<_>>().join(", ")
+            )
+        })
         .collect();
     if !duplicates.is_empty() {
         findings.push(TrackerFinding {
@@ -687,13 +684,12 @@ fn audit_single_entry(
     let pub_url = read_mapped(main_tab, source, row, "url");
     let notes = read_by_aliases(main_tab, row, &["ghi chu", "notes", "note"]);
     let status_norm = fold_text(&format!("{stage} {status}"));
-    let is_published =
-        !status_norm.contains("chua dang")
-            && !status_norm.contains("chua xuat ban")
-            && (status_norm.contains("da dang")
-                || status_norm.contains("da xuat ban")
-                || status_norm.contains("published")
-                || !pub_url.is_empty());
+    let is_published = !status_norm.contains("chua dang")
+        && !status_norm.contains("chua xuat ban")
+        && (status_norm.contains("da dang")
+            || status_norm.contains("da xuat ban")
+            || status_norm.contains("published")
+            || !pub_url.is_empty());
     let past_research = status_norm.contains("brief")
         || status_norm.contains("viet")
         || status_norm.contains("duyet")
@@ -703,8 +699,7 @@ fn audit_single_entry(
 
     // Step 1 & 3: SEO & Keywords
     let seo_tab = find_tab(tabs, "seo & keywords");
-    let seo_row = seo_tab
-        .and_then(|t| related_rows(source, main_tab, row, t).into_iter().next());
+    let seo_row = seo_tab.and_then(|t| related_rows(source, main_tab, row, t).into_iter().next());
     let primary_kw = seo_tab
         .zip(seo_row)
         .map(|(t, r)| read_by_aliases(t, r, &["tu khoa chinh", "primary keyword", "focus keyword"]))
@@ -742,7 +737,10 @@ fn audit_single_entry(
             r,
             &["serp da kiem tra?", "serp da kiem tra", "serp checked"],
         ));
-        let serp_ok = matches!(serp_val.as_str(), "da kiem" | "da kiem tra" | "yes" | "true" | "co" | "ok" | "done");
+        let serp_ok = matches!(
+            serp_val.as_str(),
+            "da kiem" | "da kiem tra" | "yes" | "true" | "co" | "ok" | "done"
+        );
         if !serp_ok {
             findings.push(TrackerFinding {
                 severity: if past_research { "blocker" } else { "warning" }.into(),
@@ -850,8 +848,7 @@ fn audit_single_entry(
                 severity: "warning".into(),
                 step: Some(3),
                 code: "missing_keyword_metrics".into(),
-                message: "Keyword volume/KD evidence is missing in 'Nguồn/ghi chú số liệu'."
-                    .into(),
+                message: "Keyword volume/KD evidence is missing in 'Nguồn/ghi chú số liệu'.".into(),
                 tab: Some(t.name.clone()),
                 row_number: Some(r.number),
             });
@@ -861,9 +858,7 @@ fn audit_single_entry(
             severity: "blocker".into(),
             step: Some(3),
             code: "missing_seo_row".into(),
-            message: format!(
-                "No linked row found in SEO & Keywords for Post ID '{post_id}'."
-            ),
+            message: format!("No linked row found in SEO & Keywords for Post ID '{post_id}'."),
             tab: seo_tab.map(|t| t.name.clone()),
             row_number: None,
         });
@@ -884,7 +879,10 @@ fn audit_single_entry(
 
     // Step 4: Content Briefs + CTA/OCPRA alignment
     if let Some(cb_tab) = find_tab(tabs, "content briefs") {
-        if let Some(cb_row) = related_rows(source, main_tab, row, cb_tab).into_iter().next() {
+        if let Some(cb_row) = related_rows(source, main_tab, row, cb_tab)
+            .into_iter()
+            .next()
+        {
             let approved_by = read_by_aliases(
                 cb_tab,
                 cb_row,
@@ -896,8 +894,7 @@ fn audit_single_entry(
                     severity: "blocker".into(),
                     step: Some(4),
                     code: "brief_unapproved".into(),
-                    message: "Drafting started without 'Brief được duyệt bởi' confirmation."
-                        .into(),
+                    message: "Drafting started without 'Brief được duyệt bởi' confirmation.".into(),
                     tab: Some(cb_tab.name.clone()),
                     row_number: Some(cb_row.number),
                 });
@@ -940,9 +937,8 @@ fn audit_single_entry(
                     .count()
             })
             .unwrap_or(0);
-        let byline_pending = fold_text(&notes).contains("byline chua chot")
-            || owner.is_empty()
-            || author_count == 0;
+        let byline_pending =
+            fold_text(&notes).contains("byline chua chot") || owner.is_empty() || author_count == 0;
         if byline_pending {
             findings.push(TrackerFinding {
                 severity: "blocker".into(),
@@ -999,8 +995,9 @@ fn audit_single_entry(
                     severity: "warning".into(),
                     step: Some(7),
                     code: "missing_performance_row".into(),
-                    message: "Published article has no 14/30/90-day measurement record in Performance."
-                        .into(),
+                    message:
+                        "Published article has no 14/30/90-day measurement record in Performance."
+                            .into(),
                     tab: Some(perf_tab.name.clone()),
                     row_number: None,
                 });
@@ -1135,9 +1132,17 @@ fn detect_ocpra_role(
         "dln role",
     ];
     let seo_tab = find_tab(tabs, "seo & keywords");
-    let seo_row = seo_tab.and_then(|t| related_rows(source, main_tab, main_row, t).into_iter().next());
+    let seo_row = seo_tab.and_then(|t| {
+        related_rows(source, main_tab, main_row, t)
+            .into_iter()
+            .next()
+    });
     let cb_tab = find_tab(tabs, "content briefs");
-    let cb_row = cb_tab.and_then(|t| related_rows(source, main_tab, main_row, t).into_iter().next());
+    let cb_row = cb_tab.and_then(|t| {
+        related_rows(source, main_tab, main_row, t)
+            .into_iter()
+            .next()
+    });
 
     for explicit in [
         seo_tab
@@ -1216,12 +1221,29 @@ fn cta_mismatches_ocpra(role: &str, cta: &str) -> bool {
             if text.is_empty() {
                 return false;
             }
-            let hard_sell = ["buy now", "request a quote", "get a quote", "mua ngay", "dat mua ngay", "bao gia ngay"]
-                .iter()
-                .any(|p| text.contains(p));
-            let soft_bridge = ["compare", "guide", "checklist", "learn", "so sanh", "tim hieu", "start with", "xem them", "read"]
-                .iter()
-                .any(|p| text.contains(p));
+            let hard_sell = [
+                "buy now",
+                "request a quote",
+                "get a quote",
+                "mua ngay",
+                "dat mua ngay",
+                "bao gia ngay",
+            ]
+            .iter()
+            .any(|p| text.contains(p));
+            let soft_bridge = [
+                "compare",
+                "guide",
+                "checklist",
+                "learn",
+                "so sanh",
+                "tim hieu",
+                "start with",
+                "xem them",
+                "read",
+            ]
+            .iter()
+            .any(|p| text.contains(p));
             hard_sell && !soft_bridge
         }
         "A" => text.is_empty(),
@@ -1259,14 +1281,16 @@ fn is_suspiciously_truncated_url(raw: &str) -> bool {
     if !(38..=47).contains(&len) {
         return false;
     }
-    let clean_endings = ["/", ".html", ".htm", ".php", ".com", ".io", ".net", ".org", ".co", ".ai"];
+    let clean_endings = [
+        "/", ".html", ".htm", ".php", ".com", ".io", ".net", ".org", ".co", ".ai",
+    ];
     !clean_endings.iter().any(|suffix| url.ends_with(suffix))
 }
 
 fn keyword_frequency(source: &Source, tabs: &[SnapshotTab]) -> BTreeMap<String, BTreeSet<String>> {
     let mut map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let target_tab = find_tab(tabs, "seo & keywords")
-        .or_else(|| tabs.iter().find(|t| t.name == source.tab));
+    let target_tab =
+        find_tab(tabs, "seo & keywords").or_else(|| tabs.iter().find(|t| t.name == source.tab));
     let Some(tab) = target_tab else {
         return map;
     };
@@ -1317,12 +1341,7 @@ fn related_rows<'a>(
         return tab
             .rows
             .iter()
-            .filter(|r| {
-                r.cells
-                    .iter()
-                    .take(2)
-                    .any(|c| keys.contains(&fold_text(c)))
-            })
+            .filter(|r| r.cells.iter().take(2).any(|c| keys.contains(&fold_text(c))))
             .collect();
     }
     let post_id = read_mapped(main_tab, source, main_row, "id");
@@ -1331,10 +1350,7 @@ fn related_rows<'a>(
     }
     let id_col = tab.headers.iter().position(|h| {
         let n = fold_text(h);
-        n == "post id"
-            || n == "page id"
-            || n.starts_with("post id ")
-            || n.starts_with("page id ")
+        n == "post id" || n == "page id" || n.starts_with("post id ") || n.starts_with("page id ")
     });
     match id_col {
         Some(idx) => tab

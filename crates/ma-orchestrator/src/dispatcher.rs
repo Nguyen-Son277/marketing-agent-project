@@ -135,9 +135,12 @@ pub async fn dispatch_plan(
                 by_title
                     .get(*title)
                     .map(|task| {
-                        task.depends_on
-                            .iter()
-                            .all(|dep| outcomes.get(dep).map(|o| o.status == "done").unwrap_or(false))
+                        task.depends_on.iter().all(|dep| {
+                            outcomes
+                                .get(dep)
+                                .map(|o| o.status == "done")
+                                .unwrap_or(false)
+                        })
                     })
                     .unwrap_or(false)
             })
@@ -159,7 +162,9 @@ pub async fn dispatch_plan(
                     Some(dep) => format!(
                         "Upstream task \"{dep}\" did not finish, so this task could not run."
                     ),
-                    None => "Cannot run because required dependencies did not complete.".to_string(),
+                    None => {
+                        "Cannot run because required dependencies did not complete.".to_string()
+                    }
                 };
                 let task_id = task_id_by_title.get(&title).cloned();
                 let role = task
@@ -182,10 +187,20 @@ pub async fn dispatch_plan(
                         "blocker",
                         &build_handoff_message(&outcome),
                     ) {
-                        publish_agent_message(events, &input.company_id, input.conversation_id.as_deref(), &msg);
+                        publish_agent_message(
+                            events,
+                            &input.company_id,
+                            input.conversation_id.as_deref(),
+                            &msg,
+                        );
                     }
                 }
-                publish_outcome(events, &input.company_id, input.conversation_id.as_deref(), &outcome);
+                publish_outcome(
+                    events,
+                    &input.company_id,
+                    input.conversation_id.as_deref(),
+                    &outcome,
+                );
                 outcomes.insert(title, outcome);
             }
             break;
@@ -253,7 +268,10 @@ pub async fn dispatch_plan(
         .iter()
         .filter_map(|title| outcomes.get(title).cloned())
         .collect();
-    let completed = ordered_outcomes.iter().filter(|o| o.status == "done").count();
+    let completed = ordered_outcomes
+        .iter()
+        .filter(|o| o.status == "done")
+        .count();
     let blocked = ordered_outcomes
         .iter()
         .filter(|o| o.status == "blocked")
@@ -297,9 +315,12 @@ pub async fn execute_single_task(
                 ..Default::default()
             },
         );
-        let _ = repos
-            .work
-            .add_task_event(tid, company_id, "started", Some(json!({ "role": assignee_role })));
+        let _ = repos.work.add_task_event(
+            tid,
+            company_id,
+            "started",
+            Some(json!({ "role": assignee_role })),
+        );
         events.emit(
             "task.updated",
             company_id,
@@ -376,7 +397,8 @@ pub async fn execute_single_task(
 
     match run_res {
         Ok(run) => {
-            let stored = task_id.and_then(|tid| repos.work.find_task(company_id, tid).ok().flatten());
+            let stored =
+                task_id.and_then(|tid| repos.work.find_task(company_id, tid).ok().flatten());
             let stored_status = stored.as_ref().map(|t| t.status.as_str());
             let status = task_status_for_run(&run.stop_reason, stored_status);
             let explicit_blocker = matches!(stored_status, Some("blocked" | "cancelled"));
@@ -449,7 +471,11 @@ pub async fn execute_single_task(
                         assignee_role,
                         "marketing-leader",
                         Some(tid),
-                        if status == "done" { "handoff" } else { "blocker" },
+                        if status == "done" {
+                            "handoff"
+                        } else {
+                            "blocker"
+                        },
                         &build_handoff_message(&outcome),
                     ) {
                         publish_agent_message(events, company_id, conversation_id, &msg);
@@ -567,7 +593,10 @@ fn build_task_brief(
         parts.push(String::new());
         parts.push(format!("**Deadline:** {dl}"));
     }
-    let task_events = repos.work.list_task_events(company_id, tid).unwrap_or_default();
+    let task_events = repos
+        .work
+        .list_task_events(company_id, tid)
+        .unwrap_or_default();
 
     // Inject chronological user clarifications supplied to unblock this task.
     let clarifications: Vec<String> = task_events
@@ -642,7 +671,12 @@ fn build_task_brief(
                 task.revision_count, note
             ));
         }
-        if let Some(prev) = task.result_md.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(prev) = task
+            .result_md
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             parts.push(String::new());
             parts.push(format!(
                 "## Previous Output (to revise)\n{}",
@@ -744,7 +778,9 @@ pub fn count_resumable_dependents(repos: &Repos, company_id: &str, root_task_id:
                 continue;
             }
             if let Ok(Some(dst)) = repos.work.find_task(company_id, &dst_id) {
-                if dst.status == "blocked" && !is_directly_escalated_blocker(repos, company_id, &dst.id) {
+                if dst.status == "blocked"
+                    && !is_directly_escalated_blocker(repos, company_id, &dst.id)
+                {
                     count += 1;
                     queue.push_back(dst.id);
                 }
@@ -897,9 +933,12 @@ fn make_blocked_outcome(
                 ..Default::default()
             },
         );
-        let _ = repos
-            .work
-            .add_task_event(tid, company_id, "blocked", Some(json!({ "reason": reason })));
+        let _ = repos.work.add_task_event(
+            tid,
+            company_id,
+            "blocked",
+            Some(json!({ "reason": reason })),
+        );
         let _ = repos
             .notifications
             .observe_task_attention(company_id, tid, title, "blocked");
@@ -952,9 +991,12 @@ fn record_task_failure(
                     ..Default::default()
                 },
             );
-            let _ = repos
-                .work
-                .add_task_event(tid, company_id, "error", Some(json!({ "message": err_msg })));
+            let _ = repos.work.add_task_event(
+                tid,
+                company_id,
+                "error",
+                Some(json!({ "message": err_msg })),
+            );
             if let Ok(blocker) = repos.work.add_agent_message(
                 company_id,
                 assignee_role,
