@@ -316,6 +316,62 @@ impl WordpressRepo {
             .ok_or_else(|| AppError::internal("Created WordPress job not found."))
     }
 
+    /// Atomically creates an idempotent WordPress job in `'awaiting_approval'` status.
+    ///
+    /// Returns `(job, true)` when a new pending-approval job was inserted, or
+    /// `(existing_job, false)` on an idempotent replay for `(company_id, site_id, idempotency_key)`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_pending_approval_job(
+        &self,
+        company_id: &str,
+        site_id: &str,
+        actor_id: &str,
+        action: &str,
+        input: &Value,
+        idempotency_key: &str,
+        approval_hash: &str,
+    ) -> AppResult<(WordpressJobView, bool)> {
+        if approval_hash.trim().is_empty() {
+            return Err(AppError::validation("Approval hash must not be empty."));
+        }
+        let id = new_id();
+        let now = now_iso();
+        self.db.transaction(|conn| {
+            let inserted = conn
+                .execute(
+                    "INSERT INTO wordpress_jobs
+                       (id, company_id, site_id, actor_id, action, input_json, status,
+                        idempotency_key, approval_hash, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'awaiting_approval', ?7, ?8, ?9, ?9)
+                     ON CONFLICT(company_id, site_id, idempotency_key) DO NOTHING",
+                    params![
+                        id,
+                        company_id,
+                        site_id,
+                        actor_id,
+                        action,
+                        input.to_string(),
+                        idempotency_key,
+                        approval_hash,
+                        now
+                    ],
+                )
+                .map_err(map_sqlite_err)?;
+            let job = conn
+                .query_row(
+                    "SELECT id, company_id, site_id, actor_id, action, input_json, status,
+                            idempotency_key, snapshot_json, result_json, error, approval_hash,
+                            approved_by, created_at, updated_at
+                       FROM wordpress_jobs
+                      WHERE company_id = ?1 AND site_id = ?2 AND idempotency_key = ?3",
+                    params![company_id, site_id, idempotency_key],
+                    row_to_wp_job,
+                )
+                .map_err(map_sqlite_err)?;
+            Ok((job, inserted > 0))
+        })
+    }
+
     /// Finds a WordPress job by `(company_id, job_id)`.
     pub fn find_job(&self, company_id: &str, job_id: &str) -> AppResult<Option<WordpressJobView>> {
         self.db.with_conn(|conn| {
@@ -597,4 +653,209 @@ fn row_to_wp_job(r: &rusqlite::Row<'_>) -> rusqlite::Result<WordpressJobView> {
         created_at: r.get(13)?,
         updated_at: r.get(14)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Barrier;
+
+    use ma_core::AppErrorCode;
+    use serde_json::json;
+
+    use crate::repos::auth::CreateUserInput;
+    use crate::Repos;
+
+    fn setup_fixture(db_path: &str) -> (Repos, String, String, String) {
+        let repos = Repos::open(db_path, "test-secret-key-at-least-16-chars").expect("open repos");
+        let user = repos
+            .auth
+            .create_user(CreateUserInput {
+                email: "wp-owner@example.com".to_string(),
+                password: "StrongPassword123!".to_string(),
+                name: "WP Owner".to_string(),
+                is_admin: false,
+                approval_status: "approved".to_string(),
+                account_type: "user".to_string(),
+                must_change_password: false,
+            })
+            .expect("create user");
+        let company = repos
+            .auth
+            .create_company("WP Test Co", &user.id)
+            .expect("create company");
+        let site = repos
+            .wordpress
+            .create_site(
+                &company.id,
+                "Production Site",
+                "https://example.com",
+                "production",
+                "wpadmin",
+                "app-pass-secret",
+                None,
+                Some("yoast"),
+            )
+            .expect("create site");
+        (repos, company.id, site.id, user.id)
+    }
+
+    #[test]
+    fn pending_approval_job_lifecycle_validation_and_claim_behavior() {
+        let (repos, company_id, site_id, user_id) = setup_fixture(":memory:");
+        let input = json!({
+            "resource": "posts",
+            "data": { "title": "Draft Post", "status": "draft" }
+        });
+
+        // Empty and whitespace-only approval hashes must be rejected with Validation.
+        for bad_hash in ["", "   ", "\t\n"] {
+            let err = repos
+                .wordpress
+                .create_pending_approval_job(
+                    &company_id,
+                    &site_id,
+                    &user_id,
+                    "create",
+                    &input,
+                    "idem-bad-hash",
+                    bad_hash,
+                )
+                .expect_err("empty approval hash should fail");
+            assert_eq!(err.code, AppErrorCode::Validation);
+        }
+
+        // First call creates the job in awaiting_approval status.
+        let (job, created) = repos
+            .wordpress
+            .create_pending_approval_job(
+                &company_id,
+                &site_id,
+                &user_id,
+                "create",
+                &input,
+                "idem-create-1",
+                "hash-abc123",
+            )
+            .expect("create pending approval job");
+        assert!(created);
+        assert_eq!(job.status, "awaiting_approval");
+        assert_eq!(job.approval_hash.as_deref(), Some("hash-abc123"));
+        assert!(job.approved_by.is_none());
+
+        // Worker queue must skip awaiting_approval jobs.
+        assert!(
+            repos
+                .wordpress
+                .claim_next_job()
+                .expect("claim_next_job")
+                .is_none(),
+            "awaiting_approval job must not be claimed"
+        );
+
+        // Sequential idempotent replay returns the same row with created == false.
+        let (replayed, replayed_created) = repos
+            .wordpress
+            .create_pending_approval_job(
+                &company_id,
+                &site_id,
+                &user_id,
+                "create",
+                &input,
+                "idem-create-1",
+                "hash-abc123",
+            )
+            .expect("idempotent replay");
+        assert!(!replayed_created);
+        assert_eq!(replayed.id, job.id);
+        assert_eq!(replayed.status, "awaiting_approval");
+
+        // Mismatched hash cannot approve.
+        let mismatch = repos
+            .wordpress
+            .approve_job(&company_id, &job.id, &user_id, Some("wrong-hash"))
+            .expect_err("wrong approval hash must fail");
+        assert_eq!(mismatch.code, AppErrorCode::Conflict);
+
+        // Matching hash transitions awaiting_approval -> queued.
+        let approved = repos
+            .wordpress
+            .approve_job(&company_id, &job.id, &user_id, Some("hash-abc123"))
+            .expect("approve job");
+        assert_eq!(approved.status, "queued");
+        assert_eq!(approved.approved_by.as_deref(), Some(user_id.as_str()));
+
+        // Worker can now claim the approved job.
+        let claimed = repos
+            .wordpress
+            .claim_next_job()
+            .expect("claim_next_job after approval")
+            .expect("approved job should be claimable");
+        assert_eq!(claimed.id, job.id);
+        assert_eq!(claimed.status, "running");
+    }
+
+    #[test]
+    fn pending_approval_job_is_idempotent_across_concurrent_connections() {
+        let dir = std::env::temp_dir().join(format!("ma-db-wp-idem-{}", ma_core::new_id()));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let db_path = dir.join("wp.db");
+        let db_str = db_path.to_str().expect("utf-8 temp path");
+
+        let (repos_a, company_id, site_id, user_id) = setup_fixture(db_str);
+        let repos_b =
+            Repos::open(db_str, "test-secret-key-at-least-16-chars").expect("open second conn");
+
+        let input = json!({
+            "resource": "posts",
+            "resourceId": 42,
+            "data": { "title": "Updated" }
+        });
+        let barrier = Barrier::new(4);
+
+        let outcomes = std::thread::scope(|s| {
+            let mut handles = Vec::new();
+            for idx in 0..4 {
+                let wp = if idx % 2 == 0 {
+                    repos_a.wordpress.clone()
+                } else {
+                    repos_b.wordpress.clone()
+                };
+                let cid = company_id.as_str();
+                let sid = site_id.as_str();
+                let uid = user_id.as_str();
+                let payload = &input;
+                let bar = &barrier;
+                handles.push(s.spawn(move || {
+                    bar.wait();
+                    wp.create_pending_approval_job(
+                        cid,
+                        sid,
+                        uid,
+                        "update",
+                        payload,
+                        "concurrent-idem-key",
+                        "hash-concurrent",
+                    )
+                    .expect("concurrent create_pending_approval_job")
+                }));
+            }
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("thread join"))
+                .collect::<Vec<_>>()
+        });
+
+        let created_count = outcomes.iter().filter(|(_, created)| *created).count();
+        assert_eq!(created_count, 1, "exactly one caller should insert");
+        let first_id = &outcomes[0].0.id;
+        for (job, _) in &outcomes {
+            assert_eq!(&job.id, first_id);
+            assert_eq!(job.status, "awaiting_approval");
+            assert_eq!(job.approval_hash.as_deref(), Some("hash-concurrent"));
+        }
+
+        drop(repos_a);
+        drop(repos_b);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -442,4 +442,201 @@ mod tests {
         assert_eq!(second[0].tools_added, 0);
         assert_eq!(second[0].acl_entries_added, 0);
     }
+
+    #[test]
+    fn wordpress_and_gsc_grants_are_seeded_and_synced_across_roles() {
+        let find_seed = |role: &str| {
+            AGENT_DEF_SEEDS
+                .iter()
+                .find(|def| def.role == role)
+                .unwrap_or_else(|| panic!("missing seed for {role}"))
+        };
+
+        let leader_seed = find_seed("marketing-leader");
+        assert_eq!(
+            leader_seed.default_tools,
+            &[
+                "kb_search",
+                "kb_read",
+                "content_tracker_read",
+                "gsc_query",
+                "gsc_opportunities",
+                "wordpress_sites",
+                "wordpress_read",
+                "wordpress_audit",
+                "artifact_publish",
+                "agent_ask",
+                "blocker_report",
+            ]
+        );
+
+        let seo_seed = find_seed("seo-technical");
+        assert_eq!(
+            seo_seed.default_tools,
+            &[
+                "kb_search",
+                "kb_read",
+                "kb_write",
+                "content_tracker_read",
+                "gsc_query",
+                "gsc_inspect_url",
+                "gsc_opportunities",
+                "web_search",
+                "http_fetch",
+                "wordpress_sites",
+                "wordpress_read",
+                "wordpress_audit",
+                "artifact_publish",
+                "agent_ask",
+                "agent_escalate",
+            ]
+        );
+
+        let web_seed = find_seed("web-technical");
+        assert_eq!(
+            web_seed.default_tools,
+            &[
+                "kb_search",
+                "kb_read",
+                "kb_write",
+                "content_tracker_read",
+                "gsc_query",
+                "gsc_opportunities",
+                "files_read",
+                "files_write",
+                "artifact_publish",
+                "http_fetch",
+                "web_search",
+                "web_scrape",
+                "wordpress_sites",
+                "wordpress_read",
+                "wordpress_content",
+                "wordpress_seo",
+                "wordpress_admin",
+                "wordpress_audit",
+                "wordpress_optimize",
+                "wordpress_restore",
+                "agent_ask",
+                "agent_escalate",
+            ]
+        );
+
+        let repos = Repos::open(":memory:", "test-secret-key-at-least-16-chars").expect("open db");
+        seed_catalog(&repos).expect("seed catalog");
+        let seeded = seed_company(
+            &repos,
+            SeedCompanyOptions {
+                company_name: "Grant Sync Co".to_string(),
+                owner_email: Some("grants@demo.vn".to_string()),
+                owner_password: Some("super-secret-pass".to_string()),
+                owner_name: Some("Grants Owner".to_string()),
+                with_demo_knowledge: false,
+                kb_root: None,
+            },
+        )
+        .expect("seed company");
+
+        // Freshly seeded company resolves all expected grants on all three roles.
+        for (role, expected_tools) in [
+            ("marketing-leader", leader_seed.default_tools),
+            ("seo-technical", seo_seed.default_tools),
+            ("web-technical", web_seed.default_tools),
+        ] {
+            let resolved = repos
+                .team
+                .resolve_agent(&seeded.company.id, role)
+                .expect("resolve agent");
+            for tool in expected_tools {
+                assert!(
+                    resolved.tool_names.iter().any(|t| t == tool),
+                    "{role} should be granted {tool}"
+                );
+            }
+            if role != "web-technical" {
+                for mutating in [
+                    "wordpress_content",
+                    "wordpress_seo",
+                    "wordpress_admin",
+                    "wordpress_optimize",
+                    "wordpress_restore",
+                ] {
+                    assert!(
+                        !resolved.tool_names.iter().any(|t| t == mutating),
+                        "{role} must not be granted mutating tool {mutating}"
+                    );
+                }
+            }
+        }
+
+        // Simulate an existing company created before the new grants (preserving a custom tool).
+        for (role, old_subset) in [
+            (
+                "marketing-leader",
+                vec!["kb_read".to_string(), "custom_leader_tool".to_string()],
+            ),
+            (
+                "seo-technical",
+                vec!["kb_read".to_string(), "custom_seo_tool".to_string()],
+            ),
+            (
+                "web-technical",
+                vec!["wordpress_read".to_string(), "custom_web_tool".to_string()],
+            ),
+        ] {
+            let def = repos.team.find_agent_def_by_role(role).unwrap().unwrap();
+            let preset = repos
+                .team
+                .find_preset(&seeded.company.id, &def.id)
+                .unwrap()
+                .unwrap();
+            repos
+                .team
+                .set_preset_tools(&preset.id, &seeded.company.id, &old_subset)
+                .unwrap();
+        }
+
+        let synced = sync_all_companies_defaults(&repos).expect("sync_all_companies_defaults");
+        assert_eq!(synced.len(), 1);
+        assert!(synced[0].tools_added > 0);
+
+        let leader = repos
+            .team
+            .resolve_agent(&seeded.company.id, "marketing-leader")
+            .unwrap();
+        assert!(leader
+            .tool_names
+            .contains(&"custom_leader_tool".to_string()));
+        for tool in ["wordpress_sites", "wordpress_read", "wordpress_audit"] {
+            assert!(leader.tool_names.contains(&tool.to_string()));
+        }
+
+        let seo = repos
+            .team
+            .resolve_agent(&seeded.company.id, "seo-technical")
+            .unwrap();
+        assert!(seo.tool_names.contains(&"custom_seo_tool".to_string()));
+        for tool in ["wordpress_sites", "wordpress_read", "wordpress_audit"] {
+            assert!(seo.tool_names.contains(&tool.to_string()));
+        }
+
+        let web = repos
+            .team
+            .resolve_agent(&seeded.company.id, "web-technical")
+            .unwrap();
+        assert!(web.tool_names.contains(&"custom_web_tool".to_string()));
+        for tool in [
+            "gsc_query",
+            "gsc_opportunities",
+            "wordpress_sites",
+            "wordpress_read",
+            "wordpress_content",
+            "wordpress_seo",
+            "wordpress_admin",
+            "wordpress_audit",
+            "wordpress_optimize",
+            "wordpress_restore",
+        ] {
+            assert!(web.tool_names.contains(&tool.to_string()));
+        }
+    }
 }
