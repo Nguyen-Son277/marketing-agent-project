@@ -11,7 +11,7 @@ use ma_db::Repos;
 use ma_kb::{index_company_directory, spawn_classification_worker, EmbeddingProvider};
 use ma_server::build_router;
 use ma_server::state::AppState;
-use ma_tools::{spawn_campaign_worker, spawn_wordpress_worker};
+use ma_tools::{spawn_campaign_worker, spawn_imap_poll_worker, spawn_wordpress_worker};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -118,8 +118,9 @@ async fn run_serve() -> anyhow::Result<()> {
         state.repos.clone(),
         state.client.clone(),
         state.config.public_base_url.clone(),
-        shutdown_rx,
+        shutdown_rx.clone(),
     );
+    let imap_handle = spawn_imap_poll_worker(state.repos.clone(), shutdown_rx);
 
     let app = build_router(state);
     let listener = TcpListener::bind(bind_addr).await?;
@@ -137,7 +138,13 @@ async fn run_serve() -> anyhow::Result<()> {
     .await?;
 
     if tokio::time::timeout(Duration::from_secs(10), async {
-        let _ = tokio::join!(cls_handle, wp_handle, camp_handle, session_handle);
+        let _ = tokio::join!(
+            cls_handle,
+            wp_handle,
+            camp_handle,
+            imap_handle,
+            session_handle
+        );
     })
     .await
     .is_err()

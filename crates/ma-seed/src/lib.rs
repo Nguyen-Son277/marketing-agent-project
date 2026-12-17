@@ -464,6 +464,8 @@ mod tests {
                 "wordpress_sites",
                 "wordpress_read",
                 "wordpress_audit",
+                "email_inbox_list",
+                "email_inbox_read",
                 "artifact_publish",
                 "agent_ask",
                 "blocker_report",

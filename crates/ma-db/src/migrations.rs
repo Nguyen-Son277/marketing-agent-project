@@ -1125,4 +1125,72 @@ CREATE INDEX idx_gsc_snapshots_company
   ON gsc_snapshots(company_id, property_id, range_days);
 "#,
     },
+    Migration {
+        id: "0037_email_inbox",
+        sql: r#"
+CREATE TABLE email_imap_cursors (
+  id              TEXT PRIMARY KEY,
+  company_id      TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  integration_id  TEXT NOT NULL REFERENCES integrations(id) ON DELETE CASCADE,
+  folder          TEXT NOT NULL DEFAULT 'INBOX',
+  uid_validity    INTEGER NOT NULL DEFAULT 0,
+  last_uid        INTEGER NOT NULL DEFAULT 0,
+  last_synced_at  TEXT,
+  last_error      TEXT,
+  total_synced    INTEGER NOT NULL DEFAULT 0,
+  updated_at      TEXT NOT NULL,
+  UNIQUE(company_id, integration_id, folder)
+);
+CREATE INDEX idx_email_imap_cursors_company
+  ON email_imap_cursors(company_id, integration_id);
+
+CREATE TABLE inbound_emails (
+  id                  TEXT PRIMARY KEY,
+  company_id          TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  integration_id      TEXT NOT NULL REFERENCES integrations(id) ON DELETE CASCADE,
+  folder              TEXT NOT NULL DEFAULT 'INBOX',
+  uid_validity        INTEGER NOT NULL DEFAULT 0,
+  imap_uid            INTEGER NOT NULL,
+  message_id          TEXT,
+  in_reply_to         TEXT,
+  references_json     TEXT NOT NULL DEFAULT '[]',
+  thread_key          TEXT NOT NULL,
+  from_name           TEXT,
+  from_email          TEXT NOT NULL,
+  to_emails_json      TEXT NOT NULL DEFAULT '[]',
+  subject             TEXT NOT NULL DEFAULT '',
+  snippet             TEXT NOT NULL DEFAULT '',
+  body_text           TEXT NOT NULL DEFAULT '',
+  attachments_json    TEXT NOT NULL DEFAULT '[]',
+  received_at         TEXT NOT NULL,
+  synced_at           TEXT NOT NULL,
+  is_read             INTEGER NOT NULL DEFAULT 0,
+  is_auto_reply       INTEGER NOT NULL DEFAULT 0,
+  status              TEXT NOT NULL DEFAULT 'new'
+                      CHECK(status IN ('new','reviewed','replied','archived')),
+  matched_contact_id  TEXT REFERENCES audience_contacts(id) ON DELETE SET NULL,
+  sentiment           TEXT CHECK(sentiment IS NULL OR sentiment IN ('positive','neutral','negative','urgent')),
+  intent              TEXT CHECK(intent IS NULL OR intent IN ('interested','question','pricing','complaint','unsubscribe','out_of_office','other')),
+  priority            TEXT CHECK(priority IS NULL OR priority IN ('high','medium','low')),
+  analysis_summary    TEXT,
+  suggested_reply     TEXT,
+  analysis_json       TEXT,
+  analyzed_at         TEXT,
+  analyzed_by         TEXT,
+  replied_at          TEXT,
+  replied_by_user_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  last_reply_body     TEXT,
+  UNIQUE(company_id, integration_id, folder, uid_validity, imap_uid)
+);
+
+CREATE INDEX idx_inbound_emails_company_received
+  ON inbound_emails(company_id, received_at DESC);
+CREATE INDEX idx_inbound_emails_company_status
+  ON inbound_emails(company_id, status, is_read);
+CREATE INDEX idx_inbound_emails_company_thread
+  ON inbound_emails(company_id, thread_key, received_at ASC);
+CREATE INDEX idx_inbound_emails_company_from
+  ON inbound_emails(company_id, from_email);
+"#,
+    },
 ];

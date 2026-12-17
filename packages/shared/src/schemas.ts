@@ -275,14 +275,30 @@ export const smtpConfigSchema = z.object({
   from: z.string().trim().min(1, 'Cần địa chỉ gửi').max(320),
 }).strict()
 
+/** IMAP credentials are entered field-by-field in Settings; arbitrary JSON is not accepted. */
+export const imapConfigSchema = z.object({
+  host: z.string().trim().min(1, 'Cần máy chủ IMAP').max(255),
+  port: z.coerce.number().int().min(1).max(65_535).default(993),
+  user: z.string().trim().min(1, 'Cần tài khoản IMAP').max(320),
+  password: z.string().min(1, 'Cần mật khẩu IMAP').max(2_000),
+  folder: z.string().trim().min(1, 'Cần tên thư mục IMAP').max(120).default('INBOX'),
+  secure: z.boolean().default(true),
+  pollIntervalMinutes: z.coerce.number().int().min(0).max(60).default(5),
+}).strict()
+
 export const upsertIntegrationSchema = z.object({
   kind: integrationKindSchema,
   name: z.string().trim().min(1).max(80),
   /** Integration secrets/credentials, encrypted before storage. */
   config: z.record(z.unknown()),
 }).superRefine((input, ctx) => {
-  if (input.kind !== 'firecrawl' && input.kind !== 'email-smtp') return
-  const schema = input.kind === 'firecrawl' ? firecrawlConfigSchema : smtpConfigSchema
+  if (input.kind !== 'firecrawl' && input.kind !== 'email-smtp' && input.kind !== 'email-imap') return
+  const schema =
+    input.kind === 'firecrawl'
+      ? firecrawlConfigSchema
+      : input.kind === 'email-smtp'
+        ? smtpConfigSchema
+        : imapConfigSchema
   const result = schema.safeParse(input.config)
   if (!result.success) {
     for (const issue of result.error.issues) ctx.addIssue({ ...issue, path: ['config', ...issue.path] })
@@ -291,7 +307,9 @@ export const upsertIntegrationSchema = z.object({
   ? { ...input, config: firecrawlConfigSchema.parse(input.config) }
   : input.kind === 'email-smtp'
     ? { ...input, config: smtpConfigSchema.parse(input.config) }
-    : input)
+    : input.kind === 'email-imap'
+      ? { ...input, config: imapConfigSchema.parse(input.config) }
+      : input)
 export type UpsertIntegrationInput = z.infer<typeof upsertIntegrationSchema>
 
 export const costQuerySchema = z.object({

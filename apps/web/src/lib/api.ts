@@ -88,6 +88,15 @@ import type {
   GscRangeDays,
   GscStatusResponse,
   GscUrlInspectionResult,
+  EmailInboxAnalyzeResponse,
+  EmailInboxDetailResponse,
+  EmailInboxListResponse,
+  EmailInboxReplyResponse,
+  EmailInboxStatusResponse,
+  EmailInboxSyncResponse,
+  InboundEmailIntent,
+  InboundEmailSentiment,
+  InboundEmailStatus,
 } from "@marketing-agent/shared";
 
 export class ApiError extends Error {
@@ -1344,6 +1353,75 @@ export const api = {
     return request(
       `/api/companies/${encodeURIComponent(companyId)}/gsc/properties/${encodeURIComponent(propertyId)}/export-kb`,
       { method: "POST", body: { rangeDays } },
+    );
+  },
+
+  async emailInboxStatus(companyId: string): Promise<EmailInboxStatusResponse> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/email-inbox/status`);
+  },
+  async emailInboxSync(companyId: string): Promise<EmailInboxSyncResponse> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/email-inbox/sync`, {
+      method: "POST",
+    });
+  },
+  async emailInboxList(
+    companyId: string,
+    params?: {
+      status?: InboundEmailStatus | "";
+      sentiment?: InboundEmailSentiment | "";
+      intent?: InboundEmailIntent | "";
+      unreadOnly?: boolean;
+      hideAutoReply?: boolean;
+      q?: string;
+      limit?: number;
+      offset?: number;
+    },
+  ): Promise<EmailInboxListResponse> {
+    const query = new URLSearchParams();
+    if (params?.status) query.set("status", params.status);
+    if (params?.sentiment) query.set("sentiment", params.sentiment);
+    if (params?.intent) query.set("intent", params.intent);
+    if (params?.unreadOnly) query.set("unreadOnly", "true");
+    if (params?.hideAutoReply !== undefined) {
+      query.set("hideAutoReply", params.hideAutoReply ? "true" : "false");
+    }
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    if (params?.limit) query.set("limit", String(params.limit));
+    if (params?.offset) query.set("offset", String(params.offset));
+    const qs = query.toString();
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/email-inbox/messages${qs ? `?${qs}` : ""}`,
+    );
+  },
+  async emailInboxGet(companyId: string, messageId: string): Promise<EmailInboxDetailResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/email-inbox/messages/${encodeURIComponent(messageId)}`,
+    );
+  },
+  async emailInboxUpdate(
+    companyId: string,
+    messageId: string,
+    body: { isRead?: boolean; status?: InboundEmailStatus },
+  ): Promise<EmailInboxDetailResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/email-inbox/messages/${encodeURIComponent(messageId)}`,
+      { method: "PATCH", body },
+    );
+  },
+  async emailInboxAnalyze(companyId: string, messageId: string): Promise<EmailInboxAnalyzeResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/email-inbox/messages/${encodeURIComponent(messageId)}/analyze`,
+      { method: "POST" },
+    );
+  },
+  async emailInboxReply(
+    companyId: string,
+    messageId: string,
+    body: { subject?: string; body: string },
+  ): Promise<EmailInboxReplyResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/email-inbox/messages/${encodeURIComponent(messageId)}/reply`,
+      { method: "POST", body },
     );
   },
 

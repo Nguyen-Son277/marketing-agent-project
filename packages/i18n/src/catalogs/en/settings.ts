@@ -198,6 +198,12 @@ export const en_settings = {
   'settings.integrations.reconnect': 'Reconnect',
   'settings.integrations.deleteConfirm': 'Remove the connection “{{name}}”?',
   'settings.integrations.smtp.required': 'Enter SMTP host, username, password and sender address.',
+  'settings.integrations.imap.required': 'Enter IMAP host, username, and app password.',
+  'settings.integrations.imap.hint':
+    'The mailbox is always opened in read-only mode (EXAMINE + BODY.PEEK[]), preserving Unread state in your real inbox. For Gmail/Zoho, use an App Password with port 993 (TLS).',
+  'settings.integrations.imap.folderPlaceholder': 'Folder (default INBOX)',
+  'settings.integrations.imap.secureLabel': 'Use TLS/SSL (recommended for port 993)',
+  'settings.integrations.imap.pollLabel': 'Auto-sync interval (minutes, 0 = manual only)',
   'settings.integrations.oauth.appName': 'App name (optional)',
   'settings.integrations.oauth.clientId': 'OAuth client ID',
   'settings.integrations.oauth.clientSecret': 'OAuth client secret',
@@ -238,6 +244,7 @@ export const en_settings = {
   'settings.integrationKind.linkedin': 'LinkedIn',
   'settings.integrationKind.googleAds': 'Google Ads',
   'settings.integrationKind.emailSmtp': 'Email SMTP',
+  'settings.integrationKind.emailImap': 'Email IMAP (receive replies)',
 
   /* ----------------------------------------------------------- limits */
   'settings.limits.title': 'Limits',

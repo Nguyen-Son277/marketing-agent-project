@@ -31,6 +31,10 @@ pub struct EmailPayload {
     pub to: String,
     pub subject: String,
     pub body: String,
+    /// Optional RFC 5322 `In-Reply-To` message ID (with or without angle brackets) for threading replies.
+    pub in_reply_to: Option<String>,
+    /// Optional RFC 5322 `References` header value for multi-turn email threads.
+    pub references: Option<String>,
 }
 
 /// Verifies SMTP TCP/TLS connectivity and `AUTH LOGIN` credentials without sending mail.
@@ -147,11 +151,35 @@ where
 
         let subject_b64 = STANDARD.encode(payload.subject.as_bytes());
         let body_b64 = STANDARD.encode(payload.body.as_bytes());
+        let domain = from_addr
+            .split_once('@')
+            .map(|(_, d)| d)
+            .unwrap_or("marketing-agent.local");
+        let generated_msg_id = format!("<{}@{}>", ma_core::new_id(), domain);
+        let mut extra_headers = format!("Message-ID: {generated_msg_id}\r\n");
+        if let Some(ref reply_to) = payload.in_reply_to {
+            let trimmed = sanitize_header(reply_to).trim().to_string();
+            if !trimmed.is_empty() {
+                let bracketed = if trimmed.starts_with('<') && trimmed.ends_with('>') {
+                    trimmed
+                } else {
+                    format!("<{trimmed}>")
+                };
+                extra_headers.push_str(&format!("In-Reply-To: {bracketed}\r\n"));
+            }
+        }
+        if let Some(ref refs) = payload.references {
+            let trimmed = sanitize_header(refs).trim().to_string();
+            if !trimmed.is_empty() {
+                extra_headers.push_str(&format!("References: {trimmed}\r\n"));
+            }
+        }
         let mime = format!(
-            "From: {}\r\nTo: {}\r\nSubject: =?UTF-8?B?{}?=\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n.\r\n",
+            "From: {}\r\nTo: {}\r\nSubject: =?UTF-8?B?{}?=\r\n{}MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n.\r\n",
             sanitize_header(&cfg.from),
             sanitize_header(&payload.to),
             subject_b64,
+            extra_headers,
             body_b64
         );
         reader

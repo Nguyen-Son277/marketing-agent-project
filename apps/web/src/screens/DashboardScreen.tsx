@@ -35,6 +35,7 @@ const ACTION_KIND_LABEL_KEY: Readonly<Record<DashboardActionItem['kind'], Messag
   browser_human: 'dashboard.actionInbox.kind.browser_human',
   kb_failed: 'dashboard.actionInbox.kind.kb_failed',
   budget_alert: 'dashboard.actionInbox.kind.budget_alert',
+  customer_email: 'dashboard.actionInbox.kind.customer_email',
 }
 
 /** Displays a load error banner, appending a setup hint when configuration is incomplete. */

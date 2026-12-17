@@ -971,6 +971,10 @@ async fn upsert_integration(
     let user = require_auth_user(&ext, &headers)?;
     let role = require_membership(&state.repos, &company_id, &user, &headers)?;
     require_manage(&role, &headers)?;
+    if body.kind == "email-imap" {
+        ma_tools::ImapConfig::from_json(&body.config)
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
+    }
     let rec = state
         .repos
         .accounting
@@ -1032,6 +1036,69 @@ async fn test_integration(
         .accounting
         .decrypt_integration_config(&rec)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
+
+    if rec.kind == "email-imap" {
+        let Some(cfg_val) = cfg.as_ref() else {
+            let _ = state
+                .repos
+                .accounting
+                .set_integration_status(&company_id, &rec.id, "error");
+            return Ok(Json(json!({
+                "ok": false,
+                "message": "IMAP configuration is empty.",
+                "status": "error",
+                "latencyMs": start.elapsed().as_millis() as i64,
+            })));
+        };
+        let parsed = match ma_tools::ImapConfig::from_json(cfg_val) {
+            Ok(c) => c,
+            Err(err) => {
+                let _ =
+                    state
+                        .repos
+                        .accounting
+                        .set_integration_status(&company_id, &rec.id, "error");
+                return Ok(Json(json!({
+                    "ok": false,
+                    "message": err.message,
+                    "status": "error",
+                    "latencyMs": start.elapsed().as_millis() as i64,
+                })));
+            }
+        };
+        return match ma_tools::verify_imap_connection(&parsed).await {
+            Ok(info) => {
+                let _ = state.repos.accounting.set_integration_status(
+                    &company_id,
+                    &rec.id,
+                    "connected",
+                );
+                Ok(Json(json!({
+                    "ok": true,
+                    "message": format!(
+                        "IMAP connected (read-only EXAMINE {} — {} messages).",
+                        info.folder, info.exists
+                    ),
+                    "status": "connected",
+                    "latencyMs": start.elapsed().as_millis() as i64,
+                })))
+            }
+            Err(err) => {
+                let _ =
+                    state
+                        .repos
+                        .accounting
+                        .set_integration_status(&company_id, &rec.id, "error");
+                Ok(Json(json!({
+                    "ok": false,
+                    "message": ma_tools::redact_secret(&err.message, &parsed.password),
+                    "status": "error",
+                    "latencyMs": start.elapsed().as_millis() as i64,
+                })))
+            }
+        };
+    }
+
     let ok = cfg
         .as_ref()
         .and_then(Value::as_object)

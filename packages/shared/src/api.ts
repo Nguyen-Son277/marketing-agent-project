@@ -726,7 +726,14 @@ export interface DashboardSetupReadiness {
 
 export interface DashboardActionItem {
   readonly id: string
-  readonly kind: 'task_review' | 'task_blocked' | 'wordpress_approval' | 'browser_human' | 'kb_failed' | 'budget_alert'
+  readonly kind:
+    | 'task_review'
+    | 'task_blocked'
+    | 'wordpress_approval'
+    | 'browser_human'
+    | 'kb_failed'
+    | 'budget_alert'
+    | 'customer_email'
   readonly severity: 'info' | 'warning' | 'error'
   readonly title: string
   readonly detail: string
@@ -1075,6 +1082,15 @@ export const API_ROUTES = {
     `/api/companies/${encodeURIComponent(id)}/gsc/properties/${encodeURIComponent(pid)}/inspect-url`,
   gscExportKb: (id: string, pid: string) =>
     `/api/companies/${encodeURIComponent(id)}/gsc/properties/${encodeURIComponent(pid)}/export-kb`,
+  emailInboxStatus: (id: string) => `/api/companies/${encodeURIComponent(id)}/email-inbox/status`,
+  emailInboxSync: (id: string) => `/api/companies/${encodeURIComponent(id)}/email-inbox/sync`,
+  emailInboxMessages: (id: string) => `/api/companies/${encodeURIComponent(id)}/email-inbox/messages`,
+  emailInboxMessage: (id: string, messageId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/email-inbox/messages/${encodeURIComponent(messageId)}`,
+  emailInboxAnalyze: (id: string, messageId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/email-inbox/messages/${encodeURIComponent(messageId)}/analyze`,
+  emailInboxReply: (id: string, messageId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/email-inbox/messages/${encodeURIComponent(messageId)}/reply`,
   systemStatus: '/api/system/status',
   health: '/healthz',
   ready: '/readyz',

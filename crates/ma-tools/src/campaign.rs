@@ -438,6 +438,8 @@ async fn dispatch_execution_job(
                 to,
                 subject: item.title.clone(),
                 body,
+                in_reply_to: None,
+                references: None,
             },
         )
         .await

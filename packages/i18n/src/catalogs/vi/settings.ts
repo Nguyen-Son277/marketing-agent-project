@@ -200,6 +200,12 @@ export const vi_settings = {
   'settings.integrations.reconnect': 'Kết nối lại',
   'settings.integrations.deleteConfirm': 'Xoá kết nối “{{name}}”?',
   'settings.integrations.smtp.required': 'Cần nhập máy chủ SMTP, tài khoản, mật khẩu và địa chỉ gửi.',
+  'settings.integrations.imap.required': 'Cần nhập máy chủ IMAP, tài khoản và mật khẩu ứng dụng.',
+  'settings.integrations.imap.hint':
+    'Hệ thống luôn mở hộp thư IMAP ở chế độ chỉ-đọc (EXAMINE + BODY.PEEK[]) nên không làm mất trạng thái Chưa đọc trên hộp thư thật. Với Gmail/Zoho, hãy dùng App Password và cổng 993 (TLS).',
+  'settings.integrations.imap.folderPlaceholder': 'Thư mục (mặc định INBOX)',
+  'settings.integrations.imap.secureLabel': 'Dùng TLS/SSL (khuyên dùng cho cổng 993)',
+  'settings.integrations.imap.pollLabel': 'Tự đồng bộ mỗi (phút, 0 = chỉ đồng bộ tay)',
   'settings.integrations.oauth.appName': 'Tên ứng dụng (tuỳ chọn)',
   'settings.integrations.oauth.clientId': 'OAuth client ID',
   'settings.integrations.oauth.clientSecret': 'OAuth client secret',
@@ -242,6 +248,7 @@ export const vi_settings = {
   'settings.integrationKind.linkedin': 'LinkedIn',
   'settings.integrationKind.googleAds': 'Google Ads',
   'settings.integrationKind.emailSmtp': 'Email SMTP',
+  'settings.integrationKind.emailImap': 'Email IMAP (nhận phản hồi)',
 
   /* ----------------------------------------------------- giới hạn */
   'settings.limits.title': 'Giới hạn',

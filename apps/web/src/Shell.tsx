@@ -28,6 +28,7 @@ import { SocialBrowserScreen } from './screens/SocialBrowserScreen.tsx'
 import { Wordpress } from './screens/Wordpress.tsx'
 import { ContentScreen } from './screens/content/ContentScreen.tsx'
 import { SearchConsoleScreen } from './screens/SearchConsoleScreen.tsx'
+import { EmailInboxScreen } from './screens/EmailInboxScreen.tsx'
 import { CampaignLoop } from './screens/CampaignLoop.tsx'
 import { AiOfficeScreen } from './screens/AiOfficeScreen.tsx'
 
@@ -47,6 +48,7 @@ export const ROUTES = [
   { id: 'search-console', label: 'nav.searchConsole', group: 'nav.group.channels', icon: '📈' },
   { id: 'wordpress', label: 'nav.wordpress', group: 'nav.group.channels', icon: '🌍' },
   { id: 'campaign-loop', label: 'campaign.nav', group: 'nav.group.channels', icon: '🚀' },
+  { id: 'hop-thu-email', label: 'nav.emailInbox', group: 'nav.group.channels', icon: '📥' },
   { id: 'trinh-duyet-xa-hoi', label: 'nav.socialBrowser', group: 'nav.group.channels', icon: '🌐' },
   { id: 'kho-kien-thuc', label: 'nav.knowledge', group: 'nav.group.brain', icon: '📚' },
   { id: 'doi-agent', label: 'nav.team', group: 'nav.group.brain', icon: '🎯' },
@@ -197,6 +199,8 @@ export function Shell(): ReactNode {
         return <Wordpress key={companyId} companyId={companyId} />
       case 'campaign-loop':
         return <CampaignLoop companyId={companyId} />
+      case 'hop-thu-email':
+        return <EmailInboxScreen key={companyId} companyId={companyId} onNavigate={navigate} />
       case 'cong-viec':
         return <TasksScreen companyId={companyId} onNavigate={navigate} />
       case 'trinh-duyet-xa-hoi':

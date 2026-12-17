@@ -154,6 +154,7 @@ export const INTEGRATION_KINDS = [
   'linkedin',
   'google-ads',
   'email-smtp',
+  'email-imap',
 ] as const
 export type IntegrationKind = (typeof INTEGRATION_KINDS)[number]
 

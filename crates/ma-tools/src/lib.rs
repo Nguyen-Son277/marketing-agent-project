@@ -4,6 +4,7 @@
 pub mod campaign;
 pub mod content_tracker;
 pub mod gsc;
+pub mod imap;
 pub mod mcp;
 pub mod registry;
 pub mod smtp;
@@ -15,6 +16,10 @@ pub use campaign::{
     content_safety_errors, decode_unsubscribe_token, encode_unsubscribe_token,
     evaluate_automation_policy, is_within_quiet_hours, parse_contacts_csv, spawn_campaign_worker,
     PolicyEvaluation,
+};
+pub use imap::{
+    parse_raw_email, persist_fetched_batch, spawn_imap_poll_worker, sync_company_imap,
+    verify_imap_connection, CompanyImapSyncSummary, ImapConfig, ImapVerifyResult,
 };
 pub use mcp::{probe_mcp_server, send_json_rpc};
 pub use registry::{ToolCatalogItem, ToolContext, ToolOutput, ToolRegistry};

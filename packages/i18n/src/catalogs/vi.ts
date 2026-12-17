@@ -35,12 +35,14 @@ import { vi_campaign } from './vi/campaign.ts'
 import { vi_office } from './vi/office.ts'
 import { vi_wordpress } from './vi/wordpress.ts'
 import { vi_gsc } from './vi/gsc.ts'
+import { vi_emailInbox } from './vi/email-inbox.ts'
 
 export const vi = {
   ...vi_office,
   ...vi_content,
   ...vi_wordpress,
   ...vi_gsc,
+  ...vi_emailInbox,
   'nav.wordpress': 'WordPress',
 
   ...vi_socialBrowser,
@@ -257,6 +259,7 @@ export const vi = {
   'dashboard.actionInbox.kind.browser_human': 'Trình duyệt chờ người',
   'dashboard.actionInbox.kind.kb_failed': 'KB lỗi phân loại',
   'dashboard.actionInbox.kind.budget_alert': 'Cảnh báo ngân sách',
+  'dashboard.actionInbox.kind.customer_email': 'Email khách hàng mới',
   'dashboard.actionInbox.kbFailedTitle': '{{n}} tài liệu kho kiến thức phân loại thất bại',
   'dashboard.actionInbox.budgetTitle': 'Đã dùng {{percent}}% trần chi phí hôm nay',
   'dashboard.gsc.title': 'Hiệu quả tìm kiếm (Search Console)',

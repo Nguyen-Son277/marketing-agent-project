@@ -2879,3 +2879,228 @@ a {
   background: var(--mau-code-khoi-nen);
 }
 
+/* Customer Email Replies Inbox (IMAP) */
+.email-inbox__topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.email-inbox__kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--mau-vien);
+}
+
+.email-inbox__kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: var(--ban-kinh-nho);
+  background: var(--mau-nen);
+  border: 1px solid var(--mau-vien);
+  min-width: 0;
+}
+
+.email-inbox__kpi > span {
+  font-size: 11px;
+  color: var(--mau-chu-mo);
+}
+
+.email-inbox__kpi > strong {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.email-inbox__workspace {
+  display: grid;
+  grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+  align-items: start;
+}
+
+.email-inbox__workspace > .card {
+  margin: 0;
+  min-width: 0;
+}
+
+.email-inbox__filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.email-inbox__list {
+  display: grid;
+  gap: 8px;
+  max-height: 68vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.email-inbox__item {
+  width: 100%;
+  text-align: left;
+  padding: 11px 12px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen);
+  color: var(--mau-chu);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+  font: inherit;
+}
+
+.email-inbox__item:hover {
+  border-color: var(--mau-chinh);
+  background: var(--mau-hover);
+}
+
+.email-inbox__item--active {
+  border-color: var(--mau-chinh);
+  background: var(--mau-chinh-nhat);
+}
+
+.email-inbox__item--unread {
+  border-left: 3px solid var(--mau-chinh);
+}
+
+.email-inbox__item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.email-inbox__sender {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.email-inbox__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mau-chinh);
+  flex-shrink: 0;
+}
+
+.email-inbox__time {
+  font-size: 11px;
+  color: var(--mau-chu-mo);
+  flex-shrink: 0;
+}
+
+.email-inbox__subject {
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.email-inbox__snippet {
+  font-size: 12px;
+  color: var(--mau-chu-mo);
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.4;
+}
+
+.email-inbox__meta {
+  font-size: 12px;
+  color: var(--mau-chu-mo);
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: var(--ban-kinh-nho);
+  background: var(--mau-nen);
+  border: 1px solid var(--mau-vien);
+  overflow-wrap: anywhere;
+}
+
+.email-inbox__analysis {
+  padding: 12px 14px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen-phu);
+}
+
+.email-inbox__body {
+  margin: 0;
+  padding: 14px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen);
+  color: var(--mau-chu);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.email-inbox__thread-item {
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen);
+  color: var(--mau-chu);
+  cursor: pointer;
+  font: inherit;
+}
+
+.email-inbox__thread-item:hover {
+  border-color: var(--mau-chinh);
+}
+
+.email-inbox__reply {
+  padding: 14px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen);
+}
+
+@media (max-width: 1000px) {
+  .email-inbox__workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .email-inbox__list {
+    max-height: 360px;
+  }
+  .email-inbox__kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .email-inbox__kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .email-inbox__filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+

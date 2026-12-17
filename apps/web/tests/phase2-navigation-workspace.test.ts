@@ -7,8 +7,9 @@ const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.m
 
 describe('Phase 2 navigation and unified operational workspace', () => {
   it('organizes Sidebar into 4 lifecycle groups with unique icons and removes legacy so-do', () => {
-    expect(ROUTES).toHaveLength(15)
+    expect(ROUTES).toHaveLength(16)
     expect(ROUTES.some((r) => r.id === 'search-console')).toBe(true)
+    expect(ROUTES.some((r) => r.id === 'hop-thu-email')).toBe(true)
     expect(ROUTES.some((r) => (r.id as string) === 'so-do')).toBe(false)
     const groups = [...new Set(ROUTES.map((r) => r.group))]
     expect(groups).toEqual([

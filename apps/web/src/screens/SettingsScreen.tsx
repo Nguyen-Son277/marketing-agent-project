@@ -82,6 +82,7 @@ const INTEGRATION_KIND_LABEL: Readonly<Record<IntegrationKind, MessageKey>> = {
   linkedin: 'settings.integrationKind.linkedin',
   'google-ads': 'settings.integrationKind.googleAds',
   'email-smtp': 'settings.integrationKind.emailSmtp',
+  'email-imap': 'settings.integrationKind.emailImap',
 }
 
 /** Shared model tier translation keys matching the Agent Team screen. */
@@ -1625,6 +1626,13 @@ function IntegrationsSection({ companyId, canManage = true }: { companyId: strin
   const [smtpUser, setSmtpUser] = useState('')
   const [smtpPassword, setSmtpPassword] = useState('')
   const [smtpFrom, setSmtpFrom] = useState('')
+  const [imapHost, setImapHost] = useState('')
+  const [imapPort, setImapPort] = useState('993')
+  const [imapUser, setImapUser] = useState('')
+  const [imapPassword, setImapPassword] = useState('')
+  const [imapFolder, setImapFolder] = useState('INBOX')
+  const [imapSecure, setImapSecure] = useState(true)
+  const [imapPollMinutes, setImapPollMinutes] = useState('5')
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [oauthAppName, setOauthAppName] = useState('')
@@ -1643,7 +1651,7 @@ function IntegrationsSection({ companyId, canManage = true }: { companyId: strin
   const [savingOptions, setSavingOptions] = useState(false)
 
   const reload = useCallback(() => setReloadTick((tick) => tick + 1), [])
-  const oauthKind = kind !== 'firecrawl' && kind !== 'email-smtp'
+  const oauthKind = kind !== 'firecrawl' && kind !== 'email-smtp' && kind !== 'email-imap'
   const oauthProvider = kind.startsWith('google-')
     ? 'google'
     : kind === 'meta'
@@ -1704,6 +1712,13 @@ function IntegrationsSection({ companyId, canManage = true }: { companyId: strin
     setSmtpUser('')
     setSmtpPassword('')
     setSmtpFrom('')
+    setImapHost('')
+    setImapPort('993')
+    setImapUser('')
+    setImapPassword('')
+    setImapFolder('INBOX')
+    setImapSecure(true)
+    setImapPollMinutes('5')
     setClientId('')
     setClientSecret('')
     setOauthAppName('')
@@ -1771,6 +1786,24 @@ function IntegrationsSection({ companyId, canManage = true }: { companyId: strin
         return
       }
       await persist(name.trim() || 'Firecrawl', result.data)
+      return
+    }
+    if (kind === 'email-imap') {
+      if (!imapHost.trim() || !imapUser.trim() || !imapPassword.trim()) {
+        setSaveError(t('settings.integrations.imap.required'))
+        return
+      }
+      const parsedPort = Number(imapPort) || 993
+      const parsedPoll = Math.max(0, Math.min(60, Number(imapPollMinutes) || 0))
+      await persist(name.trim() || 'IMAP', {
+        host: imapHost.trim(),
+        port: parsedPort,
+        user: imapUser.trim(),
+        password: imapPassword,
+        folder: imapFolder.trim() || 'INBOX',
+        secure: imapSecure,
+        pollIntervalMinutes: parsedPoll,
+      })
       return
     }
     if (
@@ -1974,12 +2007,23 @@ function IntegrationsSection({ companyId, canManage = true }: { companyId: strin
                           {t('gsc.crossLink.open')}
                         </Button>
                       ) : null}
-                      {integration.kind !== 'firecrawl' && integration.kind !== 'email-smtp' ? (
+                      {integration.kind === 'email-imap' ? (
+                        <Button
+                          variant="secondary"
+                          small
+                          onClick={() => {
+                            navigateTo('/hop-thu-email')
+                          }}
+                        >
+                          {t('nav.emailInbox')} →
+                        </Button>
+                      ) : null}
+                      {integration.kind !== 'firecrawl' && integration.kind !== 'email-smtp' && integration.kind !== 'email-imap' ? (
                         <Button variant="secondary" small disabled={!canManage} onClick={() => reconnect(integration)}>
                           {t('settings.integrations.reconnect')}
                         </Button>
                       ) : null}
-                      {integration.kind !== 'firecrawl' && integration.kind !== 'email-smtp' ? (
+                      {integration.kind !== 'firecrawl' && integration.kind !== 'email-smtp' && integration.kind !== 'email-imap' ? (
                         <Button
                           variant="secondary"
                           small
@@ -2069,7 +2113,13 @@ function IntegrationsSection({ companyId, canManage = true }: { companyId: strin
                 value={name}
                 onChange={setName}
                 disabled={saving}
-                placeholder={kind === 'firecrawl' ? 'Firecrawl' : 'SMTP công ty'}
+                placeholder={
+                  kind === 'firecrawl'
+                    ? 'Firecrawl'
+                    : kind === 'email-imap'
+                      ? 'IMAP công ty'
+                      : 'SMTP công ty'
+                }
               />
             </FormField>
           ) : null}
@@ -2127,6 +2177,62 @@ function IntegrationsSection({ companyId, canManage = true }: { companyId: strin
                 onChange={setSmtpFrom}
                 placeholder="marketing@example.com"
               />
+            </div>
+          ) : null}
+          {kind === 'email-imap' ? (
+            <div className="cot" style={{ gap: 10 }}>
+              <div className="luoi luoi--2">
+                <TextInput
+                  value={imapHost}
+                  onChange={setImapHost}
+                  disabled={saving}
+                  placeholder="imap.gmail.com"
+                />
+                <TextInput
+                  value={imapPort}
+                  onChange={setImapPort}
+                  disabled={saving}
+                  placeholder="993"
+                />
+                <TextInput
+                  value={imapUser}
+                  onChange={setImapUser}
+                  disabled={saving}
+                  placeholder="support@example.com"
+                />
+                <TextInput
+                  type="password"
+                  value={imapPassword}
+                  onChange={setImapPassword}
+                  visibilityResetKey={addModalOpen}
+                  disabled={saving}
+                  placeholder="App password"
+                />
+                <TextInput
+                  value={imapFolder}
+                  onChange={setImapFolder}
+                  disabled={saving}
+                  placeholder={t('settings.integrations.imap.folderPlaceholder')}
+                />
+                <TextInput
+                  value={imapPollMinutes}
+                  onChange={setImapPollMinutes}
+                  disabled={saving}
+                  placeholder={t('settings.integrations.imap.pollLabel')}
+                />
+              </div>
+              <label className="hang" style={{ gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={imapSecure}
+                  disabled={saving}
+                  onChange={(e) => setImapSecure(e.target.checked)}
+                />
+                <span>{t('settings.integrations.imap.secureLabel')}</span>
+              </label>
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--mau-chu-mo)' }}>
+                {t('settings.integrations.imap.hint')}
+              </p>
             </div>
           ) : null}
           {oauthKind ? (

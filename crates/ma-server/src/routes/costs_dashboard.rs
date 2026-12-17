@@ -601,6 +601,42 @@ async fn dashboard(
             "count": pct,
         }));
     }
+    // 6. New customer email replies awaiting triage.
+    if let Ok(new_emails) = state
+        .repos
+        .email_inbox
+        .list_actionable_emails(&company_id, 5)
+    {
+        for email in new_emails {
+            let sender = email
+                .from_name
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&email.from_email);
+            let subj = if email.subject.is_empty() {
+                "(No subject)"
+            } else {
+                &email.subject
+            };
+            let severity = if email.priority.as_deref() == Some("high")
+                || email.sentiment.as_deref() == Some("urgent")
+                || email.intent.as_deref() == Some("complaint")
+            {
+                "error"
+            } else {
+                "info"
+            };
+            action_items.push(json!({
+                "id": format!("email:{}", email.id),
+                "kind": "customer_email",
+                "severity": severity,
+                "title": format!("{sender}: {subj}"),
+                "detail": email.analysis_summary.as_deref().unwrap_or(&email.snippet),
+                "link": format!("/hop-thu-email?id={}", email.id),
+                "at": email.received_at,
+            }));
+        }
+    }
     action_items.truncate(25);
 
     Ok(Json(json!({

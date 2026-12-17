@@ -447,6 +447,50 @@ impl AccountingRepo {
         })
     }
 
+    /// Lists all configured integrations of a given `kind` for `company_id`.
+    pub fn list_integrations_by_kind(
+        &self,
+        company_id: &str,
+        kind: &str,
+    ) -> AppResult<Vec<IntegrationRecord>> {
+        self.db.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, company_id, kind, name, config_enc, config_iv, status, last_check_at, created_at
+                       FROM integrations WHERE company_id = ?1 AND kind = ?2 ORDER BY created_at ASC",
+                )
+                .map_err(map_sqlite_err)?;
+            let rows = stmt
+                .query_map(params![company_id, kind], row_to_integration)
+                .map_err(map_sqlite_err)?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r.map_err(map_sqlite_err)?);
+            }
+            Ok(out)
+        })
+    }
+
+    /// Lists all configured integrations of a given `kind` across all companies (for background pollers).
+    pub fn list_all_integrations_by_kind(&self, kind: &str) -> AppResult<Vec<IntegrationRecord>> {
+        self.db.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, company_id, kind, name, config_enc, config_iv, status, last_check_at, created_at
+                       FROM integrations WHERE kind = ?1 ORDER BY created_at ASC",
+                )
+                .map_err(map_sqlite_err)?;
+            let rows = stmt
+                .query_map([kind], row_to_integration)
+                .map_err(map_sqlite_err)?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r.map_err(map_sqlite_err)?);
+            }
+            Ok(out)
+        })
+    }
+
     /// Decrypts the JSON configuration stored inside an `IntegrationRecord`.
     pub fn decrypt_integration_config(
         &self,

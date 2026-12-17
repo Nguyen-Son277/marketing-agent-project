@@ -34,12 +34,14 @@ import { en_campaign } from './en/campaign.ts'
 import { en_office } from './en/office.ts'
 import { en_wordpress } from './en/wordpress.ts'
 import { en_gsc } from './en/gsc.ts'
+import { en_emailInbox } from './en/email-inbox.ts'
 
 export const en = {
   ...en_office,
   ...en_content,
   ...en_wordpress,
   ...en_gsc,
+  ...en_emailInbox,
   'nav.wordpress': 'WordPress',
 
   ...en_socialBrowser,
@@ -256,6 +258,7 @@ export const en = {
   'dashboard.actionInbox.kind.browser_human': 'Browser needs human',
   'dashboard.actionInbox.kind.kb_failed': 'KB classification failed',
   'dashboard.actionInbox.kind.budget_alert': 'Budget alert',
+  'dashboard.actionInbox.kind.customer_email': 'Customer email reply',
   'dashboard.actionInbox.kbFailedTitle': '{{n}} knowledge documents failed classification',
   'dashboard.actionInbox.budgetTitle': 'Daily budget at {{percent}}% of limit',
   'dashboard.gsc.title': 'Search Console Performance',
