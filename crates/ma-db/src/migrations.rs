@@ -1193,4 +1193,41 @@ CREATE INDEX idx_inbound_emails_company_from
   ON inbound_emails(company_id, from_email);
 "#,
     },
+    Migration {
+        id: "0038_growth_ideas",
+        sql: r#"
+CREATE TABLE growth_ideas (
+  id                 TEXT PRIMARY KEY,
+  company_id         TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  title              TEXT NOT NULL,
+  category           TEXT NOT NULL CHECK(category IN ('content','product_offer','growth_channel')),
+  status             TEXT NOT NULL DEFAULT 'new'
+                     CHECK(status IN ('new','approved','in_progress','done','archived')),
+  summary            TEXT NOT NULL DEFAULT '',
+  rationale          TEXT NOT NULL DEFAULT '',
+  evidence_sources   TEXT NOT NULL DEFAULT '[]',
+  impact             TEXT NOT NULL DEFAULT 'medium' CHECK(impact IN ('high','medium','low')),
+  effort             TEXT NOT NULL DEFAULT 'medium' CHECK(effort IN ('high','medium','low')),
+  target_audience    TEXT,
+  first_step         TEXT,
+  suggested_brief    TEXT,
+  generated_by_role  TEXT,
+  source_conv_id     TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  created_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL
+);
+CREATE INDEX idx_growth_ideas_company_status
+  ON growth_ideas(company_id, status, created_at DESC);
+CREATE INDEX idx_growth_ideas_company_category
+  ON growth_ideas(company_id, category, created_at DESC);
+
+INSERT INTO kb_acl (company_id, category, agent_def_id, can_read, can_write)
+SELECT DISTINCT k.company_id, '40-du-lieu', d.id, 1, 0
+  FROM kb_acl k
+  JOIN agent_defs d ON d.id = k.agent_def_id
+ WHERE d.role = 'market-research'
+ON CONFLICT(company_id, category, agent_def_id) DO UPDATE SET can_read = 1;
+"#,
+    },
 ];

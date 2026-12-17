@@ -30,6 +30,7 @@ import type {
   ConsentStatus,
   ExecutionJobStatus,
 } from '@marketing-agent/shared'
+import type { ChatMode } from './ideas.ts'
 
 /* ----------------------------------------------------------------- common */
 
@@ -450,6 +451,15 @@ export interface ClarificationAnswer {
   readonly optionIds: readonly string[]
   /** Optional custom free-text response appended to the selected options. */
   readonly custom?: string
+}
+
+/** Request payload for sending a user message to the Marketing Leader. */
+export interface SendMessageBody {
+  readonly content: string
+  readonly mode?: ChatMode
+  readonly autoPlan?: boolean
+  readonly answers?: readonly ClarificationAnswer[]
+  readonly attachmentIds?: readonly string[]
 }
 
 /** Result of one chat turn: the Leader's reply along with updated brief state. */
@@ -1091,6 +1101,10 @@ export const API_ROUTES = {
     `/api/companies/${encodeURIComponent(id)}/email-inbox/messages/${encodeURIComponent(messageId)}/analyze`,
   emailInboxReply: (id: string, messageId: string) =>
     `/api/companies/${encodeURIComponent(id)}/email-inbox/messages/${encodeURIComponent(messageId)}/reply`,
+  ideas: (id: string) => `/api/companies/${encodeURIComponent(id)}/ideas`,
+  idea: (id: string, ideaId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/ideas/${encodeURIComponent(ideaId)}`,
+  ideasGenerate: (id: string) => `/api/companies/${encodeURIComponent(id)}/ideas/generate`,
   systemStatus: '/api/system/status',
   health: '/healthz',
   ready: '/readyz',

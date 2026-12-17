@@ -35,6 +35,7 @@ import { en_office } from './en/office.ts'
 import { en_wordpress } from './en/wordpress.ts'
 import { en_gsc } from './en/gsc.ts'
 import { en_emailInbox } from './en/email-inbox.ts'
+import { en_ideas } from './en/ideas.ts'
 
 export const en = {
   ...en_office,
@@ -42,6 +43,7 @@ export const en = {
   ...en_wordpress,
   ...en_gsc,
   ...en_emailInbox,
+  ...en_ideas,
   'nav.wordpress': 'WordPress',
 
   ...en_socialBrowser,
@@ -245,6 +247,7 @@ export const en = {
   'dashboard.last30Days': 'Last 30 days',
   'dashboard.openChatDesc': 'Discuss strategy and delegate campaigns to the AI Leader',
   'dashboard.viewTasksDesc': 'Track progress, approve deliverables, and re-run tasks',
+  'dashboard.openIdeasDesc': 'Let AI propose growth ideas from real data and turn them into plans',
   'dashboard.openSettings': 'Open Settings',
   'dashboard.openCosts': 'View detailed costs',
   'dashboard.actionInbox.title': 'Action inbox',

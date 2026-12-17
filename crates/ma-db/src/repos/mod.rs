@@ -7,6 +7,7 @@ pub mod chat_attachments;
 pub mod content;
 pub mod email_inbox;
 pub mod gsc;
+pub mod ideas;
 pub mod knowledge;
 pub mod llm;
 pub mod mcp;
@@ -42,6 +43,7 @@ pub struct Repos {
     pub wordpress: wordpress::WordpressRepo,
     pub gsc: gsc::GscRepo,
     pub email_inbox: email_inbox::EmailInboxRepo,
+    pub ideas: ideas::IdeasRepo,
 }
 
 impl Repos {
@@ -67,6 +69,7 @@ impl Repos {
             wordpress: wordpress::WordpressRepo::new(db.clone(), secrets.clone()),
             gsc: gsc::GscRepo::new(db.clone()),
             email_inbox: email_inbox::EmailInboxRepo::new(db.clone()),
+            ideas: ideas::IdeasRepo::new(db.clone()),
             db,
             secrets,
         })

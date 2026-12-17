@@ -31,6 +31,7 @@ import { SearchConsoleScreen } from './screens/SearchConsoleScreen.tsx'
 import { EmailInboxScreen } from './screens/EmailInboxScreen.tsx'
 import { CampaignLoop } from './screens/CampaignLoop.tsx'
 import { AiOfficeScreen } from './screens/AiOfficeScreen.tsx'
+import { IdeasScreen } from './screens/IdeasScreen.tsx'
 
 /**
  * Route registry for the sidebar navigation.
@@ -42,6 +43,7 @@ import { AiOfficeScreen } from './screens/AiOfficeScreen.tsx'
 export const ROUTES = [
   { id: 'bang-dieu-khien', label: 'nav.dashboard', group: 'nav.group.operate', icon: '📊' },
   { id: 'trao-doi', label: 'nav.chat', group: 'nav.group.operate', icon: '💬' },
+  { id: 'y-tuong', label: 'nav.ideas', group: 'nav.group.operate', icon: '💡' },
   { id: 'cong-viec', label: 'nav.tasks', group: 'nav.group.operate', icon: '🗂️' },
   { id: 'van-phong', label: 'nav.office', group: 'nav.group.operate', icon: '🏢' },
   { id: 'noi-dung', label: 'content.nav', group: 'nav.group.channels', icon: '📝' },
@@ -191,6 +193,8 @@ export function Shell(): ReactNode {
         return <AiOfficeScreen key={companyId} companyId={companyId} onNavigate={navigate} />
       case 'trao-doi':
         return <ChatScreen companyId={companyId} onNavigate={navigate} />
+      case 'y-tuong':
+        return <IdeasScreen key={companyId} companyId={companyId} onNavigate={navigate} />
       case 'noi-dung':
         return <ContentScreen key={companyId} companyId={companyId} />
       case 'search-console':

@@ -336,6 +336,11 @@ pub fn inbound_tool_catalog() -> Vec<InboundToolSpec> {
                 "properties": {
                     "conversationId": { "type": "string" },
                     "content": { "type": "string", "description": "Message text to the Leader (include objective, KPI, scope, timeline, budget, constraints when known)." },
+                    "mode": {
+                        "type": "string",
+                        "enum": ["campaign", "brainstorm"],
+                        "description": "Optional conversation mode: 'campaign' (default BriefGate workflow) or 'brainstorm' (free consultation without BriefGate)."
+                    },
                     "answers": {
                         "type": "array",
                         "description": "Optional structured clarification answers.",
@@ -1169,6 +1174,16 @@ async fn execute_inbound_tool(
                 .get("answers")
                 .and_then(|v| serde_json::from_value(v.clone()).ok())
                 .unwrap_or_default();
+            let mode = match args.get("mode") {
+                None | Some(Value::Null) => "campaign",
+                Some(Value::String(s)) if s == "campaign" => "campaign",
+                Some(Value::String(s)) if s == "brainstorm" => "brainstorm",
+                Some(other) => {
+                    return Err(AppError::validation(format!(
+                        "Unsupported chat mode {other}. Expected 'campaign' or 'brainstorm'."
+                    )));
+                }
+            };
             let res = state
                 .orchestrator
                 .send_message(SendMessageInput {
@@ -1176,6 +1191,7 @@ async fn execute_inbound_tool(
                     conversation_id: conv_id,
                     user_id: actor.to_string(),
                     content,
+                    mode: mode.to_string(),
                     attachment_ids: Vec::new(),
                     answers,
                 })

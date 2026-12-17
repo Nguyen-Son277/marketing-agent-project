@@ -293,7 +293,7 @@ impl WorkRepo {
                             content_md, meta_json, tokens_in, tokens_out, cost_usd, created_at
                        FROM messages
                       WHERE company_id = ?1 AND conversation_id = ?2
-                      ORDER BY created_at ASC, id ASC",
+                      ORDER BY created_at ASC, rowid ASC",
                 )
                 .map_err(map_sqlite_err)?;
             let rows = stmt

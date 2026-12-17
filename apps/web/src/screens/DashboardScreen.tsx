@@ -709,6 +709,19 @@ export function DashboardScreen({
               <button
                 type="button"
                 className="dashboard__action-tile"
+                onClick={() => onNavigate('y-tuong')}
+              >
+                <div className="dashboard__action-tile-icon" aria-hidden="true">💡</div>
+                <div className="dashboard__action-tile-body">
+                  <div className="dashboard__action-tile-title">{t('nav.ideas')}</div>
+                  <div className="dashboard__action-tile-sub">{t('dashboard.openIdeasDesc')}</div>
+                </div>
+                <div className="dashboard__action-tile-arrow" aria-hidden="true">→</div>
+              </button>
+
+              <button
+                type="button"
+                className="dashboard__action-tile"
                 onClick={() => onNavigate('cong-viec')}
               >
                 <div className="dashboard__action-tile-icon" aria-hidden="true">🗂️</div>

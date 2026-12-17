@@ -134,4 +134,28 @@ export const en_chat = {
   'chat.openTasks': 'Open Tasks →',
   'chat.openWorkflow': 'Live Workflow →',
   'chat.cardDismissed': 'Switched to free-text reply in the message composer below.',
+
+  /* -------------------------------------------- brainstorm / consult mode */
+  'chat.mode.label': 'Leader conversation mode',
+  'chat.mode.campaign': '🎯 Campaign Plan',
+  'chat.mode.brainstorm': '💡 Brainstorm / Consult',
+  'chat.mode.campaignHint': 'Lock all 6 Brief fields, then plan and dispatch the team',
+  'chat.mode.brainstormHint': 'Discuss freely: Leader reads real data and consults specialists without requiring the 6-field Brief',
+  'chat.brainstormEmpty':
+    'Brainstorm / Consultation mode is active. Ask freely about content, product/offer ideas, or growth strategy — the Leader will inspect your Knowledge Base, Customer Emails, Search Console, and consult specialists.',
+  'chat.brainstormPrompt1':
+    'Based on our Knowledge Base, Search Console, and customer emails, suggest 5 content ideas and 3 new product/offer ideas.',
+  'chat.brainstormPrompt2':
+    'What recurring questions are customers asking in recent emails, and what content or offer would help convert them faster?',
+  'chat.brainstormPrompt3':
+    'Consult Market Research and SEO to find 3 underserved competitor gaps we can win this quarter.',
+  'chat.brainstormReplied': 'Leader replied in Brainstorm / Consultation mode.',
+  'chat.brainstormBadge': '💡 Brainstorm',
+  'chat.brainstormConsulted': 'Consulted: {{roles}}',
+  'chat.brainstormToolCalls': 'Checked {{count}} data lookups',
+  'chat.saveAsIdea': '💾 Save as Idea',
+  'chat.saveIdeaTitle': 'Save Reply to Ideas Hub',
+  'chat.saveIdeaSaved': 'Saved to the Ideas Hub (/y-tuong).',
+  'chat.saveIdeaError': 'Could not save the idea.',
+  'chat.openIdeasHub': 'Open Ideas Hub →',
 } as const

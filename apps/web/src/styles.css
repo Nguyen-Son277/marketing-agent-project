@@ -1020,6 +1020,7 @@ a {
 .tin__dau {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 4px;
   font-size: 12px;
@@ -3103,4 +3104,323 @@ a {
   }
 }
 
+/* ================================================= Brainstorm Mode & Ideas Hub */
+.chat__mode-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px 0;
+  flex: 0 0 auto;
+}
+
+.chat__mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen);
+  color: var(--mau-chu-mo);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.chat__mode-pill:hover {
+  border-color: var(--mau-chinh);
+  color: var(--mau-chu);
+}
+
+.chat__mode-pill--active {
+  border-color: var(--mau-chinh);
+  background: var(--mau-chinh-nhat);
+  color: var(--mau-chinh-dam);
+}
+
+.chat__mode-hint {
+  font-size: 12px;
+  color: var(--mau-chu-mo);
+  margin-left: 4px;
+}
+
+.chat__brainstorm-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 680px;
+  margin: 0 auto;
+}
+
+.chat__brainstorm-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.chat__brainstorm-chip {
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen);
+  color: var(--mau-chu);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.chat__brainstorm-chip:hover {
+  border-color: var(--mau-chinh);
+  background: var(--mau-hover);
+}
+
+.chat__brainstorm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mau-vien);
+}
+
+.chat__brainstorm-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ideas__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.ideas__stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.ideas__stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen);
+  color: var(--mau-chu);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ideas__stat:hover {
+  border-color: var(--mau-chinh);
+  background: var(--mau-hover);
+}
+
+.ideas__stat--active {
+  border-color: var(--mau-chinh);
+  background: var(--mau-chinh-nhat);
+}
+
+.ideas__stat > span {
+  font-size: 12px;
+  color: var(--mau-chu-mo);
+}
+
+.ideas__stat > strong {
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.ideas__filters {
+  display: grid;
+  grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(140px, 1fr)) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.ideas__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.ideas__card {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ideas__card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ideas__card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.ideas__card-summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--mau-chu);
+  overflow-wrap: anywhere;
+}
+
+.ideas__card-box {
+  padding: 10px 12px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen-phu);
+}
+
+.ideas__card-box-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--mau-chu-mo);
+  margin-bottom: 4px;
+}
+
+.ideas__card-box-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.ideas__evidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ideas__evidence-label {
+  font-size: 12px;
+  color: var(--mau-chu-mo);
+  font-weight: 600;
+}
+
+.ideas__evidence-chip {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen);
+  color: var(--mau-chu-mo);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.ideas__meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ideas__meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen);
+  min-width: 0;
+}
+
+.ideas__meta-item > span {
+  font-size: 11px;
+  color: var(--mau-chu-mo);
+}
+
+.ideas__meta-item > strong {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.ideas__card-foot {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--mau-chu-mo);
+  margin-top: auto;
+}
+
+.ideas__card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--mau-vien);
+}
+
+.ideas__form-row4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 1000px) {
+  .ideas__stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ideas__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ideas__filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ideas__form-row4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .chat__mode-hint {
+    display: none;
+  }
+  .ideas__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ideas__filters,
+  .ideas__meta-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 

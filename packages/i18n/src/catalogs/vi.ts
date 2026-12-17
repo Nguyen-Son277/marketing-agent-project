@@ -36,6 +36,7 @@ import { vi_office } from './vi/office.ts'
 import { vi_wordpress } from './vi/wordpress.ts'
 import { vi_gsc } from './vi/gsc.ts'
 import { vi_emailInbox } from './vi/email-inbox.ts'
+import { vi_ideas } from './vi/ideas.ts'
 
 export const vi = {
   ...vi_office,
@@ -43,6 +44,7 @@ export const vi = {
   ...vi_wordpress,
   ...vi_gsc,
   ...vi_emailInbox,
+  ...vi_ideas,
   'nav.wordpress': 'WordPress',
 
   ...vi_socialBrowser,
@@ -246,6 +248,7 @@ export const vi = {
   'dashboard.last30Days': '30 ngày qua',
   'dashboard.openChatDesc': 'Trao đổi chiến lược và giao việc cho AI Leader',
   'dashboard.viewTasksDesc': 'Kiểm tra tiến độ, duyệt kết quả và chạy lại nhiệm vụ',
+  'dashboard.openIdeasDesc': 'Để AI gợi ý ý tưởng mới từ dữ liệu thật và chuyển thành kế hoạch',
   'dashboard.openSettings': 'Mở Cài đặt',
   'dashboard.openCosts': 'Xem chi tiết chi phí',
   'dashboard.actionInbox.title': 'Việc cần bạn xử lý',

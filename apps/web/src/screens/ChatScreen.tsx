@@ -17,17 +17,22 @@ import {
 } from 'react'
 import type { MessageKey, Translate } from '@marketing-agent/i18n'
 import type {
+  ChatMode,
   ClarificationAnswer,
   ClarificationRequest,
   ConversationDetailResponse,
   ConversationPhase,
   ConversationView,
+  IdeaCategory,
+  IdeaLevel,
   MessageView,
   TaskView,
 } from '@marketing-agent/shared'
+import { IDEA_CATEGORIES, IDEA_LEVELS } from '@marketing-agent/shared'
 import { api, ApiError, openConversationStream, type StreamEvent } from '../lib/api.ts'
-import { consumeChatPrefill } from '../lib/handoff.ts'
+import { consumeChatPrefill, consumeChatPrefillMode } from '../lib/handoff.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { useSession } from '../lib/session.tsx'
 import { navigateTo } from '../lib/router.ts'
 import type { RouteId } from '../Shell.tsx'
 import { ChatComposer } from '../components/ChatComposer.tsx'
@@ -41,8 +46,12 @@ import {
   Badge,
   Button,
   Card,
+  FormField,
   LoadingSpinner,
   PageContainer,
+  SelectInput,
+  TextAreaInput,
+  TextInput,
 } from '../components/ui.tsx'
 
 /** Em-dash placeholder for empty table cells. */
@@ -102,7 +111,9 @@ export function ChatScreen({
   companyId: string
   onNavigate?: (route: RouteId) => void
 }): ReactNode {
+  const { company } = useSession()
   const { t, formatDateTime, formatCurrencyUsd } = useI18n()
+  const canManage = company?.role !== 'viewer'
   const [conversations, setConversations] = useState<ConversationView[]>([])
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null)
   const attachments = useChatAttachments(companyId, selectedConversationId)
@@ -124,6 +135,16 @@ export function ChatScreen({
   const [deletingConversation, setDeletingConversation] = useState<ConversationView | null>(null)
   const [deleteTasksWithConversation, setDeleteTasksWithConversation] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [chatMode, setChatMode] = useState<ChatMode>('campaign')
+  const [savingIdeaOpen, setSavingIdeaOpen] = useState(false)
+  const [ideaTitle, setIdeaTitle] = useState('')
+  const [ideaCategory, setIdeaCategory] = useState<IdeaCategory>('content')
+  const [ideaImpact, setIdeaImpact] = useState<IdeaLevel>('high')
+  const [ideaEffort, setIdeaEffort] = useState<IdeaLevel>('medium')
+  const [ideaSummary, setIdeaSummary] = useState('')
+  const [ideaRationale, setIdeaRationale] = useState('')
+  const [savingIdeaBusy, setSavingIdeaBusy] = useState(false)
+  const [savingIdeaError, setSavingIdeaError] = useState<string | null>(null)
   /**
    * Optimistically tracks cards answered in the current session so cards become
    * read-only immediately while the server persists `meta.answers`.
@@ -136,8 +157,12 @@ export function ChatScreen({
 
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const sendLock = useRef(false)
-  const chatScope = useRef({ companyId, conversationId: selectedConversationId })
-  chatScope.current = { companyId, conversationId: selectedConversationId }
+  const chatScope = useRef<{ companyId: string; conversationId: string | null; mode?: ChatMode }>({
+    companyId,
+    conversationId: selectedConversationId,
+    mode: chatMode,
+  })
+  chatScope.current = { companyId, conversationId: selectedConversationId, mode: chatMode }
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   const eventCounterRef = useRef(0)
   const nearBottomRef = useRef(true)
@@ -172,9 +197,13 @@ export function ChatScreen({
     }
   }, [listOpen])
 
-  /** Consume one-shot cross-screen prompt handoffs (e.g. from SEO Content Plan). */
+  /** Consume one-shot cross-screen prompt handoffs (e.g. from SEO Content Plan or Ideas Hub). */
   useEffect(() => {
     const prefill = consumeChatPrefill(companyId)
+    const prefillMode = consumeChatPrefillMode(companyId)
+    setSavingIdeaOpen(false)
+    setSavingIdeaError(null)
+    setChatMode(prefillMode ?? 'campaign')
     if (!prefill) return
     setDraft(prefill)
     requestAnimationFrame(() => composerRef.current?.focus())
@@ -385,19 +414,22 @@ export function ChatScreen({
     try {
       const result = await api.sendMessage(selectedConversationId, {
         content,
+        ...(!answers && scope.mode === 'brainstorm' ? { mode: scope.mode } : {}),
         ...(answers ? { answers } : {}),
         ...(attachmentIds.length ? { attachmentIds } : {}),
       })
       accepted = true
       if (!currentScope()) return false
       setStatusNotice(
-        attachmentIds.length
-          ? t('chat.attachmentsAnalyzed')
-          : result.briefComplete
-            ? t('chat.briefCompleteHint')
-            : t('chat.leaderNeedsMore', {
-                fields: result.missingFields.map((field) => getBriefFieldLabel(field, t)).join(', '),
-              }),
+        !answers && scope.mode === 'brainstorm'
+          ? t('chat.brainstormReplied')
+          : attachmentIds.length
+            ? t('chat.attachmentsAnalyzed')
+            : result.briefComplete
+              ? t('chat.briefCompleteHint')
+              : t('chat.leaderNeedsMore', {
+                  fields: result.missingFields.map((field) => getBriefFieldLabel(field, t)).join(', '),
+                }),
       )
       await loadConversationDetail(selectedConversationId)
       return currentScope()
@@ -478,6 +510,46 @@ export function ChatScreen({
     }
   }
 
+  function openSaveIdeaDialog(message: MessageView): void {
+    const firstMeaningfulLine = message.contentMd
+      .split('\n')
+      .map((line) => line.replace(/^#+\s*/, '').replace(/^[-*•]\s*/, '').trim())
+      .find((line) => line.length > 0)
+    const suggestedTitle = (firstMeaningfulLine ?? t('chat.saveIdeaTitle')).slice(0, 120)
+    setIdeaTitle(suggestedTitle)
+    setIdeaCategory('content')
+    setIdeaImpact('high')
+    setIdeaEffort('medium')
+    setIdeaSummary(message.contentMd.trim().slice(0, 1800))
+    setIdeaRationale('')
+    setSavingIdeaError(null)
+    setSavingIdeaOpen(true)
+  }
+
+  async function saveIdeaFromChat(): Promise<void> {
+    if (!ideaTitle.trim() || savingIdeaBusy || !canManage) return
+    setSavingIdeaBusy(true)
+    setSavingIdeaError(null)
+    try {
+      await api.ideasCreate(companyId, {
+        title: ideaTitle.trim(),
+        category: ideaCategory,
+        summary: ideaSummary.trim(),
+        rationale: ideaRationale.trim(),
+        impact: ideaImpact,
+        effort: ideaEffort,
+        generatedByRole: 'marketing-leader',
+        sourceConvId: selectedConversationId,
+      })
+      setSavingIdeaOpen(false)
+      setStatusNotice(t('chat.saveIdeaSaved'))
+    } catch (cause) {
+      setSavingIdeaError(cause instanceof ApiError ? cause.message : t('chat.saveIdeaError'))
+    } finally {
+      setSavingIdeaBusy(false)
+    }
+  }
+
   /**
    * Compute answered/disabled state for every clarification card in message order.
    * Any subsequent user message marks pending cards as answered or superseded so
@@ -528,26 +600,33 @@ export function ChatScreen({
           <Alert tone="info">
             <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
               <span>{statusNotice}</span>
-              {detail && detail.tasks.length > 0 && onNavigate ? (
-                <div className="hang">
-                  <Button small variant="secondary" onClick={() => onNavigate('cong-viec')}>
-                    {t('chat.openTasks')}
+              <div className="hang">
+                {statusNotice === t('chat.saveIdeaSaved') && onNavigate ? (
+                  <Button small variant="secondary" onClick={() => onNavigate('y-tuong')}>
+                    {t('chat.openIdeasHub')}
                   </Button>
-                  <Button
-                    small
-                    variant="secondary"
-                    onClick={() => {
-                      navigateTo(
-                        selectedConversationId
-                          ? `/cong-viec?view=workflow&conversation=${encodeURIComponent(selectedConversationId)}`
-                          : '/cong-viec?view=workflow',
-                      )
-                    }}
-                  >
-                    {t('chat.openWorkflow')}
-                  </Button>
-                </div>
-              ) : null}
+                ) : null}
+                {detail && detail.tasks.length > 0 && onNavigate ? (
+                  <>
+                    <Button small variant="secondary" onClick={() => onNavigate('cong-viec')}>
+                      {t('chat.openTasks')}
+                    </Button>
+                    <Button
+                      small
+                      variant="secondary"
+                      onClick={() => {
+                        navigateTo(
+                          selectedConversationId
+                            ? `/cong-viec?view=workflow&conversation=${encodeURIComponent(selectedConversationId)}`
+                            : '/cong-viec?view=workflow',
+                        )
+                      }}
+                    >
+                      {t('chat.openWorkflow')}
+                    </Button>
+                  </>
+                ) : null}
+              </div>
             </div>
           </Alert>
         ) : null}
@@ -629,7 +708,7 @@ export function ChatScreen({
               </div>
             </div>
 
-            {detail.conversation.briefComplete ? null : (
+            {detail.conversation.briefComplete || chatMode === 'brainstorm' ? null : (
               <div style={{ marginTop: 12 }}>
                 <Alert tone="warning">
                   <div style={{ marginBottom: 8 }}>
@@ -805,6 +884,71 @@ export function ChatScreen({
         </div>
       </Dialog>
 
+      <Dialog
+        open={savingIdeaOpen}
+        title={t('chat.saveIdeaTitle')}
+        onClose={() => {
+          if (!savingIdeaBusy) {
+            setSavingIdeaOpen(false)
+            setSavingIdeaError(null)
+          }
+        }}
+        footer={
+          <>
+            <Button
+              variant="secondary"
+              small
+              onClick={() => {
+                setSavingIdeaOpen(false)
+                setSavingIdeaError(null)
+              }}
+              disabled={savingIdeaBusy}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button small onClick={() => void saveIdeaFromChat()} loading={savingIdeaBusy} disabled={!ideaTitle.trim()}>
+              {t('common.save')}
+            </Button>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {savingIdeaError ? <Alert tone="error">{savingIdeaError}</Alert> : null}
+          <FormField label={t('ideas.form.titleLabel')}>
+            <TextInput value={ideaTitle} onChange={setIdeaTitle} placeholder={t('ideas.form.titlePlaceholder')} autoFocus />
+          </FormField>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+            <FormField label={t('ideas.form.categoryLabel')}>
+              <SelectInput
+                value={ideaCategory}
+                onChange={(v) => setIdeaCategory(v as IdeaCategory)}
+                options={IDEA_CATEGORIES.map((c) => ({ value: c, label: t(`ideas.category.${c}`) }))}
+              />
+            </FormField>
+            <FormField label={t('ideas.form.impactLabel')}>
+              <SelectInput
+                value={ideaImpact}
+                onChange={(v) => setIdeaImpact(v as IdeaLevel)}
+                options={IDEA_LEVELS.map((lvl) => ({ value: lvl, label: t(`ideas.level.${lvl}`) }))}
+              />
+            </FormField>
+            <FormField label={t('ideas.form.effortLabel')}>
+              <SelectInput
+                value={ideaEffort}
+                onChange={(v) => setIdeaEffort(v as IdeaLevel)}
+                options={IDEA_LEVELS.map((lvl) => ({ value: lvl, label: t(`ideas.level.${lvl}`) }))}
+              />
+            </FormField>
+          </div>
+          <FormField label={t('ideas.form.summaryLabel')}>
+            <TextAreaInput value={ideaSummary} onChange={setIdeaSummary} rows={5} placeholder={t('ideas.form.summaryPlaceholder')} />
+          </FormField>
+          <FormField label={t('ideas.form.rationaleLabel')}>
+            <TextAreaInput value={ideaRationale} onChange={setIdeaRationale} rows={2} placeholder={t('ideas.form.rationalePlaceholder')} />
+          </FormField>
+        </div>
+      </Dialog>
+
       {/*
         The single direct `.card` child inside `.the--cao-day` receives `flex: 1`
         so `.chat__khung` scrolls cleanly while keeping the composer pinned in view.
@@ -919,7 +1063,31 @@ export function ChatScreen({
             <div className="chat" style={{ minWidth: 0 }}>
               <div className="chat__khung" ref={scrollContainerRef} onScroll={handleScroll}>
                 {detail.messages.length === 0 && events.length === 0 ? (
-                  <div className="trong">{t('chat.emptyChat')}</div>
+                  chatMode === 'brainstorm' ? (
+                    <div className="trong chat__brainstorm-empty">
+                      <p style={{ margin: 0 }}>{t('chat.brainstormEmpty')}</p>
+                      <div className="chat__brainstorm-prompts">
+                        {(['chat.brainstormPrompt1', 'chat.brainstormPrompt2', 'chat.brainstormPrompt3'] as const).map((promptKey) => {
+                          const text = t(promptKey)
+                          return (
+                            <button
+                              key={promptKey}
+                              type="button"
+                              className="chat__brainstorm-chip"
+                              onClick={() => {
+                                setDraft(text)
+                                requestAnimationFrame(() => composerRef.current?.focus())
+                              }}
+                            >
+                              💡 {text}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="trong">{t('chat.emptyChat')}</div>
+                  )
                 ) : null}
 
                 {detail.messages.map((message: MessageView) => {
@@ -927,7 +1095,7 @@ export function ChatScreen({
                   const cardState = clarificationStates.get(message.id)
                   return (
                     <Fragment key={message.id}>
-                      <ChatMessage message={message} />
+                      <ChatMessage message={message} onSaveIdea={canManage ? openSaveIdeaDialog : undefined} />
                       {clarify ? (
                         <ClarificationCard
                           clarify={clarify}
@@ -961,6 +1129,30 @@ export function ChatScreen({
                 ) : null}
               </div>
 
+              <div className="chat__mode-bar" role="group" aria-label={t('chat.mode.label')}>
+                <button
+                  type="button"
+                  className={chatMode === 'campaign' ? 'chat__mode-pill chat__mode-pill--active' : 'chat__mode-pill'}
+                  aria-pressed={chatMode === 'campaign'}
+                  title={t('chat.mode.campaignHint')}
+                  onClick={() => setChatMode('campaign')}
+                >
+                  {t('chat.mode.campaign')}
+                </button>
+                <button
+                  type="button"
+                  className={chatMode === 'brainstorm' ? 'chat__mode-pill chat__mode-pill--active' : 'chat__mode-pill'}
+                  aria-pressed={chatMode === 'brainstorm'}
+                  title={t('chat.mode.brainstormHint')}
+                  onClick={() => setChatMode('brainstorm')}
+                >
+                  {t('chat.mode.brainstorm')}
+                </button>
+                <span className="chat__mode-hint">
+                  {chatMode === 'brainstorm' ? t('chat.mode.brainstormHint') : t('chat.mode.campaignHint')}
+                </span>
+              </div>
+
               <ChatComposer
                 value={draft}
                 onChange={setDraft}
@@ -989,7 +1181,13 @@ export function ChatScreen({
 }
 
 /** Single rendered chat message bubble distinguishing user, system, and Leader turns. */
-function ChatMessage({ message }: { message: MessageView }): ReactNode {
+function ChatMessage({
+  message,
+  onSaveIdea,
+}: {
+  message: MessageView
+  onSaveIdea?: (message: MessageView) => void
+}): ReactNode {
   const { t, formatDateTime, formatCurrencyUsd } = useI18n()
   const isUser = message.authorKind === 'user'
   const isSystem = message.authorKind === 'system'
@@ -998,6 +1196,14 @@ function ChatMessage({ message }: { message: MessageView }): ReactNode {
     : isSystem
       ? t('chat.authorSystem')
       : (message.authorAgent ?? 'Leader')
+  const metaObj = typeof message.meta === 'object' && message.meta !== null
+    ? (message.meta as { mode?: unknown; consultedRoles?: unknown; toolCalls?: unknown })
+    : null
+  const isBrainstorm = metaObj?.mode === 'brainstorm'
+  const consultedRoles = Array.isArray(metaObj?.consultedRoles)
+    ? metaObj.consultedRoles.filter((r): r is string => typeof r === 'string' && r.length > 0)
+    : []
+  const toolCallsCount = typeof metaObj?.toolCalls === 'number' && metaObj.toolCalls > 0 ? metaObj.toolCalls : 0
 
   return (
     <div className={isUser ? 'tin tin--nguoi-dung' : 'tin'}>
@@ -1007,6 +1213,7 @@ function ChatMessage({ message }: { message: MessageView }): ReactNode {
       <div className="tin__than">
         <div className="tin__dau">
           <span style={{ fontWeight: 600 }}>{authorName}</span>
+          {isBrainstorm ? <Badge tone="primary">{t('chat.brainstormBadge')}</Badge> : null}
           <span>{formatDateTime(message.createdAt)}</span>
           {message.costUsd > 0 ? <span>{formatCurrencyUsd(message.costUsd)}</span> : null}
         </div>
@@ -1015,6 +1222,23 @@ function ChatMessage({ message }: { message: MessageView }): ReactNode {
         ) : (
           <Markdown>{message.contentMd}</Markdown>
         )}
+        {!isUser && !isSystem && isBrainstorm ? (
+          <div className="chat__brainstorm-footer">
+            <div className="chat__brainstorm-meta">
+              {consultedRoles.length > 0 ? (
+                <Badge tone="success">{t('chat.brainstormConsulted', { roles: consultedRoles.join(', ') })}</Badge>
+              ) : null}
+              {toolCallsCount > 0 ? (
+                <Badge tone="muted">{t('chat.brainstormToolCalls', { count: toolCallsCount })}</Badge>
+              ) : null}
+            </div>
+            {onSaveIdea ? (
+              <Button small variant="secondary" onClick={() => onSaveIdea(message)}>
+                {t('chat.saveAsIdea')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         {message.attachments?.length ? (
           <ul className="chat-message-attachments" aria-label={t('chat.attachments')}>
             {message.attachments.map((file) => (

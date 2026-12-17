@@ -57,7 +57,7 @@ pub struct SyncCompanyResult {
     pub acl_entries_added: usize,
 }
 
-/// Installs or repairs the global catalog (11 built-in agents + 39 built-in/SEO skills).
+/// Installs or repairs the global catalog (11 built-in agents + 40 built-in/SEO skills).
 pub fn seed_catalog(repos: &Repos) -> AppResult<SeedCatalogResult> {
     let skills = all_skill_seeds();
     for skill in &skills {
@@ -337,7 +337,7 @@ mod tests {
         let repos = Repos::open(":memory:", "test-secret-key-at-least-16-chars").expect("open db");
         let cat = seed_catalog(&repos).expect("seed catalog");
         assert_eq!(cat.agent_defs, 11);
-        assert_eq!(cat.skills, 39);
+        assert_eq!(cat.skills, 40);
 
         let seeded = seed_company(
             &repos,
@@ -640,5 +640,269 @@ mod tests {
         ] {
             assert!(web.tool_names.contains(&tool.to_string()));
         }
+    }
+
+    #[test]
+    fn growth_ideation_skill_and_market_research_grants_are_seeded_and_synced() {
+        let repos = Repos::open(":memory:", "test-secret-key-at-least-16-chars").expect("open db");
+        let cat = seed_catalog(&repos).expect("seed catalog");
+        assert_eq!(cat.skills, 40);
+
+        let skill = repos
+            .team
+            .find_skill_by_name("growth-ideation")
+            .unwrap()
+            .expect("growth-ideation skill should exist");
+        assert_eq!(skill.category, "research");
+        assert!(skill.body_md.contains("content"));
+        assert!(skill.body_md.contains("product_offer"));
+        assert!(skill.body_md.contains("growth_channel"));
+
+        let seeded = seed_company(
+            &repos,
+            SeedCompanyOptions {
+                company_name: "Ideation Co".to_string(),
+                owner_email: Some("ideas@demo.vn".to_string()),
+                owner_password: Some("super-secret-pass".to_string()),
+                owner_name: Some("Ideas Owner".to_string()),
+                with_demo_knowledge: false,
+                kb_root: None,
+            },
+        )
+        .expect("seed company");
+
+        let leader = repos
+            .team
+            .resolve_agent(&seeded.company.id, "marketing-leader")
+            .expect("resolve leader");
+        assert!(leader.skills.iter().any(|s| s.name == "growth-ideation"));
+
+        let mr = repos
+            .team
+            .resolve_agent(&seeded.company.id, "market-research")
+            .expect("resolve market-research");
+        assert!(mr.skills.iter().any(|s| s.name == "growth-ideation"));
+        for tool in [
+            "gsc_query",
+            "gsc_opportunities",
+            "email_inbox_list",
+            "email_inbox_read",
+        ] {
+            assert!(
+                mr.tool_names.iter().any(|t| t == tool),
+                "market-research must be granted {tool}"
+            );
+        }
+        assert!(
+            mr.knowledge_read.iter().any(|c| c == "40-du-lieu"),
+            "market-research must be able to read 40-du-lieu"
+        );
+
+        // Simulate an older preset missing newly added defaults while carrying custom entries.
+        let mr_def = repos
+            .team
+            .find_agent_def_by_role("market-research")
+            .unwrap()
+            .unwrap();
+        let mr_preset = repos
+            .team
+            .find_preset(&seeded.company.id, &mr_def.id)
+            .unwrap()
+            .unwrap();
+        repos
+            .team
+            .set_preset_skills(
+                &mr_preset.id,
+                &seeded.company.id,
+                &["market-research".into(), "custom-mr-skill".into()],
+            )
+            .unwrap();
+        repos
+            .team
+            .set_preset_tools(
+                &mr_preset.id,
+                &seeded.company.id,
+                &["kb_search".into(), "custom_mr_tool".into()],
+            )
+            .unwrap();
+
+        let synced = sync_all_companies_defaults(&repos).expect("sync defaults");
+        assert_eq!(synced.len(), 1);
+        assert!(synced[0].skills_added >= 1);
+        assert!(synced[0].tools_added >= 4);
+
+        let mr_after = repos
+            .team
+            .resolve_agent(&seeded.company.id, "market-research")
+            .unwrap();
+        assert!(mr_after.skills.iter().any(|s| s.name == "growth-ideation"));
+        assert!(mr_after.tool_names.contains(&"custom_mr_tool".to_string()));
+        for tool in [
+            "gsc_query",
+            "gsc_opportunities",
+            "email_inbox_list",
+            "email_inbox_read",
+        ] {
+            assert!(mr_after.tool_names.contains(&tool.to_string()));
+        }
+    }
+
+    #[test]
+    fn pre_0038_database_upgrades_kb_acl_and_syncs_defaults_without_overwriting_overrides() {
+        let tmp = std::env::temp_dir().join(format!("ma-upgrade-0038-{}.db", ma_core::new_id()));
+        let db_path = tmp.to_string_lossy().into_owned();
+        let secret = "test-secret-key-at-least-16-chars";
+
+        let (co1_id, co2_id, mr_def_id) = {
+            let repos = Repos::open(&db_path, secret).expect("open initial db");
+            seed_catalog(&repos).expect("seed catalog");
+            let s1 = seed_company(
+                &repos,
+                SeedCompanyOptions {
+                    company_name: "Legacy One".into(),
+                    owner_email: Some("one@legacy.vn".into()),
+                    owner_password: Some("super-secret-pass".into()),
+                    owner_name: Some("One".into()),
+                    with_demo_knowledge: false,
+                    kb_root: None,
+                },
+            )
+            .expect("seed co1");
+            let s2 = seed_company(
+                &repos,
+                SeedCompanyOptions {
+                    company_name: "Legacy Two".into(),
+                    owner_email: Some("two@legacy.vn".into()),
+                    owner_password: Some("super-secret-pass".into()),
+                    owner_name: Some("Two".into()),
+                    with_demo_knowledge: false,
+                    kb_root: None,
+                },
+            )
+            .expect("seed co2");
+
+            let mr_def = repos
+                .team
+                .find_agent_def_by_role("market-research")
+                .unwrap()
+                .unwrap();
+            let mr_preset1 = repos
+                .team
+                .find_preset(&s1.company.id, &mr_def.id)
+                .unwrap()
+                .unwrap();
+            repos
+                .team
+                .update_preset(
+                    &s1.company.id,
+                    &mr_def.id,
+                    ma_db::repos::team::UpdatePresetPatch {
+                        system_prompt_override: Some(Some("Custom MR Prompt".into())),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            repos
+                .team
+                .set_preset_skills(&mr_preset1.id, &s1.company.id, &["market-research".into()])
+                .unwrap();
+            repos
+                .team
+                .set_preset_tools(&mr_preset1.id, &s1.company.id, &["kb_search".into()])
+                .unwrap();
+
+            // Roll back DB state to simulate pre-0038 production SQLite:
+            // co1 has `40-du-lieu` row with `can_read = 0`; co2 is missing the `40-du-lieu` row completely.
+            repos
+                .db
+                .with_conn(|conn| {
+                    conn.execute(
+                        "UPDATE kb_acl SET can_read = 0 WHERE company_id = ?1 AND category = '40-du-lieu' AND agent_def_id = ?2",
+                        [&s1.company.id, &mr_def.id],
+                    )
+                    .unwrap();
+                    conn.execute(
+                        "DELETE FROM kb_acl WHERE company_id = ?1 AND category = '40-du-lieu' AND agent_def_id = ?2",
+                        [&s2.company.id, &mr_def.id],
+                    )
+                    .unwrap();
+                    conn.execute("DROP TABLE growth_ideas", []).unwrap();
+                    conn.execute(
+                        "DELETE FROM schema_migrations WHERE id = '0038_growth_ideas'",
+                        [],
+                    )
+                    .unwrap();
+                    Ok(())
+                })
+                .unwrap();
+            (s1.company.id, s2.company.id, mr_def.id)
+        };
+
+        // Re-open DB (applies 0038_growth_ideas) + startup catalog & company sync.
+        {
+            let repos = Repos::open(&db_path, secret).expect("reopen upgraded db");
+            seed_catalog(&repos).expect("reseed catalog");
+            sync_all_companies_defaults(&repos).expect("sync defaults");
+
+            let mr1 = repos
+                .team
+                .resolve_agent(&co1_id, "market-research")
+                .expect("resolve co1 market-research");
+            assert!(mr1.knowledge_read.iter().any(|c| c == "40-du-lieu"));
+            assert!(mr1.skills.iter().any(|s| s.name == "growth-ideation"));
+            assert!(mr1.tool_names.contains(&"gsc_opportunities".to_string()));
+            assert!(mr1.tool_names.contains(&"email_inbox_list".to_string()));
+            assert_eq!(
+                mr1.preset.system_prompt_override.as_deref(),
+                Some("Custom MR Prompt")
+            );
+
+            let mr2 = repos
+                .team
+                .resolve_agent(&co2_id, "market-research")
+                .expect("resolve co2 market-research");
+            assert!(
+                mr2.knowledge_read.iter().any(|c| c == "40-du-lieu"),
+                "missing 40-du-lieu ACL row must also be upgraded on 0038"
+            );
+
+            // Admin later revokes `40-du-lieu` on co1 -> next server restart must NOT revert it.
+            let mut acl: Vec<(String, bool, bool)> = repos
+                .team
+                .list_knowledge_acl(&co1_id, &mr_def_id)
+                .unwrap()
+                .into_iter()
+                .map(|r| {
+                    let read = if r.category == "40-du-lieu" {
+                        false
+                    } else {
+                        r.can_read
+                    };
+                    (r.category, read, r.can_write)
+                })
+                .collect();
+            acl.sort_by(|a, b| a.0.cmp(&b.0));
+            repos
+                .team
+                .set_knowledge_acl(&co1_id, &mr_def_id, &acl)
+                .unwrap();
+        }
+
+        // Second restart verifies admin revocation of `40-du-lieu` is respected.
+        {
+            let repos = Repos::open(&db_path, secret).expect("reopen second restart");
+            seed_catalog(&repos).expect("reseed catalog");
+            sync_all_companies_defaults(&repos).expect("sync defaults");
+            let mr1 = repos
+                .team
+                .resolve_agent(&co1_id, "market-research")
+                .expect("resolve co1 market-research");
+            assert!(
+                !mr1.knowledge_read.iter().any(|c| c == "40-du-lieu"),
+                "admin ACL customization must persist across restarts"
+            );
+        }
+
+        let _ = std::fs::remove_file(&tmp);
     }
 }

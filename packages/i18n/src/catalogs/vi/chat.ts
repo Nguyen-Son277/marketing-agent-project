@@ -146,4 +146,28 @@ export const vi_chat = {
   'chat.openTasks': 'Mở Công việc →',
   'chat.openWorkflow': 'Xem Workflow trực tiếp →',
   'chat.cardDismissed': 'Đã chuyển sang trả lời tự do trong khung nhập tin bên dưới.',
+
+  /* -------------------------------------------- chế độ brainstorm / tư vấn */
+  'chat.mode.label': 'Chế độ trò chuyện với Leader',
+  'chat.mode.campaign': '🎯 Lập chiến dịch',
+  'chat.mode.brainstorm': '💡 Brainstorm / Tư vấn',
+  'chat.mode.campaignHint': 'Chốt đủ 6 trường Brief rồi lập kế hoạch & giao đội chạy',
+  'chat.mode.brainstormHint': 'Trao đổi tự do, Leader tự đọc dữ liệu & hỏi chéo chuyên môn mà không cần chốt 6 trường Brief',
+  'chat.brainstormEmpty':
+    'Chế độ Brainstorm / Tư vấn đang bật. Hỏi tự do mọi câu hỏi về nội dung, sản phẩm/offer hay chiến lược tăng trưởng — Leader sẽ tự đọc Kho tri thức, Email khách hàng, Search Console và hỏi chéo chuyên môn.',
+  'chat.brainstormPrompt1':
+    'Dựa trên Kho tri thức, Search Console và email khách hàng, gợi ý 5 ý tưởng nội dung và 3 ý tưởng phát triển dịch vụ/offer mới.',
+  'chat.brainstormPrompt2':
+    'Khách hàng đang hỏi lặp lại điều gì trong email gần đây và chúng ta nên tạo bài viết hay ưu đãi gì để chốt nhanh hơn?',
+  'chat.brainstormPrompt3':
+    'Hỏi chéo Nghiên cứu thị trường và SEO để tìm 3 khoảng trống đối thủ chưa khai thác tốt trong quý này.',
+  'chat.brainstormReplied': 'Leader đã trả lời ở chế độ Brainstorm / Tư vấn.',
+  'chat.brainstormBadge': '💡 Brainstorm',
+  'chat.brainstormConsulted': 'Đã hỏi chéo: {{roles}}',
+  'chat.brainstormToolCalls': 'Đã tra cứu {{count}} lượt dữ liệu',
+  'chat.saveAsIdea': '💾 Lưu thành ý tưởng',
+  'chat.saveIdeaTitle': 'Lưu câu trả lời vào Kho Ý tưởng',
+  'chat.saveIdeaSaved': 'Đã lưu ý tưởng vào Kho Ý tưởng (/y-tuong).',
+  'chat.saveIdeaError': 'Không lưu được ý tưởng.',
+  'chat.openIdeasHub': 'Mở Kho Ý tưởng →',
 } as const

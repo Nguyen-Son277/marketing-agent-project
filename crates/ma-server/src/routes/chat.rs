@@ -313,12 +313,16 @@ async fn send_message(
         require_conversation_access(&state.repos, &conversation_id, &user, &headers)?;
     require_member(&role, &headers)?;
 
-    if body.mode.as_deref().is_some_and(|mode| mode != "campaign") {
-        return Err(ApiError::from_headers(
-            AppError::validation("Unsupported chat mode."),
-            &headers,
-        ));
-    }
+    let mode = match body.mode.as_deref() {
+        None | Some("campaign") => "campaign",
+        Some("brainstorm") => "brainstorm",
+        Some(_) => {
+            return Err(ApiError::from_headers(
+                AppError::validation("Unsupported chat mode. Expected 'campaign' or 'brainstorm'."),
+                &headers,
+            ));
+        }
+    };
 
     let turn = state
         .orchestrator
@@ -327,6 +331,7 @@ async fn send_message(
             conversation_id: conversation_id.clone(),
             user_id: user.id,
             content: body.content,
+            mode: mode.to_string(),
             attachment_ids: body.attachment_ids,
             answers: body.answers,
         })

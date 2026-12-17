@@ -91,7 +91,7 @@ async fn health_auth_approval_isolation_and_daily_reports_removed() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(status_body["ready"], json!(true));
     assert_eq!(status_body["catalog"]["agentDefs"], json!(11));
-    assert_eq!(status_body["catalog"]["skills"], json!(39));
+    assert_eq!(status_body["catalog"]["skills"], json!(40));
     let migrations = status_body["appliedMigrations"].as_array().unwrap();
     assert!(migrations
         .iter()

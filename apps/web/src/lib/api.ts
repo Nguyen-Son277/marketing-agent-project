@@ -97,6 +97,16 @@ import type {
   InboundEmailIntent,
   InboundEmailSentiment,
   InboundEmailStatus,
+  ChatMode,
+  CreateIdeaBody,
+  GenerateIdeasBody,
+  GenerateIdeasResponse,
+  GrowthIdeasListResponse,
+  GrowthIdeaView,
+  IdeaCategory,
+  IdeaLevel,
+  IdeaStatus,
+  UpdateIdeaBody,
 } from "@marketing-agent/shared";
 
 export class ApiError extends Error {
@@ -806,6 +816,7 @@ export const api = {
     conversationId: string,
     input: {
       content: string;
+      mode?: ChatMode;
       autoPlan?: boolean;
       answers?: ClarificationAnswer[];
       attachmentIds?: string[];
@@ -1423,6 +1434,71 @@ export const api = {
       `/api/companies/${encodeURIComponent(companyId)}/email-inbox/messages/${encodeURIComponent(messageId)}/reply`,
       { method: "POST", body },
     );
+  },
+
+  async ideasList(
+    companyId: string,
+    params?: {
+      category?: IdeaCategory | "";
+      status?: IdeaStatus | "";
+      impact?: IdeaLevel | "";
+      q?: string;
+      limit?: number;
+      offset?: number;
+    },
+  ): Promise<GrowthIdeasListResponse> {
+    const query = new URLSearchParams();
+    if (params?.category) query.set("category", params.category);
+    if (params?.status) query.set("status", params.status);
+    if (params?.impact) query.set("impact", params.impact);
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    if (params?.limit) query.set("limit", String(params.limit));
+    if (params?.offset) query.set("offset", String(params.offset));
+    const qs = query.toString();
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/ideas${qs ? `?${qs}` : ""}`,
+    );
+  },
+
+  async ideasCreate(
+    companyId: string,
+    body: CreateIdeaBody,
+  ): Promise<{ idea: GrowthIdeaView }> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/ideas`, {
+      method: "POST",
+      body,
+    });
+  },
+
+  async ideasUpdate(
+    companyId: string,
+    ideaId: string,
+    body: UpdateIdeaBody,
+  ): Promise<{ idea: GrowthIdeaView }> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/ideas/${encodeURIComponent(ideaId)}`,
+      { method: "PATCH", body },
+    );
+  },
+
+  async ideasDelete(
+    companyId: string,
+    ideaId: string,
+  ): Promise<{ deleted: boolean; id: string }> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/ideas/${encodeURIComponent(ideaId)}`,
+      { method: "DELETE" },
+    );
+  },
+
+  async ideasGenerate(
+    companyId: string,
+    body: GenerateIdeasBody = {},
+  ): Promise<GenerateIdeasResponse> {
+    return request(`/api/companies/${encodeURIComponent(companyId)}/ideas/generate`, {
+      method: "POST",
+      body,
+    });
   },
 
   async wordpressSites(companyId: string): Promise<{ sites: WordpressSiteView[] }> {
