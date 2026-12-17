@@ -191,6 +191,7 @@ trong [docs/api.md](docs/api.md):
 | Tài liệu | Nội dung |
 |---|---|
 | [docs/README.md](docs/README.md) | Mục lục + bản đồ mã nguồn + thứ tự đọc cho người mới |
+| [docs/deploy-coolify.md](docs/deploy-coolify.md) | Triển khai production trên Coolify + Cloudflare Tunnel (hoặc Traefik), healthcheck `/readyz`, sao lưu nóng SQLite |
 | [docs/van-hanh.md](docs/van-hanh.md) | Cài đặt, biến môi trường, dev/production, Docker, **sao lưu & phục hồi**, `APP_SECRET`, migration, xử lý sự cố, bảo mật |
 | [docs/kien-truc.md](docs/kien-truc.md) | Kiến trúc, 5 quyết định, schema, ranh giới tin cậy, ngưỡng nâng cấp |
 | [docs/so-do-doi-agent.md](docs/so-do-doi-agent.md) | 10 agent, phân lớp, ma trận phân quyền tri thức, chiến lược model |
@@ -213,8 +214,6 @@ trong [docs/api.md](docs/api.md):
   [docs/kien-truc.md](docs/kien-truc.md) §7.
 - **Embedding local không kèm sẵn.** Bản cài mặc định rơi về `hash` (tìm kiếm từ
   khoá vẫn đầy đủ, tìm kiếm ngữ nghĩa yếu). Cách bật: [docs/van-hanh.md](docs/van-hanh.md) §11.5.
-- **Chưa có Dockerfile / docker-compose trong repo.** Thiết kế triển khai đã chốt ở
-  [docs/van-hanh.md](docs/van-hanh.md) §6 và ghi rõ file chưa tồn tại.
 - **Metrics bên ngoài chưa polling tự động.** CampaignLoop ghi snapshot accepted/published
   sau execution; đồng bộ insights Meta/LinkedIn định kỳ sẽ là bước tiếp theo.
 

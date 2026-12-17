@@ -23,7 +23,9 @@ services:
       DATABASE_PATH: /data/marketing.db
       KB_ROOT: /data/companies
       COMPANIES_ROOT: /data/company-files
-      WEB_DIST: /app/apps/web/dist
+      WEB_DIST: /app/web-dist
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
 
     # Allows reaching an LLM gateway running on the Docker host (e.g. localhost:20128).
     extra_hosts:

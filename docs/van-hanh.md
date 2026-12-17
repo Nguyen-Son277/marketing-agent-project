@@ -369,64 +369,31 @@ thao tác ghi đang dở được hoàn tất. Đừng dùng `kill -9` khi có t
 
 ---
 
-## 6. Docker Compose
+## 6. Docker Compose & Coolify
 
-> **Trạng thái: CHƯA CÓ TRONG REPO.** Tại thời điểm viết tài liệu này, repo
-> **không** có `Dockerfile`, `docker-compose.yml` hay `compose.yaml`. Phần dưới mô
-> tả thiết kế đã chốt trong [kien-truc.md](./kien-truc.md) §2.2 (một instance +
-> volume bền vững) và là mẫu tham chiếu để người thêm file sau này bám theo. Đừng
-> coi các lệnh `docker compose` ở đây là đã chạy được.
+Repo đã cung cấp đầy đủ cấu hình đóng gói và triển khai container:
 
-Kiến trúc đúng là **một container ứng dụng + một volume**:
+- **`Dockerfile`**: multi-stage build (Node 22 build `apps/web/dist` → Rust 1 biên dịch binary `marketing-agent` → Debian slim runtime chạy user non-root `app` `10001:10001`, đặt `WEB_DIST=/app/web-dist`, `DATABASE_PATH=/data/marketing.db`, `COMPANIES_ROOT=/data/company-files`, `KB_ROOT=/data/companies`, healthcheck `/readyz`).
+- **`docker-compose.yml`**: chạy 1 container cục bộ/VPS gắn persistent volume tại `/data`, chỉ bind `127.0.0.1:${APP_PORT:-3000}:3000` sau reverse proxy.
+- **`docker-compose.coolify.yml`**: stack production cho Coolify kèm `cloudflared` (Cloudflare Tunnel) và profile tùy chọn `browser-worker` (Playwright). Xem hướng dẫn từng bước tại [deploy-coolify.md](./deploy-coolify.md).
 
-- Container chạy `NODE_ENV=production pnpm start` sau khi đã `pnpm build:web`
-  trong giai đoạn build image.
-- Volume gắn vào `/app/data` — chứa **cả** `marketing.db` và `companies/`. Chỉ
-  mount một thư mục cha để backup là một đường duy nhất.
-- `.env` đưa vào bằng `env_file`, hoặc biến môi trường từ secret manager. Không
-  bake `.env` vào image.
-- `APP_SECRET` nên là secret của orchestrator, không nằm trong image.
+Kiến trúc đúng là **một container ứng dụng + một volume bền vững tại `/data`**:
 
-Mẫu tham chiếu (`docker-compose.yml`, **chưa có trong repo**):
-
-```yaml
-services:
-  app:
-    build: .
-    env_file: .env
-    environment:
-      NODE_ENV: production
-      DATABASE_PATH: /app/data/marketing.db
-      COMPANIES_ROOT: /app/data/companies
-      HOST: 0.0.0.0
-      PORT: 3000
-    ports:
-      - "127.0.0.1:3000:3000"   # chỉ mở ra localhost; TLS do reverse proxy lo
-    volumes:
-      - marketing-data:/app/data
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 40s
-
-volumes:
-  marketing-data:
-```
+- Volume gắn vào `/data` — chứa **cả** `marketing.db`, `companies/` và `company-files/`. Chỉ mount một thư mục cha để sao lưu gọn trên một đường dẫn duy nhất.
+- Không bake `.env` hay `APP_SECRET` vào image; truyền biến môi trường qua `env_file` hoặc Environment Variables trên Coolify.
 
 **Vì sao healthcheck dùng `/readyz` chứ không `/healthz`:** `/healthz` chỉ nói
 "tiến trình còn sống" và luôn trả 200. `/readyz` trả **503 khi chưa seed catalog**
 — đúng thứ bạn muốn trước khi để traffic vào. Dùng `/healthz` làm healthcheck sẽ
 báo container "khoẻ" trong khi mọi thao tác tạo công ty đều thất bại.
 
-**Cập nhật phiên bản:**
+**Cập nhật phiên bản (local Docker Compose):**
 
 ```bash
-docker compose build          # build image mới (đã build web trong image)
-docker compose up -d          # thay container, volume giữ nguyên
-docker compose exec app node -e "console.log('kiểm tra sau nâng cấp')"
-curl -s localhost:3000/api/system/status   # xem appliedMigrations
+docker compose build                         # build image mới (đã build SPA trong image)
+docker compose up -d                         # thay container, volume /data giữ nguyên
+curl -fsS http://127.0.0.1:3000/readyz       # xác nhận agentDefs & skills sẵn sàng
+curl -fsS http://127.0.0.1:3000/api/system/status  # kiểm tra appliedMigrations
 ```
 
 Migration chạy tự động khi mở DB (§10), nên bước duy nhất bắt buộc trước khi nâng

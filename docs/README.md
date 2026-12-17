@@ -9,6 +9,7 @@ theo thứ tự ở §4 — nó được xếp để bạn hiểu hệ thống t
 
 | Tài liệu | Trả lời câu hỏi | Đối tượng |
 |---|---|---|
+| [deploy-coolify.md](./deploy-coolify.md) | Triển khai production lên Coolify (Cloudflare Tunnel hoặc Traefik), persistent volume `/data`, sao lưu nóng SQLite ra sao? | Người vận hành / DevOps |
 | [van-hanh.md](./van-hanh.md) | Cài, chạy, sao lưu, xử lý sự cố thế nào? | Người vận hành / DevOps |
 | [kien-truc.md](./kien-truc.md) | Vì sao thiết kế như vậy? Schema, ranh giới tin cậy, ngưỡng nâng cấp | Kỹ sư, người đánh giá |
 | [so-do-doi-agent.md](./so-do-doi-agent.md) | Đội có ai, làm gì, đọc được tri thức nào, dùng model nào? | Người dùng, quản trị |
@@ -110,7 +111,6 @@ apps/web (fetch, cookie ma_session)
   - **Quản trị:** Chi phí & Lượt chạy (lọc ngày đầy đủ, hạn mức ngân sách), Công ty & Thành viên (mời/đổi vai trò/gỡ an toàn), Cài đặt 8 tab (gồm tab **MCP & External Agents** cho Inbound MCP + gói Skill + Outbound MCP).
 
 **Chưa có trong repo**
-- `Dockerfile` / `docker-compose.yml` — tài liệu [van-hanh.md](./van-hanh.md) §6 mô tả thiết kế và ghi rõ file chưa tồn tại.
 - Render ảnh/video thật; ads thật (Google/Meta mới ở mức khuôn, mặc định chỉ trả kế hoạch); billing nhiều tổ chức.
 
 ---

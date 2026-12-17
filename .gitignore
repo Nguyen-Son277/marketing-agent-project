@@ -17,3 +17,5 @@ coverage/
 *.tsbuildinfo
 
 .claude/
+.aws/
+.codex/

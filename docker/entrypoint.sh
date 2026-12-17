@@ -3,7 +3,7 @@
 # Container entrypoint for the Rust Marketing Agent server.
 #
 # Commands:
-#   start       (default) ensure built-in agent/skill catalog is seeded, then start HTTP server
+#   start       (default) start HTTP server (runs migrations and seeds/syncs built-in catalog on boot)
 #   seed        run the catalog/company seed subcommand and exit
 #   grant-admin promote an existing user email to approved system admin
 #   index       index Markdown knowledge directories for all companies under KB_ROOT
@@ -22,11 +22,6 @@ require_env() {
     log "ERROR: missing required environment variable ${name}. See .env.example."
     exit 1
   fi
-}
-
-ensure_catalog_seeded() {
-  log "Ensuring built-in agent and skill catalog is up to date..."
-  "${BIN}" seed
 }
 
 index_all_companies() {
