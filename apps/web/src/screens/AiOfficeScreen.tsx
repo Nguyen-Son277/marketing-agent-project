@@ -18,6 +18,7 @@ import { OfficePersonnelDock } from '../components/office/OfficePersonnelDock.ts
 import { OfficeTaskDispatchDrawer } from '../components/office/OfficeTaskDispatchDrawer.tsx'
 import { OfficeAgentDeskModal } from '../components/office/OfficeAgentDeskModal.tsx'
 import { OfficeViewportControls, type OfficeViewMode } from '../components/office/OfficeViewportControls.tsx'
+import { TaskResultModal } from '../components/TaskResultModal.tsx'
 import type { OfficeFilterStatus } from '../components/office/office-roles.ts'
 import type { RouteId } from '../Shell.tsx'
 import '../components/office/office.css'
@@ -71,6 +72,7 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
     setSelectedRole(null)
     setIsDeskModalOpen(false)
     setIsDispatchDrawerOpen(false)
+    setInspectTaskId(null)
   }, [companyId])
 
   const [data, setData] = useState<OfficeOverviewResponse | null>(null)
@@ -99,6 +101,7 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
   const [isDeskModalOpen, setIsDeskModalOpen] = useState(false)
   const [isDispatchDrawerOpen, setIsDispatchDrawerOpen] = useState(false)
   const [dispatchAssigneeRole, setDispatchAssigneeRole] = useState<string | null>(null)
+  const [inspectTaskId, setInspectTaskId] = useState<string | null>(null)
 
   const loadOverview = useCallback(async () => {
     const sequence = ++requestSequence.current
@@ -249,13 +252,14 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
     onNavigate?.('cong-viec')
   }, [onNavigate])
 
-  const handleOpenBlockedTask = useCallback(
-    (taskId: string) => {
-      navigateTo(`/cong-viec?task=${encodeURIComponent(taskId)}`)
-      onNavigate?.('cong-viec')
-    },
-    [onNavigate],
-  )
+  const handleOpenBlockedTask = useCallback((taskId: string) => {
+    setInspectTaskId(taskId)
+  }, [])
+
+  const handleInspectTask = useCallback((taskId: string) => {
+    setIsDeskModalOpen(false)
+    setInspectTaskId(taskId)
+  }, [])
 
   // Filter agents by status; keep every actor in the scene and dim non-matching roles.
   const filteredAgents = useMemo(() => {
@@ -400,6 +404,7 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
           onSelectAgent={handleSelectRoomFromCanvas}
           onDispatchAgent={(role) => handleOpenDispatch(role)}
           onOpenBlockedTask={handleOpenBlockedTask}
+          onInspectTask={handleInspectTask}
         />
       ) : (
         <>
@@ -423,13 +428,27 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
             <p>{t('office.exchanges.disclaimer')}</p>
             {interactions.length === 0 && <div className="office-exchanges-empty">{t('office.exchanges.empty')}</div>}
             <ol>
-              {interactions.slice(0, 4).map((interaction) => {
+              {interactions.slice(0, 6).map((interaction) => {
                 const from = sceneAgents.find((agent) => agent.role === interaction.from)
                 const to = sceneAgents.find((agent) => agent.role === interaction.to)
                 const active = meetings.some((meeting) => meeting.messageId === interaction.messageId)
                 return (
                   <li key={interaction.messageId} className={active ? 'is-active' : ''}>
-                    <strong>{from?.personaName ?? interaction.from} <span>→</span> {to?.personaName ?? interaction.to}</strong>
+                    <div className="office-exchanges__row">
+                      <strong>{from?.personaName ?? interaction.from} <span>→</span> {to?.personaName ?? interaction.to}</strong>
+                      {interaction.taskId ? (
+                        <button
+                          type="button"
+                          className="office-exchanges__task-btn"
+                          onClick={() => handleInspectTask(interaction.taskId!)}
+                        >
+                          👁️ {t('office.workflow.viewResult')}
+                        </button>
+                      ) : null}
+                    </div>
+                    {interaction.taskTitle ? (
+                      <div className="office-exchanges__task-title">{interaction.taskTitle}</div>
+                    ) : null}
                     <small>
                       {t(`office.exchanges.kind.${interaction.kind}` as never)} ·{' '}
                       {new Date(interaction.createdAt).toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })}
@@ -484,6 +503,19 @@ export function AiOfficeScreen({ companyId, onNavigate }: AiOfficeScreenProps): 
         vacantRoom={sceneAgents.some((agent) => agent.role === selectedRole) ? undefined : allRooms.find((room) => room.role === selectedRole)}
         onOpenDispatchWithRole={(role) => handleOpenDispatch(role)}
         onOpenChat={handleOpenChat}
+        onInspectTask={handleInspectTask}
+      />
+
+      {/* Shared task result inspection modal directly inside AI Office */}
+      <TaskResultModal
+        companyId={companyId}
+        taskId={inspectTaskId}
+        onClose={() => setInspectTaskId(null)}
+        onTaskUpdated={() => {
+          manualRefresh()
+          void loadOverview()
+        }}
+        onNavigate={onNavigate}
       />
     </div>
   )

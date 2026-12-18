@@ -10,6 +10,7 @@
 //! - [`service`] — unified [`ConversationOrchestrator`] facade used by `ma-server`.
 
 pub mod brief;
+pub mod deliverables;
 pub mod dispatcher;
 pub mod events;
 pub mod planner;
@@ -22,6 +23,9 @@ pub use brief::{
     extract_labeled_brief, format_brief, merge_brief_fields, parse_brief, Brief, BriefCheck,
     ClarificationAnswer, ClarificationOption, ClarificationQuestion, ClarificationRequest,
     BRIEF_FIELDS,
+};
+pub use deliverables::{
+    deliverable_prompt_template, infer_deliverable_type, DeliverableSpec, DeliverableType,
 };
 pub use dispatcher::{
     dispatch_plan, execute_single_task, DispatchPlanInput, DispatchSummary, RunUsageSummary,

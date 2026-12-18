@@ -81,6 +81,7 @@ pub struct CostMeter {
     last_provider_id: Option<String>,
     last_model_id: Option<String>,
     finished: bool,
+    suppress_success_notification: bool,
 }
 
 impl CostMeter {
@@ -115,7 +116,14 @@ impl CostMeter {
             last_provider_id: None,
             last_model_id: None,
             finished: false,
+            suppress_success_notification: false,
         })
+    }
+
+    /// Suppresses `agent_success` inbox notifications for nested helper/peer runs
+    /// while still emitting failures and budget stops.
+    pub fn set_suppress_success_notification(&mut self, suppress: bool) {
+        self.suppress_success_notification = suppress;
     }
 
     /// Returns the database ID of the active `runs` record.
@@ -204,7 +212,9 @@ impl CostMeter {
             self.last_provider_id.as_deref(),
             self.last_model_id.as_deref(),
         )?;
-        let _ = self.repos.notifications.observe_run_finished(&run);
+        if !(status == "succeeded" && self.suppress_success_notification) {
+            let _ = self.repos.notifications.observe_run_finished(&run);
+        }
         Ok(run)
     }
 }

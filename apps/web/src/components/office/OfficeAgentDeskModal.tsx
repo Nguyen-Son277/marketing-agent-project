@@ -1,9 +1,10 @@
 import { Component, useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
 import { normalizeOfficeTools } from './office-desk-data.ts'
-import type { OfficeAgentDeskResponse, OfficeRoom } from '@marketing-agent/shared'
+import { parseDeliverableSpec, type OfficeAgentDeskResponse, type OfficeRoom } from '@marketing-agent/shared'
 import { api } from '../../lib/api.ts'
 import { useI18n } from '../../lib/i18n.tsx'
 import { handleAppLinkClick } from '../../lib/router.ts'
+import { DELIVERABLE_ICON, DELIVERABLE_LABEL_KEY } from '../TaskResultModal.tsx'
 import { DEFAULT_ROLE_ICON, ROLE_ICONS } from './office-roles.ts'
 
 interface OfficeAgentDeskModalProps {
@@ -14,6 +15,7 @@ interface OfficeAgentDeskModalProps {
   readonly role: string | null
   readonly onOpenDispatchWithRole?: (role: string) => void
   readonly onOpenChat?: (role: string) => void
+  readonly onInspectTask?: (taskId: string) => void
 }
 
 class DeskBoundary extends Component<{ children: ReactNode; fallback: (retry: () => void) => ReactNode }, { failed: boolean }> {
@@ -51,6 +53,7 @@ function OfficeAgentDeskContent({
   role,
   onOpenDispatchWithRole,
   onOpenChat,
+  onInspectTask,
 }: OfficeAgentDeskModalProps): ReactNode {
   const { t, locale } = useI18n()
   const [error, setError] = useState<string | null>(null)
@@ -218,6 +221,75 @@ function OfficeAgentDeskContent({
                 </div>
               </div>
 
+              {/* Real-time current activity banner */}
+              <div className="office-desk-activity">
+                <div className="office-desk-activity__info">
+                  <div className="office-desk-activity__label">
+                    {t('office.desk.currentActivity')} ·{' '}
+                    <strong>{t(`office.status.${data.agent.status}` as never)}</strong>
+                  </div>
+                  <div className="office-desk-activity__text">
+                    {locale === 'en' ? data.agent.currentActionEn : data.agent.currentActionVi}
+                  </div>
+                </div>
+                {(data.agent.currentTaskId ?? data.agent.queuedTaskId) && onInspectTask ? (
+                  <button
+                    type="button"
+                    className="office-desk-link-btn"
+                    onClick={() => onInspectTask((data.agent.currentTaskId ?? data.agent.queuedTaskId)!)}
+                  >
+                    👁️ {t('office.desk.viewTaskResult')}
+                  </button>
+                ) : null}
+              </div>
+
+              {/* Recent tasks assigned to this agent with clickable results */}
+              <div>
+                <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 700 }}>
+                  📋 {t('office.desk.recentTasks')}
+                </h4>
+                {!data.recentTasks || data.recentTasks.length === 0 ? (
+                  <p style={{ margin: 0, fontSize: '12px', color: '#94A3B8' }}>
+                    {t('office.desk.noTasks')}
+                  </p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {data.recentTasks.map((task) => {
+                      const spec = parseDeliverableSpec(task.deliverableSpec, task.title, data.agent.role)
+                      return (
+                        <div key={task.id} className="office-desk-task-card">
+                          <div className="office-desk-task-card__top">
+                            <div className="office-desk-task-card__meta">
+                              <span className="office-desk-task-card__title">{task.title}</span>
+                              <div className="office-desk-task-card__badges">
+                                <span className="office-desk-pill office-desk-pill--type">
+                                  {DELIVERABLE_ICON[spec.type]} {t(DELIVERABLE_LABEL_KEY[spec.type])}
+                                </span>
+                                <span className={`office-desk-pill office-desk-pill--${task.status}`}>
+                                  {t(`office.task.status.${task.status}` as never)}
+                                </span>
+                              </div>
+                            </div>
+                            {onInspectTask ? (
+                              <button
+                                type="button"
+                                className="office-desk-link-btn"
+                                onClick={() => onInspectTask(task.id)}
+                              >
+                                {task.hasResult ? `👁️ ${t('office.desk.viewTaskResult')}` : t('office.desk.viewTaskDetail')}
+                              </button>
+                            ) : null}
+                          </div>
+                          {task.resultPreview ? (
+                            <div className="office-desk-task-card__preview">{task.resultPreview}</div>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* Skills and tools */}
               <div>
                 <h4 style={{ margin: '0 0 8px 0', fontSize: '13px', fontWeight: 700 }}>
@@ -271,20 +343,25 @@ function OfficeAgentDeskContent({
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     {data.recentArtifacts.map((art) => (
-                      <div
-                        key={art.id}
-                        style={{
-                          padding: '8px 12px',
-                          borderRadius: '8px',
-                          border: '1px solid #E2E8F0',
-                          fontSize: '12px',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                        }}
-                      >
-                        <span style={{ fontWeight: 600 }}>{art.name}</span>
-                        <span style={{ color: '#64748B', fontSize: '11px' }}>{art.kind}</span>
+                      <div key={art.id} className="office-desk-task-card">
+                        <div className="office-desk-task-card__top">
+                          <div>
+                            <span style={{ fontWeight: 600, fontSize: '12px' }}>{art.name}</span>
+                            <span style={{ color: '#64748B', fontSize: '11px', marginLeft: '8px' }}>{art.kind}</span>
+                          </div>
+                          {art.taskId && onInspectTask ? (
+                            <button
+                              type="button"
+                              className="office-desk-link-btn"
+                              onClick={() => onInspectTask(art.taskId!)}
+                            >
+                              👁️ {t('office.desk.viewTaskResult')}
+                            </button>
+                          ) : null}
+                        </div>
+                        {art.contentPreview ? (
+                          <div className="office-desk-task-card__preview">{art.contentPreview}</div>
+                        ) : null}
                       </div>
                     ))}
                   </div>
@@ -331,23 +408,30 @@ function OfficeAgentDeskContent({
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                     {data.recentMessages.map((message) => (
-                      <div
-                        key={message.id}
-                        style={{
-                          padding: '8px 12px',
-                          borderRadius: '8px',
-                          border: '1px solid #E2E8F0',
-                          fontSize: '12px',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '3px',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', color: '#64748B', fontSize: '11px' }}>
-                          <span style={{ fontWeight: 600 }}>{message.fromAgent} → {message.toAgent}</span>
-                          <time dateTime={message.createdAt}>{new Date(message.createdAt).toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })}</time>
+                      <div key={message.id} className="office-desk-task-card">
+                        <div className="office-desk-task-card__top">
+                          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', color: '#64748B', fontSize: '11px' }}>
+                            <span style={{ fontWeight: 600 }}>{message.fromAgent} → {message.toAgent}</span>
+                            {message.taskTitle ? (
+                              <span className="office-desk-pill office-desk-pill--type">{message.taskTitle}</span>
+                            ) : null}
+                            <time dateTime={message.createdAt}>
+                              {new Date(message.createdAt).toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                            </time>
+                          </div>
+                          {message.taskId && onInspectTask ? (
+                            <button
+                              type="button"
+                              className="office-desk-link-btn"
+                              onClick={() => onInspectTask(message.taskId!)}
+                            >
+                              👁️ {t('office.desk.viewTaskResult')}
+                            </button>
+                          ) : null}
                         </div>
-                        <span style={{ lineHeight: 1.45 }}>{message.contentMd.slice(0, 180)}{message.contentMd.length > 180 ? '…' : ''}</span>
+                        <span style={{ lineHeight: 1.45, fontSize: '12px' }}>
+                          {message.contentMd.slice(0, 180)}{message.contentMd.length > 180 ? '…' : ''}
+                        </span>
                       </div>
                     ))}
                   </div>

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use ma_core::{AppError, AppResult};
 
 use crate::brief::strip_diacritics_lower;
+use crate::deliverables::DeliverableType;
 
 /// Raw task row extracted from the leader's Markdown plan table.
 #[derive(Debug, Clone)]
@@ -21,6 +22,7 @@ pub struct PlanRow {
     pub assignee_raw: String,
     pub depends_on: Vec<String>,
     pub deliverable: String,
+    pub deliverable_type_raw: Option<String>,
     pub row_number: Option<usize>,
 }
 
@@ -41,6 +43,8 @@ pub struct PlannedTask {
     pub title: String,
     pub assignee_role: String,
     pub depends_on: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deliverable_type: Option<String>,
 }
 
 /// Validated plan returned to API callers and consumed by the DAG dispatcher.
@@ -160,7 +164,7 @@ pub fn parse_dependencies(value: &str) -> Vec<String> {
 
 fn is_header_row(cells: &[String]) -> bool {
     let kw_re = Regex::new(
-        r"(?i)^(#|stt|no\.?|tt|công việc|task|hạng mục|việc|nội dung|chuyên môn|phụ trách|agent|role|assignee|phụ thuộc|phụ thuộc vào|đầu ra|kết quả|ghi chú|mục tiêu)$",
+        r"(?i)^(#|stt|no\.?|tt|công việc|task|hạng mục|việc|nội dung|chuyên môn|phụ trách|agent|role|assignee|loại đầu ra|loại kết quả|deliverable type|type|phụ thuộc|phụ thuộc vào|đầu ra|đầu ra cụ thể|kết quả|ghi chú|mục tiêu)$",
     )
     .unwrap();
     let clean: Vec<String> = cells.iter().map(|c| strip_markdown(c)).collect();
@@ -328,11 +332,33 @@ pub fn parse_plan_table(markdown: &str) -> Vec<PlanRow> {
                 .get(c)
                 .and_then(|v| strip_markdown(v).parse::<usize>().ok())
         });
+        let (deliverable_type_raw, depends_raw, deliverable) = if rest.len() >= 3
+            && DeliverableType::parse_explicit(rest[0].as_str()).is_some()
+        {
+            (
+                Some(rest[0].clone()),
+                rest.get(1).map(String::as_str).unwrap_or(""),
+                rest.get(2).cloned().unwrap_or_default(),
+            )
+        } else if rest.len() >= 3 && DeliverableType::parse_explicit(rest[2].as_str()).is_some() {
+            (
+                Some(rest[2].clone()),
+                rest.first().map(String::as_str).unwrap_or(""),
+                rest.get(1).cloned().unwrap_or_default(),
+            )
+        } else {
+            (
+                None,
+                rest.first().map(String::as_str).unwrap_or(""),
+                rest.get(1).cloned().unwrap_or_default(),
+            )
+        };
         rows.push(PlanRow {
             title,
             assignee_raw: strip_markdown(&cells[role_idx]),
-            depends_on: parse_dependencies(rest.first().map(String::as_str).unwrap_or("")),
-            deliverable: rest.get(1).cloned().unwrap_or_default(),
+            depends_on: parse_dependencies(depends_raw),
+            deliverable,
+            deliverable_type_raw,
             row_number,
         });
     }
@@ -586,6 +612,7 @@ pub fn validate_plan(
                 title: t.title.clone(),
                 assignee_role: t.assignee_role.clone(),
                 depends_on: t.depends_on_titles.clone(),
+                deliverable_type: None,
             })
             .collect(),
         order: ordered.into_iter().map(|t| t.title).collect(),

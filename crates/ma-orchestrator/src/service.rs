@@ -28,6 +28,7 @@ use crate::brief::{
     parse_clarification_rewrite, parse_extracted_brief, ClarificationAnswer, ClarificationRequest,
     BRIEF_EXTRACTION_INSTRUCTION, BRIEF_FIELDS,
 };
+use crate::deliverables::{infer_deliverable_type, DeliverableSpec};
 use crate::dispatcher::{
     count_resumable_dependents, dispatch_plan, execute_single_task,
     load_completed_dependency_outcomes, resume_unblocked_dependents, DispatchPlanInput,
@@ -176,6 +177,18 @@ impl Drop for AttachmentTurnGuard {
     }
 }
 
+/// RAII guard preventing concurrent plan executions for the same conversation.
+pub struct PlanRunGuard {
+    set: Arc<Mutex<HashSet<String>>>,
+    conversation_id: String,
+}
+
+impl Drop for PlanRunGuard {
+    fn drop(&mut self) {
+        self.set.lock().remove(&self.conversation_id);
+    }
+}
+
 /// Coordinates the full conversation workflow lifecycle for all tenants.
 #[derive(Clone)]
 pub struct ConversationOrchestrator {
@@ -184,6 +197,7 @@ pub struct ConversationOrchestrator {
     pub client: Client,
     pub events: EventBus,
     attachment_turns: Arc<Mutex<HashSet<String>>>,
+    running_plans: Arc<Mutex<HashSet<String>>>,
 }
 
 impl ConversationOrchestrator {
@@ -199,6 +213,42 @@ impl ConversationOrchestrator {
             conversation_id: conversation_id.to_string(),
         })
     }
+
+    /// Returns `true` when this process is actively executing the plan for `conversation_id`.
+    pub fn is_plan_running(&self, conversation_id: &str) -> bool {
+        self.running_plans.lock().contains(conversation_id)
+    }
+
+    /// Validates budget, task presence, and acquires an exclusive [`PlanRunGuard`]
+    /// before launching synchronous or background plan execution.
+    pub fn preflight_run_plan(
+        &self,
+        company_id: &str,
+        conversation_id: &str,
+    ) -> AppResult<PlanRunGuard> {
+        let conv = self.require_conversation(company_id, conversation_id)?;
+        let _limits = self.assert_budget(company_id)?;
+        let tasks = self
+            .repos
+            .work
+            .list_tasks(company_id, None, Some(&conv.id), 200)?;
+        if tasks.is_empty() {
+            return Err(AppError::conflict(
+                "No planned tasks found to execute. Create a plan first.",
+            ));
+        }
+        let mut guard = self.running_plans.lock();
+        if !guard.insert(conv.id.clone()) {
+            return Err(AppError::conflict(
+                "This plan is already executing. Watch live progress in the conversation.",
+            ));
+        }
+        Ok(PlanRunGuard {
+            set: self.running_plans.clone(),
+            conversation_id: conv.id,
+        })
+    }
+
     /// Constructs a new [`ConversationOrchestrator`].
     pub fn new(repos: Repos, tools: ToolRegistry, client: Client, events: EventBus) -> Self {
         Self {
@@ -207,6 +257,7 @@ impl ConversationOrchestrator {
             client,
             events,
             attachment_turns: Arc::new(Mutex::new(HashSet::new())),
+            running_plans: Arc::new(Mutex::new(HashSet::new())),
         }
     }
 
@@ -478,6 +529,7 @@ impl ConversationOrchestrator {
         let available_roles = self.available_roles(company_id)?;
         let normalized_rows = normalize_dependencies(&rows, |_task, _dep| {});
         let mut planned_inputs = Vec::with_capacity(normalized_rows.len());
+        let mut spec_by_title: HashMap<String, DeliverableSpec> = HashMap::new();
         for row in &normalized_rows {
             let role = resolve_role(&row.assignee_raw, &available_roles).ok_or_else(|| {
                 AppError::conflict(format!(
@@ -487,11 +539,25 @@ impl ConversationOrchestrator {
                     available_roles.join(", ")
                 ))
             })?;
-            let brief_md = if row.deliverable.is_empty() {
+            let deliverable_type = infer_deliverable_type(
+                row.deliverable_type_raw.as_deref(),
+                &row.title,
+                &role,
+                &row.deliverable,
+            );
+            let expected_output = if row.deliverable.trim().is_empty() {
                 row.title.clone()
             } else {
-                format!("{}. Đầu ra: {}", row.title, row.deliverable)
+                row.deliverable.trim().to_string()
             };
+            let spec = DeliverableSpec::new(deliverable_type, expected_output.clone());
+            let brief_md = format!(
+                "{}. Loại đầu ra: {}. Yêu cầu đầu ra: {}",
+                row.title,
+                deliverable_type.label_vi(),
+                expected_output
+            );
+            spec_by_title.insert(row.title.clone(), spec);
             planned_inputs.push(PlannedTaskInput {
                 title: row.title.clone(),
                 brief_md,
@@ -500,16 +566,32 @@ impl ConversationOrchestrator {
             });
         }
 
-        let plan = validate_plan(&planned_inputs, &available_roles, 10)?;
+        let mut plan = validate_plan(&planned_inputs, &available_roles, 10)?;
+        for task in &mut plan.tasks {
+            if let Some(spec) = spec_by_title.get(&task.title) {
+                task.deliverable_type = Some(spec.kind.as_str().to_string());
+            }
+        }
         let brief_by_title: HashMap<String, String> = planned_inputs
             .into_iter()
             .map(|t| (t.title, t.brief_md))
             .collect();
 
+        // Replace any previously planned unstarted tasks so re-planning never duplicates rows.
+        let _ = self
+            .repos
+            .work
+            .delete_unstarted_tasks_for_conversation(company_id, &conv.id);
+
         // Persist tasks and DAG dependency edges.
         let mut id_by_title: HashMap<String, String> = HashMap::new();
         let mut created_payload = Vec::new();
-        for task in &plan.tasks {
+        let mut created_task_ids = Vec::new();
+        let mut summary_lines = vec![format!(
+            "Đã lập kế hoạch gồm **{} công việc** theo yêu cầu của bạn. Hãy xem danh sách bên dưới để **chạy kế hoạch ngay** hoặc **trao đổi chỉnh sửa thêm**:",
+            plan.tasks.len()
+        )];
+        for (idx, task) in plan.tasks.iter().enumerate() {
             let def = self
                 .repos
                 .team
@@ -521,6 +603,8 @@ impl ConversationOrchestrator {
                 .get(&task.title)
                 .cloned()
                 .unwrap_or_else(|| task.title.clone());
+            let spec = spec_by_title.get(&task.title);
+            let deliverable_spec_json = spec.map(DeliverableSpec::to_json);
             let record = self.repos.work.create_task(CreateTaskInput {
                 company_id: company_id.to_string(),
                 conversation_id: Some(conv.id.clone()),
@@ -531,19 +615,33 @@ impl ConversationOrchestrator {
                 status: Some("assigned".to_string()),
                 priority: 2,
                 deadline: None,
-                deliverable_spec: None,
+                deliverable_spec: deliverable_spec_json,
             })?;
             let _ = self.repos.work.add_task_event(
                 &record.id,
                 company_id,
                 "created",
-                Some(json!({ "assigneeRole": task.assignee_role })),
+                Some(json!({
+                    "assigneeRole": task.assignee_role,
+                    "deliverableType": spec.map(|s| s.kind.as_str()),
+                })),
             );
             id_by_title.insert(task.title.clone(), record.id.clone());
+            created_task_ids.push(record.id.clone());
+            let dtype_label = spec
+                .map(|s| s.kind.label_vi())
+                .unwrap_or("Kế hoạch triển khai");
+            summary_lines.push(format!(
+                "{}. **{}** — `{}` ({dtype_label})",
+                idx + 1,
+                task.title,
+                task.assignee_role
+            ));
             created_payload.push(json!({
                 "taskId": record.id,
                 "title": task.title,
                 "assigneeRole": task.assignee_role,
+                "deliverableType": spec.map(|s| s.kind.as_str()),
             }));
         }
         for task in &plan.tasks {
@@ -555,6 +653,24 @@ impl ConversationOrchestrator {
                 }
             }
         }
+
+        // Persist an inline Leader plan message so the Plan Review Card appears directly in chat.
+        let _ = self.repos.work.add_message(AddMessageInput {
+            conversation_id: conv.id.clone(),
+            company_id: company_id.to_string(),
+            role: "assistant".to_string(),
+            author_kind: "leader".to_string(),
+            author_agent: Some("marketing-leader".to_string()),
+            content_md: summary_lines.join("\n"),
+            meta: Some(json!({
+                "kind": "plan",
+                "taskIds": created_task_ids,
+                "tasks": created_payload,
+            })),
+            tokens_in: turn.tokens_in,
+            tokens_out: turn.tokens_out,
+            cost_usd: turn.cost_usd,
+        });
 
         self.repos.work.update_conversation(
             company_id,
@@ -584,6 +700,19 @@ impl ConversationOrchestrator {
         company_id: &str,
         conversation_id: &str,
         actor_user_id: Option<&str>,
+    ) -> AppResult<RunPlanResult> {
+        let guard = self.preflight_run_plan(company_id, conversation_id)?;
+        self.run_plan_with_guard(company_id, conversation_id, actor_user_id, guard)
+            .await
+    }
+
+    /// Executes a preflight-validated plan while holding `guard`, releasing it automatically on finish/drop.
+    pub async fn run_plan_with_guard(
+        &self,
+        company_id: &str,
+        conversation_id: &str,
+        actor_user_id: Option<&str>,
+        _guard: PlanRunGuard,
     ) -> AppResult<RunPlanResult> {
         let conv = self.require_conversation(company_id, conversation_id)?;
         let limits = self.assert_budget(company_id)?;
@@ -642,11 +771,14 @@ impl ConversationOrchestrator {
                         .filter(|(tid, _)| tid == &t.id)
                         .filter_map(|(_, dep_id)| title_by_id.get(dep_id).cloned())
                         .collect();
+                    let spec =
+                        DeliverableSpec::parse(t.deliverable_spec.as_deref(), &t.title, &role);
                     PlannedTask {
                         id: t.id.clone(),
                         title: t.title.clone(),
                         assignee_role: role,
                         depends_on,
+                        deliverable_type: Some(spec.kind.as_str().to_string()),
                     }
                 })
                 .collect(),
@@ -825,6 +957,59 @@ impl ConversationOrchestrator {
             .await;
         }
 
+        // Persist an inline Leader completion summary so the user sees results and next actions immediately.
+        let total_outcomes = summary.outcomes.len();
+        let mut exec_lines = vec![format!(
+            "Đội AI đã hoàn tất thực thi: **{}/{} công việc đạt kết quả**{}{}.",
+            summary.completed,
+            total_outcomes,
+            if summary.blocked > 0 {
+                format!(", **{} việc cần bạn bổ sung thông tin**", summary.blocked)
+            } else {
+                String::new()
+            },
+            if summary.failed > 0 {
+                format!(", **{} việc gặp lỗi**", summary.failed)
+            } else {
+                String::new()
+            }
+        )];
+        for outcome in &summary.outcomes {
+            let icon = match outcome.status.as_str() {
+                "done" => "✅",
+                "blocked" => "⏸️",
+                _ => "❌",
+            };
+            let preview = crate::reporter::first_sentence(&outcome.result_md, 140);
+            exec_lines.push(format!("- {icon} **{}**: {preview}", outcome.title));
+        }
+        let outcome_task_ids: Vec<String> = summary
+            .outcomes
+            .iter()
+            .filter(|o| !o.task_id.is_empty())
+            .map(|o| o.task_id.clone())
+            .collect();
+        let _ = self.repos.work.add_message(AddMessageInput {
+            conversation_id: conv.id.clone(),
+            company_id: company_id.to_string(),
+            role: "assistant".to_string(),
+            author_kind: "leader".to_string(),
+            author_agent: Some("marketing-leader".to_string()),
+            content_md: exec_lines.join("\n"),
+            meta: Some(json!({
+                "kind": "execution-summary",
+                "completed": summary.completed,
+                "blocked": summary.blocked,
+                "failed": summary.failed,
+                "total": total_outcomes,
+                "verdict": review.verdict,
+                "taskIds": outcome_task_ids,
+            })),
+            tokens_in: 0,
+            tokens_out: 0,
+            cost_usd: 0.0,
+        });
+
         self.events.emit(
             "review.completed",
             company_id,
@@ -832,6 +1017,18 @@ impl ConversationOrchestrator {
                 "conversationId": conv.id,
                 "verdict": review.verdict,
                 "issues": review.issues,
+            }),
+        );
+        self.events.emit(
+            "execution.completed",
+            company_id,
+            json!({
+                "conversationId": conv.id,
+                "completed": summary.completed,
+                "blocked": summary.blocked,
+                "failed": summary.failed,
+                "total": total_outcomes,
+                "verdict": review.verdict,
             }),
         );
 
@@ -1891,14 +2088,21 @@ impl ConversationOrchestrator {
 
         let instruction = if mode == "create-plan" {
             "Create a detailed task plan for the approved brief below.\n\
-             IMPORTANT: Your response MUST include a single 4-column Markdown table and MUST NOT call any tools.\n\
-             Columns: | Công việc | Chuyên môn | Phụ thuộc | Đầu ra |\n\
+             IMPORTANT: Your response MUST include a single 5-column Markdown table and MUST NOT call any tools.\n\
+             Columns: | Công việc | Chuyên môn | Loại đầu ra | Phụ thuộc | Đầu ra cụ thể |\n\
              Rules:\n\
              - At most 10 unique tasks, each assigned to ONE canonical role (market-research, seo-technical, web-technical, content-writer, social-media, paid-media, email-crm, design-video, analytics, community-care).\n\
-             - Use exact upstream task titles in the dependency column, or 'không' if independent.\n\
-             - State a concrete verifiable deliverable in the final column."
+             - Choose EXACTLY ONE canonical value for `Loại đầu ra` matching what the user actually needs:\n\
+               * `content_post` — ready-to-publish blog/social/landing copy AND publishing schedule\n\
+               * `performance_report` — data-backed KPI & performance analysis report from real metrics\n\
+               * `seo_audit` — technical/on-page SEO audit with prioritized issues and fixes\n\
+               * `market_research` — customer insight, competitor comparison, market opportunities\n\
+               * `email_campaign` — segmented email sequence, send schedule, and full email copy\n\
+               * `campaign_plan` — strategic rollout roadmap, channel allocation, and milestones\n\
+             - Use exact upstream task titles in `Phụ thuộc`, or 'không' if independent.\n\
+             - In `Đầu ra cụ thể`, describe the exact artifact the user will receive (e.g., '3 bài Facebook hoàn chỉnh + bảng lịch đăng 7 ngày' or 'Báo cáo KPI GSC/Email 28 ngày + 5 đề xuất ưu tiên')."
         } else {
-            "The user has provided a complete marketing brief. Confirm your understanding in 3–5 concise bullets covering objective/KPI, scope, and high-level approach, then end with one clear question asking whether they want you to draft the detailed task plan. Do not output a plan table yet."
+            "The user has provided a complete marketing brief. Confirm your understanding in 3–5 concise bullets covering objective/KPI, scope, expected deliverable types (e.g., ready-to-publish posts + schedule, performance report, SEO audit), and high-level approach, then end with one clear question asking them to press 'Lập kế hoạch' to review the detailed task plan. Do not output a plan table yet."
         };
 
         let prompt = format!(

@@ -154,4 +154,11 @@ export const en_office = {
   'office.workflow.edge.reply': 'Reply',
   'office.workflow.edge.blocker': 'Blocker',
   'office.workflow.edge.handoff': 'Handoff',
+  'office.workflow.queuedTask': 'Queued: {{title}}',
+  'office.workflow.viewResult': 'View result',
+  'office.desk.recentTasks': 'Recent Tasks',
+  'office.desk.noTasks': 'No tasks assigned to this agent yet.',
+  'office.desk.viewTaskResult': 'View result',
+  'office.desk.viewTaskDetail': 'View task',
+  'office.desk.currentActivity': 'Current Activity',
 } as const

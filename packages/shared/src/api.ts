@@ -480,6 +480,15 @@ export interface ConversationDetailResponse {
   readonly tasks: readonly TaskView[]
   readonly costUsd: number
   readonly usage: { readonly tokensIn: number; readonly tokensOut: number; readonly runs: number }
+  /** True when the server currently has an active background plan execution running for this conversation. */
+  readonly isExecuting?: boolean
+}
+
+/** Response returned by `POST /api/conversations/:id/run?async=true` (HTTP 202 Accepted). */
+export interface RunConversationAsyncResponse {
+  readonly accepted: boolean
+  readonly conversationId: string
+  readonly phase: ConversationPhase
 }
 
 /** Server-Sent Event pushed on the conversation stream; matches `OrchestratorEventType`. */
@@ -495,6 +504,8 @@ export type StreamEventType =
   | 'agent.message'
   | 'review.completed'
   | 'report.created'
+  | 'execution.completed'
+  | 'execution.failed'
   | 'warning'
   | 'conversation.updated'
   | 'run.started'

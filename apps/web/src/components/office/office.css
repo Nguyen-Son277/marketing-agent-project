@@ -671,3 +671,195 @@
   .office-controls { top: auto; bottom: 105px !important; right: 10px !important; }
   .office-render-surface { inset: 160px 0 95px; }
 }
+
+/* Clickable task result controls inside AI Office desk modal and exchanges panel */
+.office-desk-activity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--office-grid-tile);
+  border: 1px solid rgba(100, 116, 139, 0.22);
+}
+
+.office-desk-activity__info {
+  min-width: 0;
+}
+
+.office-desk-activity__label {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.office-desk-activity__text {
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.office-desk-task-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.office-desk-task-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.office-desk-task-card__meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.office-desk-task-card__title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.office-desk-task-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.office-desk-task-card__preview {
+  font-size: 12px;
+  color: #64748B;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.office-desk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  background: rgba(148, 163, 184, 0.16);
+  color: #475569;
+}
+
+.office-desk-pill--type {
+  background: rgba(27, 94, 74, 0.12);
+  color: #1b5e4a;
+}
+
+.office-desk-pill--done {
+  background: rgba(22, 163, 74, 0.14);
+  color: #15803d;
+}
+
+.office-desk-pill--in_progress,
+.office-desk-pill--review {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+.office-desk-pill--blocked,
+.office-desk-pill--failed {
+  background: rgba(239, 68, 68, 0.14);
+  color: #b91c1c;
+}
+
+.office-desk-link-btn {
+  flex: 0 0 auto;
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  border-radius: 7px;
+  background: rgba(37, 99, 235, 0.08);
+  color: #2563EB;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.office-desk-link-btn:hover {
+  background: rgba(37, 99, 235, 0.16);
+  border-color: rgba(37, 99, 235, 0.55);
+}
+
+.office-exchanges__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.office-exchanges__task-title {
+  font-size: 11px;
+  font-weight: 500;
+  color: #475569;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.office-exchanges__task-btn {
+  flex: 0 0 auto;
+  border: 1px solid rgba(37, 99, 235, 0.3);
+  border-radius: 6px;
+  background: rgba(37, 99, 235, 0.08);
+  color: #2563EB;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.office-exchanges__task-btn:hover {
+  background: rgba(37, 99, 235, 0.16);
+}
+
+[data-theme='dark'] .office-desk-pill {
+  color: #cbd5e1;
+}
+
+[data-theme='dark'] .office-desk-pill--type {
+  background: rgba(94, 211, 172, 0.16);
+  color: #5ed3ac;
+}
+
+[data-theme='dark'] .office-desk-pill--done {
+  color: #4ade80;
+}
+
+[data-theme='dark'] .office-desk-pill--in_progress,
+[data-theme='dark'] .office-desk-pill--review {
+  color: #fbbf24;
+}
+
+[data-theme='dark'] .office-desk-pill--blocked,
+[data-theme='dark'] .office-desk-pill--failed {
+  color: #f87171;
+}
+
+[data-theme='dark'] .office-desk-link-btn,
+[data-theme='dark'] .office-exchanges__task-btn {
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.35);
+  background: rgba(96, 165, 250, 0.12);
+}
+
+[data-theme='dark'] .office-exchanges__task-title {
+  color: #94a3b8;
+}

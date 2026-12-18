@@ -49,6 +49,7 @@ import type {
   RespondTaskBody,
   RespondTaskResponse,
   ReviewTaskResponse,
+  RunConversationAsyncResponse,
   RunTaskResponse,
   RunView,
   SendMessageResponse,
@@ -860,11 +861,18 @@ export const api = {
     });
   },
 
-  async runConversation(conversationId: string): Promise<unknown> {
-    return request(`/api/conversations/${conversationId}/run`, {
-      method: "POST",
-      body: {},
-    });
+  async runConversation(
+    conversationId: string,
+    options?: { async?: boolean },
+  ): Promise<RunConversationAsyncResponse | Record<string, unknown>> {
+    const query = options?.async ? "?async=true" : "";
+    return request(
+      `/api/conversations/${encodeURIComponent(conversationId)}/run${query}`,
+      {
+        method: "POST",
+        body: {},
+      },
+    );
   },
 
   async reportConversation(
@@ -1845,6 +1853,8 @@ export function openConversationStream(
     "agent.message",
     "review.completed",
     "report.created",
+    "execution.completed",
+    "execution.failed",
     "warning",
     "conversation.updated",
     "run.started",

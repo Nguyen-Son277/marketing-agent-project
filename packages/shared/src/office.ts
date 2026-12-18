@@ -229,6 +229,8 @@ export const officeInteractionSchema = z.object({
   to: z.enum(AGENT_ROLES),
   kind: z.enum(AGENT_MESSAGE_KINDS),
   taskId: z.string().min(1).nullable(),
+  taskTitle: z.string().nullable().optional(),
+  taskStatus: z.string().nullable().optional(),
   replyToMessageId: z.string().min(1).optional(),
 })
 
@@ -240,6 +242,8 @@ export interface OfficeInteraction {
   readonly to: string
   readonly kind: 'request' | 'reply' | 'handoff' | 'blocker'
   readonly taskId: string | null
+  readonly taskTitle?: string | null
+  readonly taskStatus?: string | null
   readonly replyToMessageId?: string
 }
 
@@ -268,6 +272,9 @@ export interface AgentOfficeState {
   readonly screenMode?: 'active' | 'idle' | 'error' | 'off'
   readonly currentTaskId: string | null
   readonly currentTaskTitle: string | null
+  /** Unstarted planned (`assigned`) task waiting for the user to run the plan. */
+  readonly queuedTaskId?: string | null
+  readonly queuedTaskTitle?: string | null
   readonly currentActionVi: string
   readonly currentActionEn: string
   readonly deskPosition: { readonly x: number; readonly y: number; readonly z: number }
@@ -280,7 +287,10 @@ export interface AgentOfficeState {
     readonly tokensUsedToday: number
     readonly costUsdToday: number
   }
+  /** Tools actively executing right now in a live run (empty when idle). */
   readonly activeTools?: readonly string[]
+  /** Static tools granted in this agent's preset configuration. */
+  readonly configuredTools?: readonly string[]
 }
 
 /** Aggregate activity statistics across the AI office campus. */
@@ -311,6 +321,17 @@ export interface OfficeOverviewResponse {
   readonly activeRuns?: readonly WorkflowActiveRun[]
 }
 
+/** Summary of a recent task assigned to an agent, surfaced inside the Desk modal. */
+export interface OfficeAgentTaskSummary {
+  readonly id: string
+  readonly title: string
+  readonly status: TaskStatus | string
+  readonly deliverableSpec: string | null
+  readonly hasResult: boolean
+  readonly resultPreview: string | null
+  readonly updatedAt: string
+}
+
 /** Detailed desk inspection payload for a single agent. */
 export interface OfficeAgentDeskResponse {
   readonly agent: AgentOfficeState & { readonly id: string }
@@ -323,15 +344,21 @@ export interface OfficeAgentDeskResponse {
   readonly skills: readonly { readonly name: string; readonly description: string; readonly category: string }[]
   readonly tools: readonly string[]
   readonly knowledge: readonly { readonly category: string; readonly canRead: boolean; readonly canWrite: boolean }[]
+  readonly recentTasks?: readonly OfficeAgentTaskSummary[]
   readonly recentArtifacts: readonly {
     readonly id: string
     readonly taskId: string | null
     readonly name: string
     readonly kind: string
+    readonly contentPreview?: string | null
     readonly createdAt: string
   }[]
   readonly recentMessages: readonly {
     readonly id: string
+    readonly taskId?: string | null
+    readonly taskTitle?: string | null
+    readonly taskStatus?: string | null
+    readonly kind?: string
     readonly fromAgent: string
     readonly toAgent: string
     readonly contentMd: string

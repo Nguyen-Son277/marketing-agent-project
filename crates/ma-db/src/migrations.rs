@@ -1230,4 +1230,28 @@ SELECT DISTINCT k.company_id, '40-du-lieu', d.id, 1, 0
 ON CONFLICT(company_id, category, agent_def_id) DO UPDATE SET can_read = 1;
 "#,
     },
+    Migration {
+        id: "0039_backfill_agent_notification_links",
+        sql: r#"
+UPDATE notifications
+   SET link = (
+     SELECT CASE
+              WHEN r.task_id IS NOT NULL AND TRIM(r.task_id) <> ''
+                THEN '/cong-viec?task=' || r.task_id
+              WHEN r.conversation_id IS NOT NULL AND TRIM(r.conversation_id) <> ''
+                THEN '/trao-doi?conversation=' || r.conversation_id
+              ELSE NULL
+            END
+       FROM notification_events e
+       JOIN runs r
+         ON r.company_id = e.company_id
+        AND e.dedupe_key = 'run:' || r.id || ':terminal'
+      WHERE e.company_id = notifications.company_id
+        AND e.created_at = notifications.created_at
+      LIMIT 1
+   )
+ WHERE type IN ('agent_success', 'agent_failure')
+   AND link = '/chi-phi';
+"#,
+    },
 ];

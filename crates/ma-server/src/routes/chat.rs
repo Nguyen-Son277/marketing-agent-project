@@ -212,11 +212,13 @@ async fn get_conversation(
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let conv_view =
         conversation_view(&state.repos, &conv).map_err(|e| ApiError::from_headers(e, &headers))?;
+    let is_executing = state.orchestrator.is_plan_running(&conv.id);
 
     Ok(Json(json!({
         "conversation": conv_view,
         "messages": messages,
         "tasks": tasks,
+        "isExecuting": is_executing,
         "costUsd": cost_usd,
         "usage": {
             "tokensIn": tokens_in,
@@ -508,22 +510,85 @@ async fn plan_conversation(
     Ok(Json(plan))
 }
 
+#[derive(Deserialize, Default)]
+struct RunConversationQuery {
+    #[serde(rename = "async", default)]
+    async_mode: Option<bool>,
+}
+
 async fn run_conversation(
     State(state): State<AppState>,
     Path(conversation_id): Path<String>,
+    Query(query): Query<RunConversationQuery>,
     ext: Extensions,
     headers: HeaderMap,
-) -> ApiResult<impl IntoResponse> {
+) -> ApiResult<Response> {
     let user = require_auth_user(&ext, &headers)?;
     let (company_id, role) =
         require_conversation_access(&state.repos, &conversation_id, &user, &headers)?;
     require_member(&role, &headers)?;
+
+    if query.async_mode.unwrap_or(false) {
+        let guard = state
+            .orchestrator
+            .preflight_run_plan(&company_id, &conversation_id)
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
+        let _ = state.repos.work.update_conversation(
+            &company_id,
+            &conversation_id,
+            None,
+            Some("execute"),
+            None,
+            None,
+        );
+        state.events.emit(
+            "conversation.updated",
+            &company_id,
+            json!({
+                "conversationId": conversation_id,
+                "id": conversation_id,
+                "phase": "execute",
+            }),
+        );
+
+        let orchestrator = state.orchestrator.clone();
+        let events = state.events.clone();
+        let cid = company_id.clone();
+        let conv_id = conversation_id.clone();
+        let uid = user.id.clone();
+        tokio::spawn(async move {
+            if let Err(err) = orchestrator
+                .run_plan_with_guard(&cid, &conv_id, Some(&uid), guard)
+                .await
+            {
+                events.emit(
+                    "execution.failed",
+                    &cid,
+                    json!({
+                        "conversationId": conv_id,
+                        "message": err.to_string(),
+                    }),
+                );
+            }
+        });
+
+        return Ok((
+            StatusCode::ACCEPTED,
+            Json(json!({
+                "accepted": true,
+                "conversationId": conversation_id,
+                "phase": "execute",
+            })),
+        )
+            .into_response());
+    }
+
     let res = state
         .orchestrator
         .run_plan(&company_id, &conversation_id, Some(&user.id))
         .await
         .map_err(|e| ApiError::from_headers(e, &headers))?;
-    Ok(Json(res))
+    Ok(Json(res).into_response())
 }
 
 async fn report_conversation(

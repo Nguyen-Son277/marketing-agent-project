@@ -60,6 +60,7 @@ export interface OfficeWorkflowCanvasProps {
   readonly onSelectAgent: (role: string) => void
   readonly onDispatchAgent: (role: string) => void
   readonly onOpenBlockedTask?: (taskId: string) => void
+  readonly onInspectTask?: (taskId: string) => void
 }
 
 type DragState =
@@ -102,6 +103,7 @@ export function OfficeWorkflowCanvas({
   onSelectAgent,
   onDispatchAgent,
   onOpenBlockedTask,
+  onInspectTask,
 }: OfficeWorkflowCanvasProps): ReactNode {
   const { t, locale } = useI18n()
   const surfaceRef = useRef<HTMLDivElement>(null)
@@ -490,7 +492,8 @@ export function OfficeWorkflowCanvas({
           const isHub = agent.role === LEADER_ROLE
           const run = activeRunByRole.get(agent.role)
           const tel = liveTelemetry[agent.role]
-          const activeTool = tel?.activeTools[0] ?? run?.tools[0]?.name ?? agent.activeTools?.[0]
+          // Only live SSE telemetry or active run tools count as actively running; never static preset tool grants.
+          const activeTool = tel?.activeTools[0] ?? run?.tools[0]?.name
           const isThinking = Boolean(tel?.thinking || run?.modelRequest)
           const isRecentlyPinged = Boolean(tel?.lastPingAt && nowMs - tel.lastPingAt < 4500)
           const effectiveStatus =
@@ -504,15 +507,29 @@ export function OfficeWorkflowCanvas({
           const icon = ROLE_ICONS[agent.role] ?? DEFAULT_ROLE_ICON
           const accent = isHub ? '#EA580C' : (room?.themeColor ?? '#3B82F6')
 
+          const taskTitleLabel = agent.currentTaskTitle
           const liveBadgeText = activeTool
-            ? t('office.workflow.callingTool', { tool: activeTool })
+            ? taskTitleLabel
+              ? `${taskTitleLabel} · ${t('office.workflow.callingTool', { tool: activeTool })}`
+              : t('office.workflow.callingTool', { tool: activeTool })
             : isThinking
-              ? t('office.workflow.thinking')
+              ? taskTitleLabel
+                ? `${taskTitleLabel} · ${t('office.workflow.thinking')}`
+                : t('office.workflow.thinking')
               : effectiveStatus === 'blocked'
-                ? t('office.workflow.waitingUser')
-                : effectiveStatus === 'working' && agent.currentTaskTitle
-                  ? agent.currentTaskTitle
-                  : null
+                ? taskTitleLabel
+                  ? `${t('office.workflow.waitingUser')}: ${taskTitleLabel}`
+                  : t('office.workflow.waitingUser')
+                : effectiveStatus === 'working' && taskTitleLabel
+                  ? taskTitleLabel
+                  : effectiveStatus === 'reviewing' && taskTitleLabel
+                    ? taskTitleLabel
+                    : effectiveStatus === 'idle' && agent.queuedTaskTitle
+                      ? t('office.workflow.queuedTask', { title: agent.queuedTaskTitle })
+                      : null
+
+          const isQueuedOnly = effectiveStatus === 'idle' && Boolean(agent.queuedTaskTitle)
+          const inspectableTaskId = agent.currentTaskId ?? agent.queuedTaskId ?? null
 
           return (
             <div
@@ -589,19 +606,36 @@ export function OfficeWorkflowCanvas({
               </div>
 
               {liveBadgeText ? (
-                <div className={`office-wf-node__live office-wf-node__live--${effectiveStatus}`}>
-                  <span className="office-wf-node__live-text">{liveBadgeText}</span>
-                  {effectiveStatus === 'blocked' && agent.currentTaskId && onOpenBlockedTask ? (
+                <div
+                  className={`office-wf-node__live office-wf-node__live--${isQueuedOnly ? 'queued' : effectiveStatus}`}
+                >
+                  <span className="office-wf-node__live-text" title={liveBadgeText}>
+                    {liveBadgeText}
+                  </span>
+                  {effectiveStatus === 'blocked' && agent.currentTaskId && (onOpenBlockedTask || onInspectTask) ? (
                     <button
                       type="button"
                       data-wf-action
                       className="office-wf-node__unblock"
                       onClick={(e) => {
                         e.stopPropagation()
-                        onOpenBlockedTask(agent.currentTaskId!)
+                        if (onOpenBlockedTask) onOpenBlockedTask(agent.currentTaskId!)
+                        else onInspectTask?.(agent.currentTaskId!)
                       }}
                     >
                       {t('office.workflow.openBlockedTask')}
+                    </button>
+                  ) : inspectableTaskId && onInspectTask && !isQueuedOnly ? (
+                    <button
+                      type="button"
+                      data-wf-action
+                      className="office-wf-node__inspect"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onInspectTask(inspectableTaskId)
+                      }}
+                    >
+                      {t('office.workflow.viewResult')}
                     </button>
                   ) : null}
                 </div>
@@ -694,9 +728,21 @@ export function OfficeWorkflowCanvas({
               <div className="office-wf-feed__empty">{t('office.workflow.liveFeedEmpty')}</div>
             ) : (
               <ol className="office-wf-feed__list">
-                {liveFeed.slice(0, 6).map((ev) => (
+                {liveFeed.slice(0, 8).map((ev) => (
                   <li key={ev.id} className="office-wf-feed__item">
-                    <span className="office-wf-feed__msg">{formatFeedLine(ev)}</span>
+                    {ev.taskId && onInspectTask ? (
+                      <button
+                        type="button"
+                        className="office-wf-feed__item-btn"
+                        onClick={() => onInspectTask(ev.taskId!)}
+                        title={t('office.workflow.viewResult')}
+                      >
+                        <span className="office-wf-feed__msg">{formatFeedLine(ev)}</span>
+                        <span className="office-wf-feed__cta">{t('office.workflow.viewResult')} →</span>
+                      </button>
+                    ) : (
+                      <span className="office-wf-feed__msg">{formatFeedLine(ev)}</span>
+                    )}
                     <span className="office-wf-feed__time">
                       {new Date(ev.at).toLocaleTimeString(locale === 'en' ? 'en-US' : 'vi-VN', {
                         hour: '2-digit',

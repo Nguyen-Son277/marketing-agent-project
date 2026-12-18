@@ -120,6 +120,10 @@ pub async fn run_agent(
         &input.agent.agent_def.id,
         limits.clone(),
     )?;
+    // Avoid flooding the user's inbox with individual success pings for nested `agent_ask` sub-runs.
+    if input.call_depth > 0 {
+        meter.set_suppress_success_notification(true);
+    }
     let run_id = meter.run_id().to_string();
 
     if let Some(ref obs) = observer {

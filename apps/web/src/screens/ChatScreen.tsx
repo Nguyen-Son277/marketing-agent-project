@@ -28,7 +28,7 @@ import type {
   MessageView,
   TaskView,
 } from '@marketing-agent/shared'
-import { IDEA_CATEGORIES, IDEA_LEVELS } from '@marketing-agent/shared'
+import { IDEA_CATEGORIES, IDEA_LEVELS, parseDeliverableSpec } from '@marketing-agent/shared'
 import { api, ApiError, openConversationStream, type StreamEvent } from '../lib/api.ts'
 import { consumeChatPrefill, consumeChatPrefillMode } from '../lib/handoff.ts'
 import { useI18n } from '../lib/i18n.tsx'
@@ -41,6 +41,14 @@ import { useChatAttachments } from '../lib/useChatAttachments.ts'
 import { Markdown } from '../components/Markdown.tsx'
 import { Dialog } from '../components/Dialog.tsx'
 import { ClarificationCard } from '../components/ClarificationCard.tsx'
+import { TaskResultModal, DELIVERABLE_ICON, DELIVERABLE_LABEL_KEY } from '../components/TaskResultModal.tsx'
+import { WorkflowStepper } from '../components/chat/WorkflowStepper.tsx'
+import {
+  InlineDeliverablesCard,
+  InlineExecutionCard,
+  InlinePlanCard,
+  type LiveTaskActivity,
+} from '../components/chat/InlineWorkflowCards.tsx'
 import {
   Alert,
   Badge,
@@ -144,6 +152,10 @@ export function ChatScreen({
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
   const [runningStep, setRunningStep] = useState<'plan' | 'run' | 'report' | null>(null)
+  const [isExecutingLocally, setIsExecutingLocally] = useState(false)
+  const [liveTaskActivity, setLiveTaskActivity] = useState<Record<string, LiveTaskActivity>>({})
+  const [liveRoleActivity, setLiveRoleActivity] = useState<Record<string, LiveTaskActivity>>({})
+  const [inspectTaskId, setInspectTaskId] = useState<string | null>(null)
   const [statusNotice, setStatusNotice] = useState<string | null>(null)
   const [hasNewMessages, setHasNewMessages] = useState(false)
   const [renamingConversation, setRenamingConversation] = useState<ConversationView | null>(null)
@@ -286,6 +298,10 @@ export function ChatScreen({
     setLocalClarificationAnswers(new Map())
     setDismissedClarificationIds(new Set())
     setPlanModalScope(null)
+    setIsExecutingLocally(false)
+    setLiveTaskActivity({})
+    setLiveRoleActivity({})
+    setInspectTaskId(null)
   }, [companyId, selectedConversationId])
 
   useEffect(() => {
@@ -295,13 +311,18 @@ export function ChatScreen({
   }, [detail, selectedConversationId])
 
   /** Fetch the latest full detail for the active conversation. */
-  const loadConversationDetail = useCallback(async (conversationId: string) => {
+  const loadConversationDetail = useCallback(async (conversationId: string, preserveLive = false) => {
     const company = chatScope.current.companyId
     const result = await api.conversation(conversationId)
     if (chatScope.current.companyId !== company || chatScope.current.conversationId !== conversationId) return
     setDetail(result)
-    setEvents([])
-    eventCounterRef.current = 0
+    if (result.isExecuting === false) {
+      setIsExecutingLocally(false)
+    }
+    if (!preserveLive) {
+      setEvents([])
+      eventCounterRef.current = 0
+    }
   }, [])
 
   useEffect(() => {
@@ -315,6 +336,7 @@ export function ChatScreen({
         const result = await api.conversation(selectedConversationId)
         if (!cancelled) {
           setDetail(result)
+          setIsExecutingLocally(Boolean(result.isExecuting))
           setEvents([])
           eventCounterRef.current = 0
         }
@@ -332,18 +354,138 @@ export function ChatScreen({
     if (!selectedConversationId) return
     const closeStream = openConversationStream(selectedConversationId, {
       onEvent: (event: StreamEvent) => {
+        const payload =
+          typeof event.data === 'object' && event.data !== null
+            ? (event.data as Record<string, unknown>)
+            : {}
+        const taskId = typeof payload['taskId'] === 'string' ? payload['taskId'] : undefined
+        const role =
+          typeof payload['agentRole'] === 'string'
+            ? payload['agentRole']
+            : typeof payload['assigneeRole'] === 'string'
+              ? payload['assigneeRole']
+              : undefined
+
+        if (event.type === 'agent.started') {
+          if (taskId) {
+            setLiveTaskActivity((prev) => ({ ...prev, [taskId]: { thinking: true, ...(role ? { role } : {}) } }))
+          }
+          if (role) {
+            setLiveRoleActivity((prev) => ({ ...prev, [role]: { thinking: true, role } }))
+          }
+        } else if (event.type === 'tool.started' || event.type === 'tool.called') {
+          const toolName =
+            typeof payload['toolName'] === 'string'
+              ? payload['toolName']
+              : typeof payload['tool'] === 'string'
+                ? payload['tool']
+                : undefined
+          if (toolName) {
+            if (taskId) {
+              setLiveTaskActivity((prev) => ({
+                ...prev,
+                [taskId]: { ...prev[taskId], tool: toolName, thinking: false, ...(role ? { role } : {}) },
+              }))
+            }
+            if (role) {
+              setLiveRoleActivity((prev) => ({
+                ...prev,
+                [role]: { ...prev[role], tool: toolName, thinking: false, role },
+              }))
+            }
+          }
+        } else if (event.type === 'tool.finished') {
+          if (taskId) {
+            setLiveTaskActivity((prev) => ({
+              ...prev,
+              [taskId]: { thinking: true, ...(role ? { role } : {}) },
+            }))
+          }
+          if (role) {
+            setLiveRoleActivity((prev) => ({
+              ...prev,
+              [role]: { thinking: true, role },
+            }))
+          }
+        } else if (event.type === 'model.started') {
+          if (taskId) {
+            setLiveTaskActivity((prev) => ({
+              ...prev,
+              [taskId]: { ...prev[taskId], thinking: true, ...(role ? { role } : {}) },
+            }))
+          }
+          if (role) {
+            setLiveRoleActivity((prev) => ({
+              ...prev,
+              [role]: { ...prev[role], thinking: true, role },
+            }))
+          }
+        } else if (event.type === 'run.finished' || event.type === 'task.updated') {
+          if (taskId) {
+            setLiveTaskActivity((prev) => {
+              if (!(taskId in prev)) return prev
+              const next = { ...prev }
+              delete next[taskId]
+              return next
+            })
+          }
+          if (role && event.type === 'run.finished') {
+            setLiveRoleActivity((prev) => {
+              if (!(role in prev)) return prev
+              const next = { ...prev }
+              delete next[role]
+              return next
+            })
+          }
+        } else if (event.type === 'execution.completed') {
+          setIsExecutingLocally(false)
+          setLiveTaskActivity({})
+          setLiveRoleActivity({})
+          setStatusNotice(t('chat.inlineExec.completed'))
+        } else if (event.type === 'execution.failed') {
+          setIsExecutingLocally(false)
+          setLiveTaskActivity({})
+          setLiveRoleActivity({})
+          const message = typeof payload['error'] === 'string' ? payload['error'] : t('chat.errorStep')
+          setError(t('chat.inlineExec.failed', { error: message }))
+        }
+
         const text = describeStreamEvent(event, t)
-        if (!text) return
-        eventCounterRef.current += 1
-        setEvents((previous) => [...previous.slice(-40), { id: eventCounterRef.current, text, at: Date.now() }])
+        if (text) {
+          eventCounterRef.current += 1
+          setEvents((previous) => [...previous.slice(-40), { id: eventCounterRef.current, text, at: Date.now() }])
+        }
         // Refresh full snapshot when events signal persisted server-side changes.
-        if (['leader.replied', 'plan.created', 'task.updated', 'report.created', 'artifact.created'].includes(event.type)) {
-          void loadConversationDetail(selectedConversationId).catch(() => undefined)
+        if (
+          [
+            'leader.replied',
+            'plan.created',
+            'task.updated',
+            'report.created',
+            'artifact.created',
+            'execution.completed',
+            'execution.failed',
+          ].includes(event.type)
+        ) {
+          const isTerminal = event.type === 'execution.completed' || event.type === 'execution.failed' || event.type === 'report.created'
+          void loadConversationDetail(selectedConversationId, !isTerminal).catch(() => undefined)
         }
       },
     })
     return closeStream
   }, [selectedConversationId, loadConversationDetail, t])
+
+  /** Safety fallback poll while background execution is active in case an SSE packet drops. */
+  const hasInProgressTasks = detail?.tasks.some((task) => task.status === 'in_progress') ?? false
+  const isActivelyExecuting = Boolean(detail?.isExecuting) || isExecutingLocally || runningStep === 'run' || hasInProgressTasks
+
+  useEffect(() => {
+    if (!selectedConversationId || !isActivelyExecuting) return
+    const timer = window.setInterval(() => {
+      void loadConversationDetail(selectedConversationId, true).catch(() => undefined)
+    }, 4000)
+    return () => window.clearInterval(timer)
+  }, [selectedConversationId, isActivelyExecuting, loadConversationDetail])
 
   const openConversationId = detail?.conversation.id ?? null
 
@@ -543,19 +685,28 @@ export function ChatScreen({
       if (step === 'plan') {
         const result = await api.planConversation(selectedConversationId)
         setStatusNotice(t('chat.planCreated', { count: result.tasks.length }))
+        await loadConversationDetail(selectedConversationId)
       } else if (step === 'run') {
-        await api.runConversation(selectedConversationId)
-        setStatusNotice(t('chat.runFinished'))
+        await api.runConversation(selectedConversationId, { async: true })
+        setIsExecutingLocally(true)
+        setStatusNotice(t('chat.inlineExec.started'))
+        await loadConversationDetail(selectedConversationId, true)
       } else {
         const result = await api.reportConversation(selectedConversationId)
         setStatusNotice(t('chat.reportCreated', { artifactId: result.artifactId }))
+        await loadConversationDetail(selectedConversationId)
       }
-      await loadConversationDetail(selectedConversationId)
     } catch (cause) {
+      if (step === 'run') setIsExecutingLocally(false)
       setError(cause instanceof ApiError ? cause.message : t('chat.errorStep'))
     } finally {
       setRunningStep(null)
     }
+  }
+
+  function focusComposerWithPrefix(prefix: string): void {
+    setDraft((current) => (current.trim().length > 0 ? current : prefix))
+    requestAnimationFrame(() => composerRef.current?.focus())
   }
 
   function openSaveIdeaDialog(message: MessageView): void {
@@ -681,8 +832,8 @@ export function ChatScreen({
 
         {detail ? (
           <Card>
-            <div className="hang" style={{ justifyContent: 'space-between' }}>
-              <div>
+            <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+              <div style={{ minWidth: 0 }}>
                 <div className="hang" style={{ alignItems: 'center', gap: 6 }}>
                   <div style={{ fontWeight: 650 }}>{detail.conversation.title}</div>
                   <button
@@ -723,43 +874,25 @@ export function ChatScreen({
                   })}
                 </div>
               </div>
-              <div className="hang">
-                <Button
-                  small
-                  variant="secondary"
-                  loading={runningStep === 'plan'}
-                  disabled={!detail.conversation.briefComplete || runningStep !== null}
-                  onClick={() => void runWorkflowStep('plan')}
-                  title={detail.conversation.briefComplete ? t('chat.planHint') : t('chat.planNeedsBrief')}
-                >
-                  {t('chat.plan')}
-                </Button>
-                <Button
-                  small
-                  variant="secondary"
-                  loading={runningStep === 'run'}
-                  disabled={detail.tasks.length === 0}
-                  onClick={() => void runWorkflowStep('run')}
-                  title={detail.tasks.length === 0 ? t('chat.runNeedsPlan') : t('chat.runHint')}
-                >
-                  {t('chat.run')}
-                </Button>
-                <Button
-                  small
-                  loading={runningStep === 'report'}
-                  disabled={detail.tasks.length === 0}
-                  onClick={() => void runWorkflowStep('report')}
-                  title={t('chat.reportHint')}
-                >
-                  {t('chat.report')}
-                </Button>
-              </div>
             </div>
 
+            <WorkflowStepper
+              conversation={detail.conversation}
+              tasks={detail.tasks}
+              chatMode={chatMode}
+              isExecuting={isActivelyExecuting}
+              runningStep={runningStep}
+              canManage={canManage}
+              onPlan={() => void runWorkflowStep('plan')}
+              onRun={() => void runWorkflowStep('run')}
+              onReport={() => void runWorkflowStep('report')}
+              onOpenOffice={onNavigate ? () => onNavigate('van-phong') : undefined}
+            />
+
             {detail.conversation.briefComplete || chatMode === 'brainstorm' ? null : (
-              <div style={{ marginTop: 12 }}>
+              <div style={{ marginTop: 10 }}>
                 <Alert tone="warning">
-                  <div style={{ marginBottom: 8 }}>
+                  <div style={{ marginBottom: 6 }}>
                     <strong>
                       {t('chat.briefProgress', {
                         done: Object.keys(BRIEF_FIELD_KEY).length - detail.conversation.missingFields.length,
@@ -834,9 +967,11 @@ export function ChatScreen({
               <thead>
                 <tr>
                   <th>{t('chat.tableTask')}</th>
+                  <th>{t('chat.taskModal.deliverableType')}</th>
                   <th>{t('chat.tableSpecialist')}</th>
                   <th>{t('chat.tableDependsOn')}</th>
                   <th>{t('common.status')}</th>
+                  <th>{t('common.actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -845,13 +980,31 @@ export function ChatScreen({
                   return detail.tasks.map((task: TaskView) => {
                     const statusBadge = getTaskStatusBadge(task.status, t)
                     const depLabels = task.dependsOn.map((id) => titleById.get(id) ?? id)
+                    const spec = parseDeliverableSpec(task.deliverableSpec, task.title, task.assigneeRole)
                     return (
                       <tr key={task.id}>
                         <td>{task.title}</td>
+                        <td>
+                          <Badge tone="primary">
+                            {DELIVERABLE_ICON[spec.type]} {t(DELIVERABLE_LABEL_KEY[spec.type])}
+                          </Badge>
+                        </td>
                         <td>{task.assigneeName ?? task.assigneeRole ?? EMPTY_CELL}</td>
                         <td>{depLabels.length > 0 ? depLabels.join(', ') : EMPTY_CELL}</td>
                         <td>
                           <Badge tone={statusBadge.tone}>{statusBadge.label}</Badge>
+                        </td>
+                        <td>
+                          <Button
+                            small
+                            variant="secondary"
+                            onClick={() => {
+                              setPlanModalScope(null)
+                              setInspectTaskId(task.id)
+                            }}
+                          >
+                            {t('chat.inlineResult.viewFull')}
+                          </Button>
                         </td>
                       </tr>
                     )
@@ -1138,25 +1291,116 @@ export function ChatScreen({
                   )
                 ) : null}
 
-                {detail.messages.map((message: MessageView) => {
-                  const clarify = message.clarify
-                  const cardState = clarificationStates.get(message.id)
+                {(() => {
+                  let latestPlanMsgId: string | null = null
+                  let latestResultMsgId: string | null = null
+                  let hasFinalReport = false
+                  for (const msg of detail.messages) {
+                    const kind = readMessageMetaKind(msg.meta)
+                    if (kind === 'plan') latestPlanMsgId = msg.id
+                    if (kind === 'execution-summary' || kind === 'final-report') {
+                      latestResultMsgId = msg.id
+                    }
+                    if (kind === 'final-report') hasFinalReport = true
+                  }
+                  const hasCompletedOrIssueTask = detail.tasks.some((task) =>
+                    task.status === 'done' ||
+                    task.status === 'review' ||
+                    task.status === 'blocked' ||
+                    task.status === 'failed',
+                  )
+
                   return (
-                    <Fragment key={message.id}>
-                      <ChatMessage message={message} onSaveIdea={canManage ? openSaveIdeaDialog : undefined} />
-                      {clarify ? (
-                        <ClarificationCard
-                          clarify={clarify}
-                          disabled={(cardState?.disabled ?? false) || sending}
-                          dismissed={dismissedClarificationIds.has(message.id)}
-                          submittedAnswers={cardState?.submittedAnswers}
-                          onSubmit={(answers) => void submitClarificationAnswers(message.id, clarify, answers)}
-                          onSkip={() => skipClarificationCard(message.id)}
+                    <>
+                      {detail.messages.map((message: MessageView) => {
+                        const clarify = message.clarify
+                        const cardState = clarificationStates.get(message.id)
+                        return (
+                          <Fragment key={message.id}>
+                            <ChatMessage message={message} onSaveIdea={canManage ? openSaveIdeaDialog : undefined} />
+                            {clarify ? (
+                              <ClarificationCard
+                                clarify={clarify}
+                                disabled={(cardState?.disabled ?? false) || sending}
+                                dismissed={dismissedClarificationIds.has(message.id)}
+                                submittedAnswers={cardState?.submittedAnswers}
+                                onSubmit={(answers) => void submitClarificationAnswers(message.id, clarify, answers)}
+                                onSkip={() => skipClarificationCard(message.id)}
+                              />
+                            ) : null}
+                            {message.id === latestPlanMsgId && detail.tasks.length > 0 ? (
+                              <InlinePlanCard
+                                tasks={detail.tasks}
+                                canManage={canManage}
+                                isExecuting={isActivelyExecuting}
+                                runningStep={runningStep}
+                                onRunPlan={() => void runWorkflowStep('run')}
+                                onContinueEdit={() => focusComposerWithPrefix(t('chat.inlinePlan.editPrompt'))}
+                                onReplan={() => void runWorkflowStep('plan')}
+                                onInspectTask={(taskId) => setInspectTaskId(taskId)}
+                              />
+                            ) : null}
+                            {message.id === latestResultMsgId && !isActivelyExecuting && detail.tasks.length > 0 ? (
+                              <InlineDeliverablesCard
+                                companyId={companyId}
+                                conversationTitle={detail.conversation.title}
+                                tasks={detail.tasks}
+                                hasFinalReport={hasFinalReport}
+                                canManage={canManage}
+                                runningStep={runningStep}
+                                onInspectTask={(taskId) => setInspectTaskId(taskId)}
+                                onGenerateReport={() => void runWorkflowStep('report')}
+                                onRequestRevision={() => focusComposerWithPrefix(t('chat.inlineResult.revisionPrompt'))}
+                                onNavigate={onNavigate}
+                              />
+                            ) : null}
+                          </Fragment>
+                        )
+                      })}
+
+                      {/* Fallback plan card for legacy conversations planned before inline meta cards existed */}
+                      {!latestPlanMsgId && detail.tasks.length > 0 && !isActivelyExecuting && !hasCompletedOrIssueTask ? (
+                        <InlinePlanCard
+                          tasks={detail.tasks}
+                          canManage={canManage}
+                          isExecuting={isActivelyExecuting}
+                          runningStep={runningStep}
+                          onRunPlan={() => void runWorkflowStep('run')}
+                          onContinueEdit={() => focusComposerWithPrefix(t('chat.inlinePlan.editPrompt'))}
+                          onReplan={() => void runWorkflowStep('plan')}
+                          onInspectTask={(taskId) => setInspectTaskId(taskId)}
                         />
                       ) : null}
-                    </Fragment>
+
+                      {/* Live execution monitor shown whenever the AI team is actively executing */}
+                      {isActivelyExecuting && detail.tasks.length > 0 ? (
+                        <InlineExecutionCard
+                          tasks={detail.tasks}
+                          taskActivity={liveTaskActivity}
+                          roleActivity={liveRoleActivity}
+                          onInspectTask={(taskId) => setInspectTaskId(taskId)}
+                          onOpenOffice={onNavigate ? () => onNavigate('van-phong') : undefined}
+                        />
+                      ) : null}
+
+                      {/* Fallback deliverables hub for legacy completed conversations */}
+                      {!latestResultMsgId && !isActivelyExecuting && detail.tasks.length > 0 && hasCompletedOrIssueTask ? (
+                        <InlineDeliverablesCard
+                          companyId={companyId}
+                          conversationTitle={detail.conversation.title}
+                          tasks={detail.tasks}
+                          hasFinalReport={hasFinalReport}
+                          canManage={canManage}
+                          runningStep={runningStep}
+                          onInspectTask={(taskId) => setInspectTaskId(taskId)}
+                          onGenerateReport={() => void runWorkflowStep('report')}
+                          onRequestRevision={() => focusComposerWithPrefix(t('chat.inlineResult.revisionPrompt'))}
+                          onNavigate={onNavigate}
+                        />
+                      ) : null}
+                    </>
                   )
-                })}
+                })()}
 
                 {events.map((entry) => (
                   <div key={entry.id} className="su-kien">
@@ -1224,6 +1468,17 @@ export function ChatScreen({
           )}
         </div>
       </div>
+      <TaskResultModal
+        companyId={companyId}
+        taskId={inspectTaskId}
+        onClose={() => setInspectTaskId(null)}
+        onTaskUpdated={() => {
+          if (selectedConversationId) {
+            void loadConversationDetail(selectedConversationId, true).catch(() => undefined)
+          }
+        }}
+        onNavigate={onNavigate}
+      />
     </PageContainer>
   )
 }
@@ -1383,6 +1638,12 @@ export function describeStreamEvent(event: StreamEvent, t: Translate): string | 
       return data['verdict'] === 'pass' ? t('chat.event.reviewPassed') : t('chat.event.reviewNeedsFix')
     case 'report.created':
       return t('chat.event.reportCreated')
+    case 'execution.completed':
+      return t('chat.inlineExec.completed')
+    case 'execution.failed':
+      return t('chat.inlineExec.failed', {
+        error: String(data['error'] ?? t('chat.errorStep')),
+      })
     case 'brief.updated':
       return data['complete'] === true ? t('chat.event.briefComplete') : t('chat.event.briefIncomplete')
     case 'warning':
@@ -1392,6 +1653,13 @@ export function describeStreamEvent(event: StreamEvent, t: Translate): string | 
     default:
       return null
   }
+}
+
+/** Extract `meta.kind` discriminator from a persisted Leader message. */
+function readMessageMetaKind(meta: unknown): string | null {
+  if (typeof meta !== 'object' || meta === null) return null
+  const kind = (meta as { kind?: unknown }).kind
+  return typeof kind === 'string' && kind.length > 0 ? kind : null
 }
 
 /** Return localized label for a missing brief field, keeping unknown codes verbatim. */

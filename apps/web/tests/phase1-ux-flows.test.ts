@@ -21,6 +21,7 @@ const campaignLoop = read('../src/screens/CampaignLoop.tsx')
 const officeDrawer = read('../src/components/office/OfficeTaskDispatchDrawer.tsx')
 const tasksScreen = read('../src/screens/TasksScreen.tsx')
 const chatScreen = read('../src/screens/ChatScreen.tsx')
+const workflowStepper = read('../src/components/chat/WorkflowStepper.tsx')
 const clarifyCard = read('../src/components/ClarificationCard.tsx')
 const settingsScreen = read('../src/screens/SettingsScreen.tsx')
 const teamScreen = read('../src/screens/AgentTeamScreen.tsx')
@@ -54,7 +55,8 @@ describe('Phase 1 — Day-0 Onboarding & Dashboard Readiness', () => {
 
 describe('Phase 1 — Chat BriefGate, ClarificationCard, AI Office & Tasks Re-Run', () => {
   it('locks Plan while BriefGate is incomplete and dismisses ClarificationCard without sending an LLM turn', () => {
-    expect(chatScreen).toContain('disabled={!detail.conversation.briefComplete || runningStep !== null}')
+    expect(workflowStepper).toContain('disabled={!conversation.briefComplete || runningStep !== null}')
+    expect(chatScreen).toContain('<WorkflowStepper')
     expect(chatScreen).toContain('dismissedClarificationIds')
     expect(chatScreen).toContain('chat.openTasks')
     expect(chatScreen).toContain('chat.openWorkflow')

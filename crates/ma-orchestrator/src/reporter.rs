@@ -11,6 +11,7 @@ use serde_json::json;
 use ma_core::{now_iso, AppResult};
 use ma_db::Repos;
 
+use crate::deliverables::infer_deliverable_type;
 use crate::dispatcher::{DispatchSummary, TaskOutcome};
 use crate::review::ReviewDecision;
 
@@ -240,9 +241,12 @@ fn outcome_sections(outcomes: &[TaskOutcome]) -> Vec<String> {
             "blocked" => "⏸️",
             _ => "❌",
         };
+        let dtype = infer_deliverable_type(None, &outcome.title, &outcome.assignee_role, "");
         blocks.push(format!(
-            "### {badge} {} — {}",
-            outcome.title, outcome.assignee_role
+            "### {badge} {} — {} · _{}_",
+            outcome.title,
+            outcome.assignee_role,
+            dtype.label_vi()
         ));
         let body = outcome.result_md.trim();
         blocks.push(if body.is_empty() {

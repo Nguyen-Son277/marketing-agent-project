@@ -98,7 +98,8 @@ async fn desk_detail(
 ) -> ApiResult<impl IntoResponse> {
     let user = require_auth_user(&ext, &headers)?;
     let _member_role = require_membership(&state.repos, &company_id, &user, &headers)?;
-    let data = get_agent_desk_detail(&company_id, &role, &state.repos)
+    let active_runs = state.events.company_activity(&company_id);
+    let data = get_agent_desk_detail(&company_id, &role, &state.repos, &active_runs)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     Ok(Json(data))
 }
@@ -286,7 +287,8 @@ async fn dispatch_task(
         .collect();
     let task_json = task_view(&state.repos, &task, &defs_by_id, &presets_by_def)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
-    let desk = get_agent_desk_detail(&company_id, &def.role, &state.repos)
+    let active_runs = state.events.company_activity(&company_id);
+    let desk = get_agent_desk_detail(&company_id, &def.role, &state.repos, &active_runs)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let agent_state = desk.get("agent").cloned().unwrap_or(json!({}));
 

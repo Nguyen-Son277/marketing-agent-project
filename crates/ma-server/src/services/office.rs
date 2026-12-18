@@ -263,7 +263,13 @@ struct DerivedActivity {
     action_en: String,
 }
 
-fn derive_activity(task: Option<&TaskRecord>, enabled: bool) -> DerivedActivity {
+fn derive_activity(
+    task: Option<&TaskRecord>,
+    queued_task: Option<&TaskRecord>,
+    live_run: Option<&WorkflowActiveRun>,
+    task_by_id: &HashMap<String, &TaskRecord>,
+    enabled: bool,
+) -> DerivedActivity {
     if !enabled {
         return DerivedActivity {
             status: "offline",
@@ -273,65 +279,131 @@ fn derive_activity(task: Option<&TaskRecord>, enabled: bool) -> DerivedActivity 
             action_en: "Offline".to_string(),
         };
     }
-    let Some(t) = task else {
+
+    // 1. Live in-process LLM/tool execution always takes precedence so users see what is running right now.
+    if let Some(run) = live_run {
+        let run_task_title = run
+            .task_id
+            .as_deref()
+            .and_then(|tid| task_by_id.get(tid))
+            .map(|t| t.title.as_str())
+            .or_else(|| task.map(|t| t.title.as_str()));
+        let live_tool = run.tools.first().map(|t| t.name.as_str());
+        let (action_vi, action_en) = match (run_task_title, live_tool) {
+            (Some(title), Some(tool)) => (
+                format!("Đang làm: {title} · gọi {tool}"),
+                format!("Working on: {title} · running {tool}"),
+            ),
+            (Some(title), None) => (
+                format!("Đang thực thi: {title}"),
+                format!("Working on: {title}"),
+            ),
+            (None, Some(tool)) => (
+                format!("Đang chạy công cụ: {tool}"),
+                format!("Running tool: {tool}"),
+            ),
+            (None, None) => (
+                "Đang xử lý yêu cầu AI…".to_string(),
+                "Processing AI request…".to_string(),
+            ),
+        };
+        return DerivedActivity {
+            status: "working",
+            activity_state: "typing",
+            screen_mode: "active",
+            action_vi,
+            action_en,
+        };
+    }
+
+    // 2. Persisted active task states (strictly excluding unstarted `assigned` tasks from "working").
+    if let Some(t) = task {
+        return match t.status.as_str() {
+            "in_progress" => DerivedActivity {
+                status: "working",
+                activity_state: "typing",
+                screen_mode: "active",
+                action_vi: format!("Đang thực thi: {}", t.title),
+                action_en: format!("Working on: {}", t.title),
+            },
+            "review" => DerivedActivity {
+                status: "reviewing",
+                activity_state: "inspecting",
+                screen_mode: "active",
+                action_vi: format!("Chờ bạn duyệt: {}", t.title),
+                action_en: format!("Awaiting your review: {}", t.title),
+            },
+            "blocked" => DerivedActivity {
+                status: "blocked",
+                activity_state: "calling",
+                screen_mode: "error",
+                action_vi: format!("Đang bị chặn: {}", t.title),
+                action_en: format!("Blocked: {}", t.title),
+            },
+            _ => DerivedActivity {
+                status: "idle",
+                activity_state: "idle",
+                screen_mode: "idle",
+                action_vi: "Sẵn sàng nhận việc".to_string(),
+                action_en: "Ready for assignments".to_string(),
+            },
+        };
+    }
+
+    // 3. Unstarted planned (`assigned`) tasks show as ready/idle with a clear queued hint instead of fake "working".
+    if let Some(q) = queued_task {
         return DerivedActivity {
             status: "idle",
             activity_state: "idle",
             screen_mode: "idle",
-            action_vi: "Sẵn sàng nhận việc".to_string(),
-            action_en: "Ready for assignments".to_string(),
+            action_vi: format!("Chờ chạy kế hoạch: {}", q.title),
+            action_en: format!("Queued for execution: {}", q.title),
         };
-    };
-    match t.status.as_str() {
-        "in_progress" => DerivedActivity {
-            status: "working",
-            activity_state: "typing",
-            screen_mode: "active",
-            action_vi: format!("Đang thực hiện: {}", t.title),
-            action_en: format!("Working on: {}", t.title),
-        },
-        "review" => DerivedActivity {
-            status: "reviewing",
-            activity_state: "inspecting",
-            screen_mode: "active",
-            action_vi: format!("Chờ duyệt: {}", t.title),
-            action_en: format!("In review: {}", t.title),
-        },
-        "blocked" => DerivedActivity {
-            status: "blocked",
-            activity_state: "calling",
-            screen_mode: "error",
-            action_vi: format!("Đang bị chặn: {}", t.title),
-            action_en: format!("Blocked: {}", t.title),
-        },
-        "assigned" => DerivedActivity {
-            status: "working",
-            activity_state: "reading",
-            screen_mode: "active",
-            action_vi: format!("Đã nhận việc: {}", t.title),
-            action_en: format!("Assigned: {}", t.title),
-        },
-        _ => DerivedActivity {
-            status: "idle",
-            activity_state: "idle",
-            screen_mode: "idle",
-            action_vi: "Sẵn sàng nhận việc".to_string(),
-            action_en: "Ready for assignments".to_string(),
-        },
+    }
+
+    DerivedActivity {
+        status: "idle",
+        activity_state: "idle",
+        screen_mode: "idle",
+        action_vi: "Sẵn sàng nhận việc".to_string(),
+        action_en: "Ready for assignments".to_string(),
     }
 }
 
 fn active_task_for_agent<'a>(tasks: &'a [TaskRecord], def_id: &str) -> Option<&'a TaskRecord> {
+    let priority = |status: &str| -> u8 {
+        match status {
+            "in_progress" => 3,
+            "blocked" => 2,
+            "review" => 1,
+            _ => 0,
+        }
+    };
     tasks
         .iter()
         .filter(|t| {
             t.assignee_agent_def_id.as_deref() == Some(def_id)
-                && matches!(
-                    t.status.as_str(),
-                    "assigned" | "in_progress" | "review" | "blocked"
-                )
+                && matches!(t.status.as_str(), "in_progress" | "review" | "blocked")
         })
+        .max_by(|a, b| {
+            priority(&a.status)
+                .cmp(&priority(&b.status))
+                .then_with(|| a.updated_at.cmp(&b.updated_at))
+        })
+}
+
+fn queued_task_for_agent<'a>(tasks: &'a [TaskRecord], def_id: &str) -> Option<&'a TaskRecord> {
+    tasks
+        .iter()
+        .filter(|t| t.assignee_agent_def_id.as_deref() == Some(def_id) && t.status == "assigned")
         .max_by(|a, b| a.updated_at.cmp(&b.updated_at))
+}
+
+fn live_run_for_role<'a>(
+    active_runs: &'a [WorkflowActiveRun],
+    role: &str,
+) -> Option<&'a WorkflowActiveRun> {
+    active_runs.iter().find(|run| run.agent_role == role)
 }
 
 fn resolve_persona(def: &AgentDefRecord, preset: Option<&AgentPresetRecord>) -> String {
@@ -357,7 +429,9 @@ pub fn get_office_overview(
         .into_iter()
         .map(|p| (p.agent_def_id.clone(), p))
         .collect();
-    let tasks = repos.work.list_tasks(company_id, None, None, 100)?;
+    let tasks = repos.work.list_tasks(company_id, None, None, 200)?;
+    let task_by_id: HashMap<String, &TaskRecord> =
+        tasks.iter().map(|t| (t.id.clone(), t)).collect();
     let today = vietnam_date();
     let usage = repos
         .accounting
@@ -372,8 +446,10 @@ pub fn get_office_overview(
         let preset = preset_by_def.get(&def.id);
         let room = room_for_role(&def.role);
         let task = active_task_for_agent(&tasks, &def.id);
+        let queued = queued_task_for_agent(&tasks, &def.id);
+        let live_run = live_run_for_role(&active_runs, &def.role);
         let enabled = preset.map(|p| p.enabled).unwrap_or(false);
-        let activity = derive_activity(task, enabled);
+        let activity = derive_activity(task, queued, live_run, &task_by_id, enabled);
         let tokens: i64 = usage
             .iter()
             .filter(|u| u.agent_def_id == def.id)
@@ -396,9 +472,20 @@ pub fn get_office_overview(
             .and_then(|p| p.model_fk.as_deref())
             .and_then(|fk| repos.llm.find_model(fk).ok().flatten())
             .map(|m| m.label);
-        let active_tools = preset
+        let configured_tools = preset
             .map(|p| repos.team.list_preset_tool_names(&p.id).unwrap_or_default())
             .unwrap_or_default();
+        // `activeTools` strictly reflects tools executing right now in an active run (never static grants).
+        let live_tools: Vec<String> = live_run
+            .map(|r| r.tools.iter().map(|t| t.name.clone()).collect())
+            .unwrap_or_default();
+        let current_task_id = live_run
+            .and_then(|r| r.task_id.as_deref())
+            .or_else(|| task.map(|t| t.id.as_str()));
+        let current_task_title = current_task_id
+            .and_then(|tid| task_by_id.get(tid))
+            .map(|t| t.title.as_str())
+            .or_else(|| task.map(|t| t.title.as_str()));
 
         if enabled {
             enabled_count += 1;
@@ -423,12 +510,15 @@ pub fn get_office_overview(
             "status": activity.status,
             "activityState": activity.activity_state,
             "screenMode": activity.screen_mode,
-            "currentTaskId": task.map(|t| &t.id),
-            "currentTaskTitle": task.map(|t| &t.title),
+            "currentTaskId": current_task_id,
+            "currentTaskTitle": current_task_title,
+            "queuedTaskId": queued.map(|t| &t.id),
+            "queuedTaskTitle": queued.map(|t| &t.title),
             "currentActionVi": activity.action_vi,
             "currentActionEn": activity.action_en,
             "workstation": workstation_json(&def.role),
-            "activeTools": active_tools,
+            "activeTools": live_tools,
+            "configuredTools": configured_tools,
             "preset": preset,
             "deskPosition": {
                 "x": room.grid_x + room.width / 2,
@@ -464,6 +554,7 @@ pub fn get_office_overview(
             if !AGENT_ROLES.contains(&from.as_str()) || !AGENT_ROLES.contains(&to.as_str()) {
                 return None;
             }
+            let linked_task = m.task_id.as_deref().and_then(|tid| task_by_id.get(tid));
             Some(json!({
                 "messageId": m.id,
                 "createdAt": m.created_at,
@@ -471,6 +562,8 @@ pub fn get_office_overview(
                 "to": to,
                 "kind": m.kind,
                 "taskId": m.task_id,
+                "taskTitle": linked_task.map(|t| &t.title),
+                "taskStatus": linked_task.map(|t| &t.status),
             }))
         })
         .collect();
@@ -501,13 +594,20 @@ pub fn get_office_overview(
 }
 
 /// Assembles `OfficeAgentDeskResponse` for `GET /api/companies/:companyId/office/desks/:role`.
-pub fn get_agent_desk_detail(company_id: &str, role: &str, repos: &Repos) -> AppResult<Value> {
+pub fn get_agent_desk_detail(
+    company_id: &str,
+    role: &str,
+    repos: &Repos,
+    active_runs: &[WorkflowActiveRun],
+) -> AppResult<Value> {
     let def = repos
         .team
         .find_agent_def_by_role(role)?
         .ok_or_else(|| AppError::not_found("Agent role not found."))?;
     let preset = repos.team.find_preset(company_id, &def.id)?;
     let tasks = repos.work.list_tasks(company_id, None, None, 500)?;
+    let task_by_id: HashMap<String, &TaskRecord> =
+        tasks.iter().map(|t| (t.id.clone(), t)).collect();
     let related_task_ids: HashSet<String> = tasks
         .iter()
         .filter(|t| t.assignee_agent_def_id.as_deref() == Some(def.id.as_str()))
@@ -524,18 +624,20 @@ pub fn get_agent_desk_detail(company_id: &str, role: &str, repos: &Repos) -> App
                 .map(|tid| related_task_ids.contains(tid))
                 .unwrap_or(false)
         })
-        .take(5)
+        .take(8)
         .collect();
 
     let refs = [def.id.as_str(), def.role.as_str()];
     let related_messages = repos
         .work
-        .list_recent_agent_messages(company_id, Some(&refs), 10)?;
+        .list_recent_agent_messages(company_id, Some(&refs), 15)?;
 
     let room = room_for_role(&def.role);
     let task = active_task_for_agent(&tasks, &def.id);
+    let queued = queued_task_for_agent(&tasks, &def.id);
+    let live_run = live_run_for_role(active_runs, &def.role);
     let enabled = preset.as_ref().map(|p| p.enabled).unwrap_or(false);
-    let activity = derive_activity(task, enabled);
+    let activity = derive_activity(task, queued, live_run, &task_by_id, enabled);
     let today = vietnam_date();
     let usage = repos
         .accounting
@@ -608,6 +710,17 @@ pub fn get_agent_desk_detail(company_id: &str, role: &str, repos: &Repos) -> App
         .collect();
     let ws = workstation_json(&def.role);
 
+    let live_tools: Vec<String> = live_run
+        .map(|r| r.tools.iter().map(|t| t.name.clone()).collect())
+        .unwrap_or_default();
+    let current_task_id = live_run
+        .and_then(|r| r.task_id.as_deref())
+        .or_else(|| task.map(|t| t.id.as_str()));
+    let current_task_title = current_task_id
+        .and_then(|tid| task_by_id.get(tid))
+        .map(|t| t.title.as_str())
+        .or_else(|| task.map(|t| t.title.as_str()));
+
     let agent_state = json!({
         "id": def.id,
         "agentDefId": def.id,
@@ -623,8 +736,10 @@ pub fn get_agent_desk_detail(company_id: &str, role: &str, repos: &Repos) -> App
         "status": activity.status,
         "activityState": activity.activity_state,
         "screenMode": activity.screen_mode,
-        "currentTaskId": task.map(|t| &t.id),
-        "currentTaskTitle": task.map(|t| &t.title),
+        "currentTaskId": current_task_id,
+        "currentTaskTitle": current_task_title,
+        "queuedTaskId": queued.map(|t| &t.id),
+        "queuedTaskTitle": queued.map(|t| &t.title),
         "currentActionVi": activity.action_vi,
         "currentActionEn": activity.action_en,
         "deskPosition": {
@@ -639,17 +754,50 @@ pub fn get_agent_desk_detail(company_id: &str, role: &str, repos: &Repos) -> App
             "tokensUsedToday": tokens,
             "costUsdToday": cost_usd
         },
-        "activeTools": tools,
+        "activeTools": live_tools,
+        "configuredTools": tools,
     });
+
+    let mut agent_tasks: Vec<&TaskRecord> = tasks
+        .iter()
+        .filter(|t| t.assignee_agent_def_id.as_deref() == Some(def.id.as_str()))
+        .collect();
+    agent_tasks.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    let recent_tasks: Vec<Value> = agent_tasks
+        .into_iter()
+        .take(10)
+        .map(|t| {
+            let preview = t
+                .result_md
+                .as_deref()
+                .map(|s| ma_core::truncate_str(s.trim(), 200))
+                .filter(|s| !s.is_empty());
+            json!({
+                "id": t.id,
+                "title": t.title,
+                "status": t.status,
+                "deliverableSpec": t.deliverable_spec,
+                "hasResult": preview.is_some(),
+                "resultPreview": preview,
+                "updatedAt": t.updated_at,
+            })
+        })
+        .collect();
 
     let recent_artifacts: Vec<Value> = artifacts
         .iter()
         .map(|a| {
+            let preview = a
+                .content
+                .as_deref()
+                .map(|s| ma_core::truncate_str(s.trim(), 220))
+                .filter(|s| !s.is_empty());
             json!({
                 "id": a.id,
                 "taskId": a.task_id,
                 "name": a.name,
                 "kind": a.kind,
+                "contentPreview": preview,
                 "createdAt": a.created_at,
             })
         })
@@ -657,8 +805,13 @@ pub fn get_agent_desk_detail(company_id: &str, role: &str, repos: &Repos) -> App
     let recent_messages: Vec<Value> = related_messages
         .iter()
         .map(|m| {
+            let linked_task = m.task_id.as_deref().and_then(|tid| task_by_id.get(tid));
             json!({
                 "id": m.id,
+                "taskId": m.task_id,
+                "taskTitle": linked_task.map(|t| &t.title),
+                "taskStatus": linked_task.map(|t| &t.status),
+                "kind": m.kind,
                 "fromAgent": m.from_agent,
                 "toAgent": m.to_agent,
                 "contentMd": m.content_md,
@@ -676,6 +829,7 @@ pub fn get_agent_desk_detail(company_id: &str, role: &str, repos: &Repos) -> App
         "knowledgeAccess": knowledge_access,
         "artifacts": artifacts,
         "messages": related_messages,
+        "recentTasks": recent_tasks,
         "recentArtifacts": recent_artifacts,
         "recentMessages": recent_messages,
         "knowledge": knowledge,

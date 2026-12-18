@@ -228,6 +228,29 @@ impl WorkRepo {
         })
     }
 
+    /// Removes unstarted planned tasks (`draft` or `assigned` with no recorded output)
+    /// belonging to `(company_id, conversation_id)` so re-planning replaces them cleanly
+    /// without duplicating rows or touching tasks that already ran.
+    pub fn delete_unstarted_tasks_for_conversation(
+        &self,
+        company_id: &str,
+        conversation_id: &str,
+    ) -> AppResult<usize> {
+        self.db.with_conn(|conn| {
+            let deleted = conn
+                .execute(
+                    "DELETE FROM tasks
+                      WHERE company_id = ?1
+                        AND conversation_id = ?2
+                        AND status IN ('draft', 'assigned')
+                        AND (result_md IS NULL OR TRIM(result_md) = '')",
+                    params![company_id, conversation_id],
+                )
+                .map_err(map_sqlite_err)?;
+            Ok(deleted)
+        })
+    }
+
     /* ------------------------------------------------------------ messages */
 
     /// Appends a message to a conversation and bumps `conversations.updated_at`.

@@ -23,6 +23,7 @@ use ma_llm::{LlmMessage, OrchestratorLimits};
 use ma_runtime::{run_agent, AgentRunInput, AgentRunResult};
 use ma_tools::ToolRegistry;
 
+use crate::deliverables::{deliverable_prompt_template, DeliverableSpec};
 use crate::events::EventBus;
 use crate::planner::PlanResult;
 
@@ -362,7 +363,7 @@ pub async fn execute_single_task(
         }
     };
 
-    let mut prompt = build_task_brief(repos, company_id, task_id, title);
+    let mut prompt = build_task_brief(repos, company_id, task_id, title, assignee_role);
     if let Some(dep_ctx) = compose_dependency_context(dependency_outcomes) {
         prompt.push_str("\n\n## Upstream Task Results\n");
         prompt.push_str(&dep_ctx);
@@ -577,18 +578,20 @@ fn build_task_brief(
     company_id: &str,
     task_id: Option<&str>,
     fallback_title: &str,
+    assignee_role: &str,
 ) -> String {
     let Some(tid) = task_id else {
-        return fallback_title.to_string();
+        let spec = DeliverableSpec::parse(None, fallback_title, assignee_role);
+        return format!("{fallback_title}\n\n{}", deliverable_prompt_template(&spec));
     };
     let Ok(Some(task)) = repos.work.find_task(company_id, tid) else {
-        return fallback_title.to_string();
+        let spec = DeliverableSpec::parse(None, fallback_title, assignee_role);
+        return format!("{fallback_title}\n\n{}", deliverable_prompt_template(&spec));
     };
+    let spec = DeliverableSpec::parse(task.deliverable_spec.as_deref(), &task.title, assignee_role);
     let mut parts = vec![format!("### {}", task.title), String::new(), task.brief_md];
-    if let Some(spec) = task.deliverable_spec.filter(|s| !s.trim().is_empty()) {
-        parts.push(String::new());
-        parts.push(format!("**Deliverable specification:** {spec}"));
-    }
+    parts.push(String::new());
+    parts.push(deliverable_prompt_template(&spec));
     if let Some(dl) = task.deadline.filter(|s| !s.trim().is_empty()) {
         parts.push(String::new());
         parts.push(format!("**Deadline:** {dl}"));

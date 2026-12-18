@@ -879,4 +879,143 @@ mod tests {
         assert!(!item.body.contains("Beta secret launch"));
         assert!(item.body.starts_with("SEO Technical:"));
     }
+
+    #[test]
+    fn migration_0039_backfills_legacy_agent_notification_links_cleanly() {
+        let tmp = std::env::temp_dir().join(format!("ma-notif-0039-{}.db", new_id()));
+        let db_path = tmp.to_string_lossy().to_string();
+        let secret = "test-secret-key-at-least-16-chars";
+
+        let (company_id, user_id, task_id, conv_id) = {
+            let repos = Repos::open(&db_path, secret).unwrap();
+            let user = repos
+                .auth
+                .create_user(CreateUserInput {
+                    email: "backfill@notif.test".into(),
+                    password: "password-long-123".into(),
+                    name: "Owner".into(),
+                    is_admin: false,
+                    approval_status: "approved".into(),
+                    account_type: "user".into(),
+                    must_change_password: false,
+                })
+                .unwrap();
+            let co = repos.auth.create_company("Backfill Co", &user.id).unwrap();
+            let agent_id = new_id();
+            repos
+                .db
+                .with_conn(|conn| {
+                    conn.execute(
+                        "INSERT INTO agent_defs (id, role, name, description, system_prompt, created_at)
+                         VALUES (?1, 'market-research', 'Market Research', '', 'p', ?2)",
+                        params![agent_id, now_iso()],
+                    )
+                    .unwrap();
+                    Ok(())
+                })
+                .unwrap();
+            let t = repos
+                .work
+                .create_task(CreateTaskInput {
+                    company_id: co.id.clone(),
+                    conversation_id: None,
+                    parent_task_id: None,
+                    title: "Legacy task".into(),
+                    brief_md: "brief".into(),
+                    assignee_agent_def_id: Some(agent_id.clone()),
+                    status: Some("done".into()),
+                    priority: 2,
+                    deadline: None,
+                    deliverable_spec: None,
+                })
+                .unwrap();
+            let c = repos
+                .work
+                .create_conversation(&co.id, &user.id, "Legacy conv", "vi")
+                .unwrap();
+            let r_task = repos
+                .accounting
+                .open_run(&co.id, Some(&t.id), None, &agent_id, None, None)
+                .unwrap();
+            let r_conv = repos
+                .accounting
+                .open_run(&co.id, None, Some(&c.id), &agent_id, None, None)
+                .unwrap();
+            let r_solo = repos
+                .accounting
+                .open_run(&co.id, None, None, &agent_id, None, None)
+                .unwrap();
+
+            // Simulate pre-0039 persisted rows with legacy `/chi-phi` links and remove migration marker.
+            repos
+                .db
+                .with_conn(|conn| {
+                    let ts_task = "2026-12-18T01:40:00.001Z";
+                    let ts_conv = "2026-12-18T01:41:00.002Z";
+                    let ts_solo = "2026-12-18T01:42:00.003Z";
+                    let ts_budget = "2026-12-18T01:43:00.004Z";
+                    for (dedupe, ts, kind, sev) in [
+                        (format!("run:{}:terminal", r_task.id), ts_task, "agent_success", "info"),
+                        (format!("run:{}:terminal", r_conv.id), ts_conv, "agent_failure", "error"),
+                        (format!("run:{}:terminal", r_solo.id), ts_solo, "agent_success", "info"),
+                        ("budget:daily:2026-12-18:10:80".to_string(), ts_budget, "budget_warning", "warning"),
+                    ] {
+                        conn.execute(
+                            "INSERT INTO notification_events (company_id, dedupe_key, created_at) VALUES (?1, ?2, ?3)",
+                            params![co.id, dedupe, ts],
+                        )
+                        .unwrap();
+                        conn.execute(
+                            "INSERT INTO notifications (id, company_id, user_id, type, severity, created_at, title, body, link)
+                             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'T', 'B', '/chi-phi')",
+                            params![new_id(), co.id, user.id, kind, sev, ts],
+                        )
+                        .unwrap();
+                    }
+                    conn.execute(
+                        "DELETE FROM schema_migrations WHERE id = '0039_backfill_agent_notification_links'",
+                        [],
+                    )
+                    .unwrap();
+                    Ok(())
+                })
+                .unwrap();
+            (co.id, user.id, t.id, c.id)
+        };
+
+        // Reopen DB to apply migration 0039 cleanly.
+        {
+            let repos = Repos::open(&db_path, secret).unwrap();
+            let (items, _) = repos
+                .notifications
+                .list(&company_id, &user_id, 20, None)
+                .unwrap();
+            let by_ts: std::collections::HashMap<String, Option<String>> = items
+                .into_iter()
+                .map(|item| (item.created_at, item.link))
+                .collect();
+            assert_eq!(
+                by_ts
+                    .get("2026-12-18T01:40:00.001Z")
+                    .and_then(|v| v.as_deref()),
+                Some(format!("/cong-viec?task={task_id}").as_str())
+            );
+            assert_eq!(
+                by_ts
+                    .get("2026-12-18T01:41:00.002Z")
+                    .and_then(|v| v.as_deref()),
+                Some(format!("/trao-doi?conversation={conv_id}").as_str())
+            );
+            assert_eq!(by_ts.get("2026-12-18T01:42:00.003Z"), Some(&None));
+            // Budget notifications must stay on `/chi-phi`.
+            assert_eq!(
+                by_ts
+                    .get("2026-12-18T01:43:00.004Z")
+                    .and_then(|v| v.as_deref()),
+                Some("/chi-phi")
+            );
+        }
+
+        let _ = std::fs::remove_file(&tmp);
+    }
 }

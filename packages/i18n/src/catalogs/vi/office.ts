@@ -154,4 +154,11 @@ export const vi_office = {
   'office.workflow.edge.reply': 'Phản hồi',
   'office.workflow.edge.blocker': 'Báo chặn',
   'office.workflow.edge.handoff': 'Bàn giao',
+  'office.workflow.queuedTask': 'Chờ chạy: {{title}}',
+  'office.workflow.viewResult': 'Xem kết quả',
+  'office.desk.recentTasks': 'Công việc gần đây',
+  'office.desk.noTasks': 'Chưa có công việc nào được giao cho nhân viên này.',
+  'office.desk.viewTaskResult': 'Xem kết quả',
+  'office.desk.viewTaskDetail': 'Xem công việc',
+  'office.desk.currentActivity': 'Hoạt động hiện tại',
 } as const
