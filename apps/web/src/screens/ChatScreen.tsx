@@ -33,7 +33,7 @@ import { api, ApiError, openConversationStream, type StreamEvent } from '../lib/
 import { consumeChatPrefill, consumeChatPrefillMode } from '../lib/handoff.ts'
 import { useI18n } from '../lib/i18n.tsx'
 import { useSession } from '../lib/session.tsx'
-import { navigateTo } from '../lib/router.ts'
+import { getRouteSearchParams, getRouteSlug, navigateTo, subscribeNavigation } from '../lib/router.ts'
 import type { RouteId } from '../Shell.tsx'
 import { ChatComposer } from '../components/ChatComposer.tsx'
 import { acquireChatSend } from '../lib/chat-composer.ts'
@@ -101,6 +101,23 @@ interface ClarificationCardState {
   readonly submittedAnswers?: ClarificationAnswer[]
   /** True when superseded by a later user turn so duplicate submissions are blocked. */
   readonly disabled: boolean
+}
+
+/**
+ * Read a `/trao-doi?conversation=ID` deep link (emitted by agent notifications).
+ * Returns `null` when not on the chat route or when no conversation is requested.
+ */
+function readConversationParam(): string | null {
+  if (getRouteSlug() !== 'trao-doi') return null
+  const id = getRouteSearchParams().get('conversation')
+  return id && id.length > 0 ? id : null
+}
+
+/** Drop the one-shot `?conversation=` param so reloads fall back to normal selection. */
+function clearConversationParam(): void {
+  if (getRouteSlug() === 'trao-doi' && getRouteSearchParams().has('conversation')) {
+    navigateTo('/trao-doi', { replace: true, skipLeaveGuard: true })
+  }
 }
 
 /** Interactive Leader chat screen with conversation drawer, plan modal, and live stream. */
@@ -209,7 +226,7 @@ export function ChatScreen({
     requestAnimationFrame(() => composerRef.current?.focus())
   }, [companyId])
 
-  /** Load company conversations and select the newest conversation by default. */
+  /** Load company conversations; honour a `?conversation=` deep link, else select the newest. */
   useEffect(() => {
     let cancelled = false
     setLoading(true)
@@ -221,7 +238,11 @@ export function ChatScreen({
         const result = await api.conversations(companyId)
         if (cancelled) return
         setConversations(result.conversations)
-        setSelectedConversationId((current) => current ?? result.conversations[0]?.id ?? null)
+        // Only select ids from this company's own list, so a foreign id can never be opened.
+        const requested = readConversationParam()
+        const deepLinked = requested && result.conversations.some((item) => item.id === requested) ? requested : null
+        setSelectedConversationId((current) => deepLinked ?? current ?? result.conversations[0]?.id ?? null)
+        clearConversationParam()
       } catch (cause) {
         if (!cancelled) setError(cause instanceof ApiError ? cause.message : t('chat.errorLoadList'))
       } finally {
@@ -232,6 +253,33 @@ export function ChatScreen({
       cancelled = true
     }
   }, [companyId, t])
+
+  /** Follow notification deep links while already on `/trao-doi` (no remount happens). */
+  useEffect(() => {
+    let active = true
+    const unsubscribe = subscribeNavigation(() => {
+      const requested = readConversationParam()
+      if (!requested) return
+      void (async () => {
+        try {
+          const result = await api.conversations(companyId)
+          if (!active) return
+          setConversations(result.conversations)
+          if (result.conversations.some((item) => item.id === requested)) {
+            setSelectedConversationId(requested)
+          }
+        } catch {
+          // Keep the current selection if the list cannot be refreshed.
+        } finally {
+          if (active) clearConversationParam()
+        }
+      })()
+    })
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [companyId])
 
   /** Reset local card answers and plan modal whenever the company or conversation changes. */
   useEffect(() => {

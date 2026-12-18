@@ -386,20 +386,46 @@ impl NotificationsRepo {
     }
 
     /// Emits terminal run notifications when an agent run finishes.
+    ///
+    /// Success and failure notifications deep-link to the run's owning task
+    /// (`/cong-viec?task=…`) or conversation (`/trao-doi?conversation=…`);
+    /// standalone runs carry no link. Budget stops keep linking to the costs screen.
     pub fn observe_run_finished(&self, run: &RunRecord) -> AppResult<()> {
-        let label: String = self
-            .db
-            .with_conn(|conn| {
-                conn.query_row(
+        let (label, task_title): (String, Option<String>) = self.db.with_conn(|conn| {
+            let label: Option<String> = conn
+                .query_row(
                     "SELECT name FROM agent_defs WHERE id = ?1",
                     [run.agent_def_id.as_str()],
                     |r| r.get(0),
                 )
                 .optional()
-                .map_err(map_sqlite_err)
-            })?
-            .unwrap_or_else(|| run.agent_def_id.clone());
+                .map_err(map_sqlite_err)?;
+            let task_title: Option<String> = match run.task_id.as_deref() {
+                Some(task_id) => conn
+                    .query_row(
+                        "SELECT title FROM tasks WHERE company_id = ?1 AND id = ?2",
+                        params![run.company_id, task_id],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(map_sqlite_err)?,
+                None => None,
+            };
+            Ok((
+                label.unwrap_or_else(|| run.agent_def_id.clone()),
+                task_title,
+            ))
+        })?;
 
+        let subject = match task_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            Some(title) => format!("{label} — \"{title}\""),
+            None => label,
+        };
+        let detail_link = run_detail_link(run);
         let dedupe = format!("run:{}:terminal", run.id);
         match run.status.as_str() {
             "succeeded" => self.emit(
@@ -409,8 +435,8 @@ impl NotificationsRepo {
                 "agent_success",
                 "info",
                 "Agent completed / Agent hoàn tất",
-                &format!("{label}: An agent run completed successfully. / Một lượt chạy agent đã hoàn tất."),
-                Some("/chi-phi"),
+                &format!("{subject}: An agent run completed successfully. / Một lượt chạy agent đã hoàn tất."),
+                detail_link.as_deref(),
             ),
             "budget_exceeded" => self.emit(
                 &run.company_id,
@@ -419,7 +445,7 @@ impl NotificationsRepo {
                 "budget_exceeded",
                 "error",
                 "Budget stopped run / Dừng do ngân sách",
-                &format!("{label}: This run stopped at an operating cost limit. / Lượt chạy đã dừng do giới hạn chi phí."),
+                &format!("{subject}: This run stopped at an operating cost limit. / Lượt chạy đã dừng do giới hạn chi phí."),
                 Some("/chi-phi"),
             ),
             "failed" => self.emit(
@@ -429,8 +455,8 @@ impl NotificationsRepo {
                 "agent_failure",
                 "error",
                 "Agent needs attention / Agent cần kiểm tra",
-                &format!("{label}: An agent run did not complete successfully. Check the run history. / Lượt chạy chưa hoàn tất thành công. Hãy kiểm tra lịch sử."),
-                Some("/chi-phi"),
+                &format!("{subject}: An agent run did not complete successfully. Check the run history. / Lượt chạy chưa hoàn tất thành công. Hãy kiểm tra lịch sử."),
+                detail_link.as_deref(),
             ),
             _ => Ok(()),
         }
@@ -630,4 +656,227 @@ fn row_to_item(r: &rusqlite::Row<'_>) -> rusqlite::Result<NotificationItem> {
         body: r.get(6)?,
         link: r.get(7)?,
     })
+}
+
+/// Resolves the most specific in-app destination for a finished agent run.
+///
+/// Prefers the owning task (`/cong-viec?task=…`), then the owning conversation
+/// (`/trao-doi?conversation=…`). Standalone runs (ideas generation, email
+/// analysis, skill trials) return `None`, so the notification carries no link.
+fn run_detail_link(run: &RunRecord) -> Option<String> {
+    if let Some(task_id) = run.task_id.as_deref().filter(|id| !id.is_empty()) {
+        return Some(format!("/cong-viec?task={task_id}"));
+    }
+    run.conversation_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .map(|conv_id| format!("/trao-doi?conversation={conv_id}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::repos::auth::CreateUserInput;
+    use crate::repos::work::CreateTaskInput;
+    use crate::Repos;
+
+    struct Fixture {
+        repos: Repos,
+        company_a: String,
+        company_b: String,
+        user_a: String,
+        agent_def_id: String,
+    }
+
+    fn setup() -> Fixture {
+        let repos = Repos::open(":memory:", "test-secret-key-at-least-16-chars").unwrap();
+        let mk_user = |email: &str| {
+            repos
+                .auth
+                .create_user(CreateUserInput {
+                    email: email.into(),
+                    password: "password-long-123".into(),
+                    name: "Owner".into(),
+                    is_admin: false,
+                    approval_status: "approved".into(),
+                    account_type: "user".into(),
+                    must_change_password: false,
+                })
+                .unwrap()
+        };
+        let user_a = mk_user("a@notif.test");
+        let user_b = mk_user("b@notif.test");
+        let company_a = repos.auth.create_company("Alpha", &user_a.id).unwrap().id;
+        let company_b = repos.auth.create_company("Beta", &user_b.id).unwrap().id;
+        let agent_def_id = new_id();
+        repos
+            .db
+            .with_conn(|conn| {
+                conn.execute(
+                    "INSERT INTO agent_defs (id, role, name, description, system_prompt, created_at)
+                     VALUES (?1, 'seo-technical', 'SEO Technical', '', 'prompt', ?2)",
+                    params![agent_def_id, now_iso()],
+                )
+                .map_err(map_sqlite_err)?;
+                Ok(())
+            })
+            .unwrap();
+        Fixture {
+            repos,
+            company_a,
+            company_b,
+            user_a: user_a.id,
+            agent_def_id,
+        }
+    }
+
+    fn task(fx: &Fixture, company_id: &str, title: &str) -> String {
+        fx.repos
+            .work
+            .create_task(CreateTaskInput {
+                company_id: company_id.to_string(),
+                conversation_id: None,
+                parent_task_id: None,
+                title: title.to_string(),
+                brief_md: "brief".to_string(),
+                assignee_agent_def_id: None,
+                status: None,
+                priority: 3,
+                deadline: None,
+                deliverable_spec: None,
+            })
+            .unwrap()
+            .id
+    }
+
+    fn finish(
+        fx: &Fixture,
+        task_id: Option<&str>,
+        conversation_id: Option<&str>,
+        status: &str,
+    ) -> NotificationItem {
+        let inbox = |fx: &Fixture| {
+            fx.repos
+                .notifications
+                .list(&fx.company_a, &fx.user_a, 100, None)
+                .unwrap()
+                .0
+        };
+        let before: std::collections::HashSet<String> =
+            inbox(fx).into_iter().map(|item| item.id).collect();
+        let run = fx
+            .repos
+            .accounting
+            .open_run(
+                &fx.company_a,
+                task_id,
+                conversation_id,
+                &fx.agent_def_id,
+                None,
+                None,
+            )
+            .unwrap();
+        let finished = fx
+            .repos
+            .accounting
+            .finish_run(&run.id, status, 1, 1, 0.0, 1, 1, None, None, None)
+            .unwrap();
+        fx.repos
+            .notifications
+            .observe_run_finished(&finished)
+            .unwrap();
+        // Same-millisecond inserts tie on `created_at`, so pick the newly added row by id diff.
+        let mut fresh: Vec<NotificationItem> = inbox(fx)
+            .into_iter()
+            .filter(|item| !before.contains(&item.id))
+            .collect();
+        assert_eq!(fresh.len(), 1, "exactly one notification per finished run");
+        fresh.remove(0)
+    }
+
+    fn sample_run(task_id: Option<&str>, conversation_id: Option<&str>) -> RunRecord {
+        RunRecord {
+            id: "r1".into(),
+            company_id: "c1".into(),
+            task_id: task_id.map(str::to_string),
+            conversation_id: conversation_id.map(str::to_string),
+            agent_def_id: "a1".into(),
+            provider_id: None,
+            model_id: None,
+            status: "succeeded".into(),
+            tokens_in: 0,
+            tokens_out: 0,
+            cost_usd: 0.0,
+            latency_ms: 0,
+            steps: 0,
+            error: None,
+            created_at: now_iso(),
+        }
+    }
+
+    #[test]
+    fn run_detail_link_prefers_task_then_conversation_then_none() {
+        assert_eq!(
+            run_detail_link(&sample_run(Some("t1"), Some("c9"))).as_deref(),
+            Some("/cong-viec?task=t1")
+        );
+        assert_eq!(
+            run_detail_link(&sample_run(None, Some("c9"))).as_deref(),
+            Some("/trao-doi?conversation=c9")
+        );
+        assert_eq!(run_detail_link(&sample_run(Some(""), Some(""))), None);
+        assert_eq!(run_detail_link(&sample_run(None, None)), None);
+    }
+
+    #[test]
+    fn agent_run_notifications_link_to_task_or_conversation_and_budget_keeps_costs() {
+        let fx = setup();
+        let task_id = task(&fx, &fx.company_a, "Audit tốc độ trang chủ");
+
+        let success = finish(&fx, Some(&task_id), None, "succeeded");
+        assert_eq!(success.kind, "agent_success");
+        assert_eq!(
+            success.link.as_deref(),
+            Some(format!("/cong-viec?task={task_id}").as_str())
+        );
+        assert!(success
+            .body
+            .contains("SEO Technical — \"Audit tốc độ trang chủ\""));
+
+        let failure = finish(&fx, Some(&task_id), None, "failed");
+        assert_eq!(failure.kind, "agent_failure");
+        assert_eq!(
+            failure.link.as_deref(),
+            Some(format!("/cong-viec?task={task_id}").as_str())
+        );
+
+        let conv = fx
+            .repos
+            .work
+            .create_conversation(&fx.company_a, &fx.user_a, "Brainstorm", "vi")
+            .unwrap();
+        let chat = finish(&fx, None, Some(&conv.id), "succeeded");
+        assert_eq!(
+            chat.link.as_deref(),
+            Some(format!("/trao-doi?conversation={}", conv.id).as_str())
+        );
+        assert!(chat.body.starts_with("SEO Technical:"));
+
+        let standalone = finish(&fx, None, None, "succeeded");
+        assert_eq!(standalone.link, None);
+
+        let budget = finish(&fx, Some(&task_id), None, "budget_exceeded");
+        assert_eq!(budget.kind, "budget_exceeded");
+        assert_eq!(budget.link.as_deref(), Some("/chi-phi"));
+    }
+
+    #[test]
+    fn task_title_lookup_is_tenant_scoped() {
+        let fx = setup();
+        // A task owned by another company must never leak its title into this company's notification.
+        let foreign_task = task(&fx, &fx.company_b, "Beta secret launch");
+        let item = finish(&fx, Some(&foreign_task), None, "succeeded");
+        assert!(!item.body.contains("Beta secret launch"));
+        assert!(item.body.starts_with("SEO Technical:"));
+    }
 }
