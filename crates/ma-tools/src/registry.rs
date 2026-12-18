@@ -217,6 +217,13 @@ impl ToolRegistry {
                 &ctx.company_id,
                 args,
             ),
+            "content_tracker_propose_edit" => {
+                crate::content_tracker::execute_content_tracker_propose_edit(
+                    &self.repos,
+                    ctx,
+                    args,
+                )
+            }
             "gsc_query" => {
                 crate::gsc::execute_gsc_query(&self.client, &self.repos, &ctx.company_id, args)
                     .await
@@ -1694,7 +1701,8 @@ fn build_builtin_catalog() -> Vec<ToolCatalogItem> {
         ("kb_search", "Search permitted company knowledge base categories using hybrid FTS5 + vector search with recency boost. Results exclude superseded documents and show the last content update date; prefer the newest source when facts conflict.", false, 20_000, json!({"type":"object","properties":{"query":{"type":"string"},"topK":{"type":"integer"}},"required":["query"]})),
         ("kb_read", "Read the full Markdown content of a permitted knowledge document by path.", false, 15_000, json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})),
         ("kb_write", "Create or update a Markdown document in a writable knowledge category.", false, 30_000, json!({"type":"object","properties":{"path":{"type":"string"},"title":{"type":"string"},"category":{"type":"string"},"content":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}},"required":["path","title","category","content"]})),
-        ("content_tracker_read", "Inspect connected Google Sheets editorial trackers (list sources, browse tabs, inspect a Post ID across tabs, or run 7-step SEO SOP and backlink triage audits).", false, 15_000, json!({"type":"object","properties":{"action":{"type":"string","enum":["list","tabs","entry","audit"]},"sourceId":{"type":"string"},"website":{"type":"string"},"tab":{"type":"string"},"postId":{"type":"string"},"query":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"}}})),
+        ("content_tracker_read", "Inspect connected Google Sheets editorial trackers (list sources, browse tabs, inspect a Post ID across tabs, or run 7-step SEO SOP and backlink triage audits). Always read exact tab names, headers, and rowNumbers before proposing edits.", false, 15_000, json!({"type":"object","properties":{"action":{"type":"string","enum":["list","tabs","entry","audit"]},"sourceId":{"type":"string"},"website":{"type":"string"},"tab":{"type":"string"},"postId":{"type":"string"},"query":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"}}})),
+        ("content_tracker_propose_edit", "Propose an approval-gated edit (update_cells or append_row) to a connected SEO Content Plan Google Sheet. Never writes directly; creates a pending Before->After diff proposal for owner/admin approval, after which the server writes to Google Sheets and auto-refreshes the snapshot.", true, 20_000, json!({"type":"object","properties":{"sourceId":{"type":"string","description":"Connected content source ID (optional if the company only has one source)."},"website":{"type":"string","description":"Optional website label matching a connected source."},"tab":{"type":"string","description":"Target worksheet tab name (defaults to the source's primary tab)."},"operation":{"type":"string","enum":["update_cells","append_row"]},"summary":{"type":"string","description":"Short summary of what is changing and why."},"reason":{"type":"string","description":"Evidence or justification (GSC data, SEO audit finding, user request)."},"updates":{"type":"array","description":"Required for update_cells (1-25 items). Each item updates one cell by rowNumber (>=2) or postId + column header/field.","items":{"type":"object","properties":{"rowNumber":{"type":"integer","minimum":2},"postId":{"type":"string"},"column":{"type":"string"},"value":{"type":"string"}},"required":["column","value"]}},"rows":{"type":"array","description":"Required for append_row (1-10 items). Each item maps column header/field names to values.","items":{"type":"object"}}},"required":["operation","summary"]})),
         ("files_list", "List files inside the company workspace directory.", false, 10_000, json!({"type":"object","properties":{"dir":{"type":"string"}}})),
         ("files_read", "Read a file inside the company workspace directory.", false, 10_000, json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})),
         ("files_write", "Write a file inside the company workspace directory.", false, 15_000, json!({"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]})),

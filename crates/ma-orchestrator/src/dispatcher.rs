@@ -96,6 +96,10 @@ pub struct DispatchPlanInput {
 }
 
 /// Executes all tasks in `input.plan` following dependency order and concurrency limits.
+///
+/// Tasks are keyed by persisted `task.id` when available (falling back to `title` for
+/// in-memory unit tests), preventing duplicate titles from colliding and skipping tasks
+/// that already finished (`done` / `review`) with non-empty output when resuming a plan.
 pub async fn dispatch_plan(
     repos: &Repos,
     tools: &ToolRegistry,
@@ -103,28 +107,103 @@ pub async fn dispatch_plan(
     events: &EventBus,
     input: DispatchPlanInput,
 ) -> AppResult<DispatchSummary> {
-    let by_title: HashMap<String, crate::planner::PlannedTask> = input
-        .plan
-        .tasks
-        .iter()
-        .map(|t| (t.title.clone(), t.clone()))
-        .collect();
-    let mut outcomes: HashMap<String, TaskOutcome> = HashMap::new();
-    let mut remaining: HashSet<String> = input.plan.tasks.iter().map(|t| t.title.clone()).collect();
+    let task_key = |t: &crate::planner::PlannedTask| -> String {
+        if !t.id.is_empty() {
+            t.id.clone()
+        } else {
+            t.title.clone()
+        }
+    };
 
-    // Map task titles to persisted database task IDs.
-    let mut task_id_by_title: HashMap<String, String> = HashMap::new();
     let company_tasks = repos.work.list_tasks(
         &input.company_id,
         None,
         input.conversation_id.as_deref(),
         200,
     )?;
-    for task in company_tasks {
-        if by_title.contains_key(&task.title) {
-            task_id_by_title.insert(task.title, task.id);
-        }
+    let db_by_id: HashMap<String, ma_db::TaskRecord> = company_tasks
+        .iter()
+        .map(|t| (t.id.clone(), t.clone()))
+        .collect();
+    let mut db_id_by_title: HashMap<String, String> = HashMap::new();
+    for task in &company_tasks {
+        db_id_by_title
+            .entry(task.title.clone())
+            .or_insert_with(|| task.id.clone());
     }
+
+    let mut ordered_keys: Vec<String> = Vec::with_capacity(input.plan.tasks.len());
+    let mut by_key: HashMap<String, crate::planner::PlannedTask> = HashMap::new();
+    let mut keys_by_title: HashMap<String, Vec<String>> = HashMap::new();
+    let mut task_id_by_key: HashMap<String, String> = HashMap::new();
+    let mut outcomes: HashMap<String, TaskOutcome> = HashMap::new();
+    let mut remaining: HashSet<String> = HashSet::new();
+
+    for task in &input.plan.tasks {
+        let key = task_key(task);
+        if by_key.contains_key(&key) {
+            continue;
+        }
+        ordered_keys.push(key.clone());
+        keys_by_title
+            .entry(task.title.clone())
+            .or_default()
+            .push(key.clone());
+
+        let persisted_id = if !task.id.is_empty() && db_by_id.contains_key(&task.id) {
+            Some(task.id.clone())
+        } else {
+            db_id_by_title.get(&task.title).cloned()
+        };
+        if let Some(ref pid) = persisted_id {
+            task_id_by_key.insert(key.clone(), pid.clone());
+        }
+
+        // Preserve already-completed tasks when resuming a partially executed plan.
+        if let Some(db_task) = persisted_id.as_deref().and_then(|id| db_by_id.get(id)) {
+            let existing_md = db_task.result_md.as_deref().unwrap_or("").trim();
+            if matches!(db_task.status.as_str(), "done" | "review") && !existing_md.is_empty() {
+                let artifact_ids: Vec<String> = repos
+                    .work
+                    .list_artifacts(&input.company_id, Some(&db_task.id), 50)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|a| a.id)
+                    .collect();
+                outcomes.insert(
+                    key.clone(),
+                    TaskOutcome {
+                        task_id: db_task.id.clone(),
+                        title: db_task.title.clone(),
+                        assignee_role: task.assignee_role.clone(),
+                        status: db_task.status.clone(),
+                        result_md: existing_md.to_string(),
+                        artifact_ids,
+                        run: None,
+                        reason: None,
+                    },
+                );
+                by_key.insert(key, task.clone());
+                continue;
+            }
+        }
+
+        remaining.insert(key.clone());
+        by_key.insert(key, task.clone());
+    }
+
+    let dep_outcome = |dep: &str, outcomes: &HashMap<String, TaskOutcome>| -> Option<TaskOutcome> {
+        if let Some(o) = outcomes.get(dep) {
+            return Some(o.clone());
+        }
+        keys_by_title.get(dep).and_then(|keys| {
+            keys.iter()
+                .filter_map(|k| outcomes.get(k))
+                .find(|o| matches!(o.status.as_str(), "done" | "review"))
+                .or_else(|| keys.iter().filter_map(|k| outcomes.get(k)).next())
+                .cloned()
+        })
+    };
 
     let max_parallel = input.limits.max_parallel_tasks.max(1);
     let semaphore = Arc::new(Semaphore::new(max_parallel));
@@ -132,14 +211,13 @@ pub async fn dispatch_plan(
     while !remaining.is_empty() {
         let ready: Vec<String> = remaining
             .iter()
-            .filter(|title| {
-                by_title
-                    .get(*title)
+            .filter(|key| {
+                by_key
+                    .get(*key)
                     .map(|task| {
                         task.depends_on.iter().all(|dep| {
-                            outcomes
-                                .get(dep)
-                                .map(|o| o.status == "done")
+                            dep_outcome(dep, &outcomes)
+                                .map(|o| matches!(o.status.as_str(), "done" | "review"))
                                 .unwrap_or(false)
                         })
                     })
@@ -151,12 +229,17 @@ pub async fn dispatch_plan(
         if ready.is_empty() {
             // Remaining tasks cannot run because an upstream dependency failed or was blocked.
             let leftover: Vec<String> = remaining.drain().collect();
-            for title in leftover {
-                let task = by_title.get(&title);
+            for key in leftover {
+                let task = by_key.get(&key);
+                let title = task.map(|t| t.title.clone()).unwrap_or_else(|| key.clone());
                 let failed_dep = task.and_then(|t| {
                     t.depends_on
                         .iter()
-                        .find(|d| outcomes.get(*d).map(|o| o.status != "done").unwrap_or(true))
+                        .find(|d| {
+                            dep_outcome(d, &outcomes)
+                                .map(|o| !matches!(o.status.as_str(), "done" | "review"))
+                                .unwrap_or(true)
+                        })
                         .cloned()
                 });
                 let reason = match failed_dep {
@@ -167,7 +250,7 @@ pub async fn dispatch_plan(
                         "Cannot run because required dependencies did not complete.".to_string()
                     }
                 };
-                let task_id = task_id_by_title.get(&title).cloned();
+                let task_id = task_id_by_key.get(&key).cloned();
                 let role = task
                     .map(|t| t.assignee_role.clone())
                     .unwrap_or_else(|| "marketing-leader".to_string());
@@ -202,7 +285,7 @@ pub async fn dispatch_plan(
                     input.conversation_id.as_deref(),
                     &outcome,
                 );
-                outcomes.insert(title, outcome);
+                outcomes.insert(key, outcome);
             }
             break;
         }
@@ -210,18 +293,18 @@ pub async fn dispatch_plan(
         let batch: Vec<String> = ready.into_iter().take(max_parallel).collect();
         let mut handles = Vec::with_capacity(batch.len());
 
-        for title in &batch {
-            remaining.remove(title);
-            let task = match by_title.get(title) {
+        for key in &batch {
+            remaining.remove(key);
+            let task = match by_key.get(key) {
                 Some(t) => t.clone(),
                 None => continue,
             };
             let dep_outcomes: Vec<TaskOutcome> = task
                 .depends_on
                 .iter()
-                .filter_map(|d| outcomes.get(d).cloned())
+                .filter_map(|d| dep_outcome(d, &outcomes))
                 .collect();
-            let task_id = task_id_by_title.get(title).cloned();
+            let task_id = task_id_by_key.get(key).cloned();
 
             let repos_c = repos.clone();
             let tools_c = tools.clone();
@@ -232,7 +315,8 @@ pub async fn dispatch_plan(
             let conversation_id = input.conversation_id.clone();
             let actor_user_id = input.actor_user_id.clone();
             let limits = input.limits.clone();
-            let title_c = title.clone();
+            let key_c = key.clone();
+            let title_c = task.title.clone();
 
             handles.push(tokio::spawn(async move {
                 let _permit = sem_c.acquire_owned().await.ok();
@@ -252,26 +336,24 @@ pub async fn dispatch_plan(
                 )
                 .await;
                 publish_outcome(&events_c, &company_id, conversation_id.as_deref(), &outcome);
-                (title_c, outcome)
+                (key_c, outcome)
             }));
         }
 
         for h in handles {
-            if let Ok((title, outcome)) = h.await {
-                outcomes.insert(title, outcome);
+            if let Ok((key, outcome)) = h.await {
+                outcomes.insert(key, outcome);
             }
         }
     }
 
-    let ordered_outcomes: Vec<TaskOutcome> = input
-        .plan
-        .order
+    let ordered_outcomes: Vec<TaskOutcome> = ordered_keys
         .iter()
-        .filter_map(|title| outcomes.get(title).cloned())
+        .filter_map(|key| outcomes.get(key).cloned())
         .collect();
     let completed = ordered_outcomes
         .iter()
-        .filter(|o| o.status == "done")
+        .filter(|o| matches!(o.status.as_str(), "done" | "review"))
         .count();
     let blocked = ordered_outcomes
         .iter()

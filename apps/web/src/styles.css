@@ -5035,6 +5035,186 @@ a {
   background: var(--mau-loi-nen);
 }
 
+.wf-deliverable-card--pending {
+  border-style: dashed;
+  opacity: 0.9;
+}
+
+.tin--final-report .tin__than {
+  border-color: var(--mau-vien-thanh-cong);
+  box-shadow: 0 0 0 1px var(--mau-vien-thanh-cong), var(--bong);
+}
+
+.task-modal__brief-box {
+  padding: 12px 14px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen-phu);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* --- SEO Sheet Edit Proposals Panel (shared by ContentScreen & ChatScreen) --- */
+
+.sp-panel {
+  margin: 12px 0;
+  padding: 16px;
+  border-radius: var(--ban-kinh);
+  border: 1px solid var(--mau-vien-canh-bao);
+  background: var(--mau-be-mat);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sp-panel--compact {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.sp-panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sp-panel__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--mau-chu);
+}
+
+.sp-panel__subtitle {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--mau-chu-mo);
+  line-height: 1.45;
+}
+
+.sp-panel__empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--mau-chu-mo);
+}
+
+.sp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sp-card {
+  padding: 14px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sp-card--highlight {
+  border-color: var(--mau-chinh);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--mau-chinh) 22%, transparent);
+}
+
+.sp-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sp-card__badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sp-card__meta {
+  font-size: 12px;
+  color: var(--mau-chu-mo);
+}
+
+.sp-card__summary {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--mau-chu);
+}
+
+.sp-card__reason {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--mau-chu-mo);
+  line-height: 1.45;
+}
+
+.sp-diff-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--mau-vien);
+  border-radius: var(--ban-kinh-nho);
+  background: var(--mau-be-mat);
+}
+
+.sp-diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.sp-diff-table th,
+.sp-diff-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--mau-vien);
+  vertical-align: top;
+}
+
+.sp-diff-table tr:last-child td {
+  border-bottom: none;
+}
+
+.sp-diff-table th {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--mau-chu-mo);
+  background: var(--mau-bang-dau-nen);
+}
+
+.sp-diff-before {
+  background: var(--mau-loi-nen);
+  color: var(--mau-chu);
+  word-break: break-word;
+}
+
+.sp-diff-after {
+  background: var(--mau-thanh-cong-nen);
+  color: var(--mau-chu);
+  font-weight: 550;
+  word-break: break-word;
+}
+
+.sp-post-id {
+  font-size: 11.5px;
+  color: var(--mau-chu-mo);
+}
+
+.sp-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .wf-deliverable-card__badges {
   display: flex;
   align-items: center;

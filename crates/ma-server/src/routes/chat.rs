@@ -566,6 +566,7 @@ async fn run_conversation(
                     &cid,
                     json!({
                         "conversationId": conv_id,
+                        "error": err.to_string(),
                         "message": err.to_string(),
                     }),
                 );

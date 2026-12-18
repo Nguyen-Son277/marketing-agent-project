@@ -1286,4 +1286,42 @@ CREATE INDEX idx_kb_docs_active_fresh
   ON kb_documents(company_id, superseded_by, content_updated_at DESC);
 "#,
     },
+    Migration {
+        id: "0042_content_sheet_proposals",
+        sql: r#"
+CREATE TABLE content_sheet_proposals (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  source_id TEXT NOT NULL REFERENCES content_sources(id) ON DELETE CASCADE,
+  conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+  task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  proposed_by_role TEXT NOT NULL,
+  proposed_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  operation TEXT NOT NULL CHECK (operation IN ('update_cells', 'append_row')),
+  tab_name TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  changes_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending', 'applying', 'applied', 'rejected', 'failed', 'rolled_back')),
+  approved_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  approved_at TEXT,
+  applied_at TEXT,
+  rejected_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  rejected_at TEXT,
+  rejection_note TEXT,
+  error_message TEXT,
+  result_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX idx_sheet_proposals_company_status
+  ON content_sheet_proposals(company_id, status, created_at DESC);
+CREATE INDEX idx_sheet_proposals_source
+  ON content_sheet_proposals(company_id, source_id, created_at DESC);
+CREATE INDEX idx_sheet_proposals_conv
+  ON content_sheet_proposals(company_id, conversation_id, created_at DESC);
+"#,
+    },
 ];

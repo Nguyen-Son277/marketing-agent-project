@@ -537,6 +537,34 @@ impl NotificationsRepo {
         )
     }
 
+    /// Emits an action-required notification when an AI agent proposes an edit to an SEO Content Plan Google Sheet.
+    pub fn observe_sheet_proposal_pending(
+        &self,
+        company_id: &str,
+        proposal_id: &str,
+        website: &str,
+        tab_name: &str,
+        summary: &str,
+        proposed_by_role: &str,
+    ) -> AppResult<()> {
+        let dedupe = format!("sheet-proposal:{proposal_id}:pending");
+        let link = format!("/noi-dung?proposal={proposal_id}");
+        let heading = "SEO Sheet edit awaiting approval / Cần duyệt sửa Google Sheet Kế hoạch SEO";
+        let detail = format!(
+            "{proposed_by_role} proposed an update on {website} ({tab_name}): {summary}"
+        );
+        self.emit(
+            company_id,
+            &dedupe,
+            NotificationCategory::ActionRequired,
+            "sheet_proposal_approval",
+            "warning",
+            heading,
+            &detail,
+            Some(&link),
+        )
+    }
+
     /// Emits an action-required notification when a browser automation job pauses for human intervention.
     pub fn observe_browser_waiting_human(&self, company_id: &str, job_id: &str) -> AppResult<()> {
         let dedupe = format!("browser:{job_id}:waiting_human");

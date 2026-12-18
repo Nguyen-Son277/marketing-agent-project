@@ -50,9 +50,11 @@ export interface WorkflowStepperProps {
   readonly isExecuting: boolean
   readonly runningStep: 'plan' | 'run' | 'report' | null
   readonly canManage: boolean
+  readonly hasFinalReport?: boolean
   readonly onPlan: () => void
   readonly onRun: () => void
   readonly onReport: () => void
+  readonly onViewReport?: () => void
   readonly onOpenOffice?: () => void
 }
 
@@ -64,9 +66,11 @@ export function WorkflowStepper({
   isExecuting,
   runningStep,
   canManage,
+  hasFinalReport = false,
   onPlan,
   onRun,
   onReport,
+  onViewReport,
   onOpenOffice,
 }: WorkflowStepperProps): ReactNode {
   const { t } = useI18n()
@@ -84,6 +88,11 @@ export function WorkflowStepper({
   const doneCount = tasks.filter((task) => task.status === 'done' || task.status === 'review').length
   const totalCount = tasks.length
   const hasUnstarted = tasks.some((task) => task.status === 'assigned' || task.status === 'draft')
+  const hasAnyExecutedTask = tasks.some(
+    (task) =>
+      (task.status !== 'assigned' && task.status !== 'draft') ||
+      Boolean(task.resultMd && task.resultMd.trim().length > 0),
+  )
   const steps: readonly { readonly num: WorkflowStage; readonly label: string }[] = [
     { num: 1, label: t('chat.stepper.step1') },
     { num: 2, label: t('chat.stepper.step2') },
@@ -173,7 +182,7 @@ export function WorkflowStepper({
               {hasUnstarted ? (
                 <Button
                   small
-                  variant="secondary"
+                  variant={!hasAnyExecutedTask ? 'primary' : 'secondary'}
                   loading={runningStep === 'run'}
                   disabled={runningStep !== null}
                   onClick={onRun}
@@ -181,14 +190,24 @@ export function WorkflowStepper({
                   {t('chat.stepper.cta.run')}
                 </Button>
               ) : null}
+              {hasFinalReport && onViewReport ? (
+                <Button
+                  small
+                  variant={hasAnyExecutedTask ? 'primary' : 'secondary'}
+                  onClick={onViewReport}
+                >
+                  {t('chat.stepper.cta.viewReport')}
+                </Button>
+              ) : null}
               <Button
                 small
+                variant={hasFinalReport || !hasAnyExecutedTask ? 'secondary' : 'primary'}
                 loading={runningStep === 'report'}
-                disabled={tasks.length === 0 || runningStep !== null}
+                disabled={tasks.length === 0 || !hasAnyExecutedTask || runningStep !== null}
                 onClick={onReport}
-                title={t('chat.reportHint')}
+                title={hasAnyExecutedTask ? t('chat.reportHint') : t('chat.stepper.cta.reportNeedsRun')}
               >
-                {t('chat.stepper.cta.report')}
+                {hasFinalReport ? t('chat.stepper.cta.regenerateReport') : t('chat.stepper.cta.report')}
               </Button>
             </>
           ) : null}

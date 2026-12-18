@@ -290,6 +290,22 @@ export function TaskResultModal({
     if (ok) setNotice(t('chat.inlineResult.copied'))
   }
 
+  async function handleRunNow(): Promise<void> {
+    if (!task || !canManage || busyAction) return
+    setBusyAction('run_now')
+    setError(null)
+    setNotice(null)
+    try {
+      await api.runTask(task.id)
+      setNotice(t('chat.taskModal.runQueued'))
+      await reloadTask(task.id)
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : t('chat.errorStep'))
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
   function renderActionButton(action: DeliverableActionId): ReactNode {
     if ((action === 'save_kb' || action === 'save_idea') && !canManage) return null
     const labelMap: Readonly<Record<DeliverableActionId, MessageKey>> = {
@@ -457,7 +473,33 @@ export function TaskResultModal({
                   <Markdown>{resultContent}</Markdown>
                 </div>
               ) : (
-                <p className="task-modal__empty">{t('chat.taskModal.emptyResult')}</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {task.status === 'assigned' || task.status === 'draft' ? (
+                    <Alert tone="warning">
+                      <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                        <span>{t('chat.taskModal.notRunHint')}</span>
+                        {canManage ? (
+                          <Button
+                            small
+                            loading={busyAction === 'run_now'}
+                            disabled={busyAction !== null && busyAction !== 'run_now'}
+                            onClick={() => void handleRunNow()}
+                          >
+                            {t('chat.taskModal.runNow')}
+                          </Button>
+                        ) : null}
+                      </div>
+                    </Alert>
+                  ) : (
+                    <p className="task-modal__empty">{t('chat.taskModal.emptyResult')}</p>
+                  )}
+                  {task.briefMd && task.briefMd.trim().length > 0 ? (
+                    <div className="task-modal__brief-box">
+                      <div className="task-modal__section-title">{t('chat.taskModal.briefHeading')}</div>
+                      <Markdown>{task.briefMd}</Markdown>
+                    </div>
+                  ) : null}
+                </div>
               )}
             </section>
 

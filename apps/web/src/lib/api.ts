@@ -57,6 +57,8 @@ import type {
   RunTaskResponse,
   RunView,
   SendMessageResponse,
+  SheetProposalMutationResponse,
+  SheetProposalsListResponse,
   SystemStatusResponse,
   TaskDetailResponse,
   TaskListResponse,
@@ -1852,6 +1854,69 @@ export const api = {
       body: { message },
     });
   },
+
+  /* ------------------------------------------- content sheet proposals */
+
+  async contentProposals(
+    companyId: string,
+    params: {
+      sourceId?: string;
+      conversationId?: string;
+      status?: string;
+      limit?: number;
+    } = {},
+  ): Promise<SheetProposalsListResponse> {
+    const search = new URLSearchParams();
+    if (params.sourceId) search.set("sourceId", params.sourceId);
+    if (params.conversationId) search.set("conversationId", params.conversationId);
+    if (params.status) search.set("status", params.status);
+    if (params.limit) search.set("limit", String(params.limit));
+    const suffix = search.toString() ? `?${search.toString()}` : "";
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/content-proposals${suffix}`,
+    );
+  },
+
+  async approveContentProposal(
+    companyId: string,
+    proposalId: string,
+    options?: { force?: boolean },
+  ): Promise<SheetProposalMutationResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/content-proposals/${encodeURIComponent(proposalId)}/approve`,
+      {
+        method: "POST",
+        body: { force: Boolean(options?.force) },
+      },
+    );
+  },
+
+  async rejectContentProposal(
+    companyId: string,
+    proposalId: string,
+    note?: string,
+  ): Promise<SheetProposalMutationResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/content-proposals/${encodeURIComponent(proposalId)}/reject`,
+      {
+        method: "POST",
+        body: note ? { note } : {},
+      },
+    );
+  },
+
+  async rollbackContentProposal(
+    companyId: string,
+    proposalId: string,
+  ): Promise<SheetProposalMutationResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/content-proposals/${encodeURIComponent(proposalId)}/rollback`,
+      {
+        method: "POST",
+        body: {},
+      },
+    );
+  },
 };
 
 
@@ -1938,6 +2003,7 @@ export function openConversationStream(
     "run.retrying",
     "tool.started",
     "tool.finished",
+    "sheet_proposal.updated",
     "message",
   ]) {
     source.addEventListener(type, forward(type) as EventListener);

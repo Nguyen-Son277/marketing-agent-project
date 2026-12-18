@@ -42,13 +42,13 @@ pub fn compose_report(repos: &Repos, input: &BuildReportInput<'_>) -> String {
         .summary
         .outcomes
         .iter()
-        .filter(|o| o.status == "done")
+        .filter(|o| matches!(o.status.as_str(), "done" | "review"))
         .collect();
     let pending: Vec<&TaskOutcome> = input
         .summary
         .outcomes
         .iter()
-        .filter(|o| o.status != "done")
+        .filter(|o| !matches!(o.status.as_str(), "done" | "review"))
         .collect();
 
     let mut sections: Vec<String> = Vec::new();
@@ -204,11 +204,19 @@ fn executive_summary(
         lines.push(String::new());
         lines.push("Chưa xong:".to_string());
         for outcome in pending {
+            let reason = outcome
+                .reason
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(match outcome.status.as_str() {
+                    "assigned" | "draft" => "chưa được thực thi (bấm Chạy kế hoạch ngay)",
+                    "in_progress" => "đang trong quá trình thực thi",
+                    _ => "không rõ lý do",
+                });
             lines.push(format!(
                 "- **{}** ({}) — {}",
-                outcome.title,
-                outcome.status,
-                outcome.reason.as_deref().unwrap_or("không rõ lý do")
+                outcome.title, outcome.status, reason
             ));
         }
     }
@@ -238,7 +246,10 @@ fn outcome_sections(outcomes: &[TaskOutcome]) -> Vec<String> {
     for outcome in outcomes {
         let badge = match outcome.status.as_str() {
             "done" => "✅",
+            "review" => "📝",
             "blocked" => "⏸️",
+            "assigned" | "draft" => "⏳",
+            "in_progress" => "⚡",
             _ => "❌",
         };
         let dtype = infer_deliverable_type(None, &outcome.title, &outcome.assignee_role, "");
@@ -250,7 +261,11 @@ fn outcome_sections(outcomes: &[TaskOutcome]) -> Vec<String> {
         ));
         let body = outcome.result_md.trim();
         blocks.push(if body.is_empty() {
-            "_Không có kết quả._".to_string()
+            match outcome.status.as_str() {
+                "assigned" | "draft" => "_Chưa được thực thi._".to_string(),
+                "in_progress" => "_Đang thực thi._".to_string(),
+                _ => "_Không có kết quả._".to_string(),
+            }
         } else {
             body.to_string()
         });
@@ -319,16 +334,22 @@ fn risk_section(input: &BuildReportInput<'_>) -> String {
         .summary
         .outcomes
         .iter()
-        .filter(|o| o.status != "done")
+        .filter(|o| !matches!(o.status.as_str(), "done" | "review"))
         .collect();
     if !failed.is_empty() {
         lines.push("Rủi ro đã biết:".to_string());
         for o in failed {
-            lines.push(format!(
-                "- **{}** chưa xong: {}",
-                o.title,
-                o.reason.as_deref().unwrap_or("không rõ lý do")
-            ));
+            let reason = o
+                .reason
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(match o.status.as_str() {
+                    "assigned" | "draft" => "chưa được thực thi",
+                    "in_progress" => "đang thực thi",
+                    _ => "không rõ lý do",
+                });
+            lines.push(format!("- **{}** chưa xong: {}", o.title, reason));
         }
     } else {
         lines.push("Không có công việc nào thất bại trong lượt này.".to_string());
@@ -449,5 +470,59 @@ mod tests {
 
         let saved = persist_report(&repos, &input, md).unwrap();
         assert!(!saved.artifact_id.is_empty());
+    }
+
+    #[test]
+    fn treats_review_tasks_as_completed_and_labels_unstarted_tasks_cleanly() {
+        let repos = Repos::open(":memory:", "test-secret-0123456789").unwrap();
+        let company = repos.auth.create_company_standalone("Acme").unwrap();
+
+        let summary = DispatchSummary {
+            outcomes: vec![
+                TaskOutcome {
+                    task_id: "t1".into(),
+                    title: "Draft Blog Post".into(),
+                    assignee_role: "content-writer".into(),
+                    status: "review".into(),
+                    result_md: "Bài viết hoàn chỉnh về giải pháp B2B.".into(),
+                    artifact_ids: vec![],
+                    run: None,
+                    reason: None,
+                },
+                TaskOutcome {
+                    task_id: "t2".into(),
+                    title: "Unstarted Audit".into(),
+                    assignee_role: "seo-technical".into(),
+                    status: "assigned".into(),
+                    result_md: String::new(),
+                    artifact_ids: vec![],
+                    run: None,
+                    reason: Some(String::new()),
+                },
+            ],
+            completed: 1,
+            blocked: 0,
+            failed: 0,
+        };
+        let review = ReviewDecision {
+            verdict: "pass".into(),
+            issues: vec![],
+            note_md: String::new(),
+        };
+        let input = BuildReportInput {
+            company_id: &company.id,
+            conversation_id: None,
+            title: "B2B Campaign",
+            brief: "Launch B2B campaign",
+            summary: &summary,
+            review: &review,
+            cost_usd: 0.01,
+        };
+        let md = compose_report(&repos, &input);
+        assert!(md.contains("Đã hoàn thành **1/2** công việc, còn **1** việc chưa xong."));
+        assert!(md.contains("### 📝 Draft Blog Post"));
+        assert!(md.contains("### ⏳ Unstarted Audit"));
+        assert!(md.contains("chưa được thực thi"));
+        assert!(!md.contains("(assigned) — \n"));
     }
 }

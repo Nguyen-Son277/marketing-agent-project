@@ -1362,6 +1362,13 @@ export const API_ROUTES = {
   idea: (id: string, ideaId: string) =>
     `/api/companies/${encodeURIComponent(id)}/ideas/${encodeURIComponent(ideaId)}`,
   ideasGenerate: (id: string) => `/api/companies/${encodeURIComponent(id)}/ideas/generate`,
+  contentProposals: (id: string) => `/api/companies/${encodeURIComponent(id)}/content-proposals`,
+  contentProposalApprove: (id: string, proposalId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/content-proposals/${encodeURIComponent(proposalId)}/approve`,
+  contentProposalReject: (id: string, proposalId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/content-proposals/${encodeURIComponent(proposalId)}/reject`,
+  contentProposalRollback: (id: string, proposalId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/content-proposals/${encodeURIComponent(proposalId)}/rollback`,
   systemStatus: '/api/system/status',
   health: '/healthz',
   ready: '/readyz',

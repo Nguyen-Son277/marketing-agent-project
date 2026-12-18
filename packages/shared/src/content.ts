@@ -108,3 +108,84 @@ export interface BacklinkTriageSummary {
   linkedPost: number
   rows: BacklinkTriageRow[]
 }
+
+/** Operation type for an AI-proposed Google Sheets edit. */
+export type SheetProposalOperation = 'update_cells' | 'append_row'
+
+/** Lifecycle status for an AI-proposed Google Sheets edit. */
+export type SheetProposalStatus =
+  | 'pending'
+  | 'applying'
+  | 'applied'
+  | 'rejected'
+  | 'failed'
+  | 'rolled_back'
+
+/** Single cell diff inside an `update_cells` proposal. */
+export interface SheetCellChangeView {
+  readonly rowNumber: number
+  readonly postId?: string | null
+  readonly column: string
+  readonly colIndex: number
+  readonly a1Cell: string
+  readonly beforeValue: string
+  readonly afterValue: string
+}
+
+/** Single row payload inside an `append_row` proposal. */
+export interface SheetAppendRowView {
+  readonly valuesByColumn: Readonly<Record<string, string>>
+  readonly orderedValues: readonly string[]
+}
+
+/** External modification conflict reported on HTTP 409 during approval. */
+export interface SheetProposalConflict {
+  readonly a1Cell: string
+  readonly rowNumber: number
+  readonly column: string
+  readonly expectedBefore: string
+  readonly liveValue: string
+  readonly proposedAfter: string
+}
+
+/** Persisted Google Sheets edit proposal returned by `/content-proposals`. */
+export interface SheetProposalView {
+  readonly id: string
+  readonly companyId: string
+  readonly sourceId: string
+  readonly website: string | null
+  readonly sheetId: string | null
+  readonly conversationId: string | null
+  readonly taskId: string | null
+  readonly proposedByRole: string
+  readonly proposedByUserId: string | null
+  readonly operation: SheetProposalOperation
+  readonly tabName: string
+  readonly summary: string
+  readonly reason: string
+  readonly changes: readonly SheetCellChangeView[] | readonly SheetAppendRowView[]
+  readonly status: SheetProposalStatus
+  readonly approvedBy: string | null
+  readonly approvedAt: string | null
+  readonly appliedAt: string | null
+  readonly rejectedBy: string | null
+  readonly rejectedAt: string | null
+  readonly rejectionNote: string | null
+  readonly errorMessage: string | null
+  readonly result: Record<string, unknown> | null
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+/** Response from `GET /api/companies/:companyId/content-proposals`. */
+export interface SheetProposalsListResponse {
+  readonly items: readonly SheetProposalView[]
+  readonly pendingCount: number
+}
+
+/** Response from `POST .../content-proposals/:proposalId/approve` or `/rollback`. */
+export interface SheetProposalMutationResponse {
+  readonly proposal: SheetProposalView
+  readonly workbook?: ContentBook | null
+  readonly refreshWarning?: string | null
+}

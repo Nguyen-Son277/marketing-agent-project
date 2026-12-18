@@ -13,13 +13,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use ma_core::{truncate_str, AppError, AppResult};
-use ma_db::repos::content::Source;
+use ma_db::repos::content::{
+    CreateSheetProposalInput, SheetAppendRow, SheetCellChange, Source,
+};
 use ma_db::Repos;
 
-use crate::registry::ToolOutput;
+use crate::registry::{ToolContext, ToolOutput};
 
 const MAX_ROWS_PER_PAGE: usize = 50;
 const MAX_OUTPUT_CHARS: usize = 12_000;
+const MAX_PROPOSED_CELLS: usize = 25;
+const MAX_PROPOSED_APPEND_ROWS: usize = 10;
+const MAX_CELL_VALUE_CHARS: usize = 4_000;
 
 static YEAR_SUFFIX_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:^|[-/])20\d{2}(?:$|[-/])").unwrap());
@@ -82,6 +87,474 @@ pub fn execute_content_tracker_read(
             "Unsupported content_tracker_read action '{other}'. Use 'list', 'tabs', 'entry', or 'audit'."
         ))),
     }
+}
+
+/// Converts a 0-based column index into Google Sheets A1 column letters (`0 -> A`, `25 -> Z`, `26 -> AA`).
+pub fn col_index_to_a1(mut col_index: usize) -> String {
+    let mut letters = Vec::new();
+    loop {
+        letters.push((b'A' + (col_index % 26) as u8) as char);
+        if col_index < 26 {
+            break;
+        }
+        col_index = (col_index / 26) - 1;
+    }
+    letters.into_iter().rev().collect()
+}
+
+/// Escapes a worksheet tab name for Google Sheets A1 notation (`'Tab''s Name'`).
+pub fn quote_sheet_tab(tab_name: &str) -> String {
+    let escaped = tab_name.replace('\'', "''");
+    format!("'{escaped}'")
+}
+
+/// Builds a Google Sheets A1 cell coordinate (`'Blog Master'!C12`) from tab, 0-based column, and 1-based row.
+pub fn format_a1_cell(tab_name: &str, col_index: usize, row_number: u32) -> String {
+    format!(
+        "{}!{}{}",
+        quote_sheet_tab(tab_name),
+        col_index_to_a1(col_index),
+        row_number
+    )
+}
+
+/// Resolves a column selector (either exact/folded header name OR canonical `source.mapping` key)
+/// into `(col_index, actual_header_name)`.
+fn resolve_column_index(
+    source: &Source,
+    tab: &SnapshotTab,
+    raw_column: &str,
+) -> AppResult<(usize, String)> {
+    let requested = raw_column.trim();
+    if requested.is_empty() {
+        return Err(AppError::validation("Column name must not be empty."));
+    }
+    let folded_req = fold_text(requested);
+
+    // 1. Exact header match first.
+    if let Some((idx, header)) = tab
+        .headers
+        .iter()
+        .enumerate()
+        .find(|(_, h)| h.trim() == requested)
+    {
+        return Ok((idx, header.clone()));
+    }
+    // 2. Canonical mapping key (e.g. `status`, `keyword`, `title`, `url`, `owner`) on the primary tab.
+    if tab.name == source.tab {
+        if let Some(mapped_header) = source
+            .mapping
+            .iter()
+            .find(|(k, _)| fold_text(k) == folded_req)
+            .map(|(_, v)| v.as_str())
+        {
+            if let Some((idx, header)) = tab
+                .headers
+                .iter()
+                .enumerate()
+                .find(|(_, h)| h.trim() == mapped_header.trim())
+            {
+                return Ok((idx, header.clone()));
+            }
+        }
+    }
+    // 3. Case- and diacritic-folded header match.
+    let folded_matches: Vec<(usize, &String)> = tab
+        .headers
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| !h.trim().is_empty() && fold_text(h) == folded_req)
+        .collect();
+    if folded_matches.len() == 1 {
+        let (idx, header) = folded_matches[0];
+        return Ok((idx, header.clone()));
+    }
+
+    let valid_headers: Vec<&str> = tab
+        .headers
+        .iter()
+        .map(String::as_str)
+        .filter(|h| !h.trim().is_empty())
+        .collect();
+    Err(AppError::validation(format!(
+        "Column '{}' was not found in tab '{}'. Available headers: {}.",
+        requested,
+        tab.name,
+        valid_headers.join(", ")
+    )))
+}
+
+/// Resolves a row by explicit `rowNumber` (>= 2) or by `postId` matched against the `id` column.
+fn resolve_target_row<'a>(
+    source: &Source,
+    tab: &'a SnapshotTab,
+    row_number: Option<u32>,
+    post_id: Option<&str>,
+) -> AppResult<(u32, Option<String>, Option<&'a SnapshotRow>)> {
+    if let Some(rn) = row_number {
+        if rn < 2 {
+            return Err(AppError::validation(
+                "Row 1 is the header row and cannot be overwritten. Use rowNumber >= 2.",
+            ));
+        }
+        let existing = tab.rows.iter().find(|r| r.number == rn);
+        let id_col = source
+            .mapping
+            .get("id")
+            .and_then(|h| tab.headers.iter().position(|th| th.trim() == h.trim()))
+            .or_else(|| {
+                tab.headers
+                    .iter()
+                    .position(|th| matches!(fold_text(th).as_str(), "post id" | "id"))
+            });
+        let found_post_id = existing
+            .and_then(|r| id_col.and_then(|c| r.cells.get(c)))
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty());
+        return Ok((rn, found_post_id, existing));
+    }
+
+    if let Some(pid) = post_id.map(str::trim).filter(|s| !s.is_empty()) {
+        let id_col = source
+            .mapping
+            .get("id")
+            .and_then(|h| tab.headers.iter().position(|th| th.trim() == h.trim()))
+            .or_else(|| {
+                tab.headers
+                    .iter()
+                    .position(|th| matches!(fold_text(th).as_str(), "post id" | "id"))
+            })
+            .ok_or_else(|| {
+                AppError::validation(format!(
+                    "Tab '{}' has no Post ID column mapped; provide an explicit 'rowNumber' (>= 2).",
+                    tab.name
+                ))
+            })?;
+        let needle = fold_text(pid);
+        let matches: Vec<&SnapshotRow> = tab
+            .rows
+            .iter()
+            .filter(|r| {
+                r.cells
+                    .get(id_col)
+                    .map(|v| fold_text(v) == needle)
+                    .unwrap_or(false)
+            })
+            .collect();
+        if matches.is_empty() {
+            return Err(AppError::not_found(format!(
+                "No row with Post ID '{}' found in tab '{}'.",
+                pid, tab.name
+            )));
+        }
+        if matches.len() > 1 {
+            let nums: Vec<String> = matches.iter().map(|r| r.number.to_string()).collect();
+            return Err(AppError::validation(format!(
+                "Post ID '{}' matched multiple rows ({}) in tab '{}'. Specify 'rowNumber' explicitly.",
+                pid,
+                nums.join(", "),
+                tab.name
+            )));
+        }
+        let row = matches[0];
+        if row.number < 2 {
+            return Err(AppError::validation(
+                "Matched row is row 1 (header row) and cannot be overwritten.",
+            ));
+        }
+        return Ok((row.number, Some(pid.to_string()), Some(row)));
+    }
+
+    Err(AppError::validation(
+        "Each cell update requires either 'rowNumber' (>= 2) or 'postId'.",
+    ))
+}
+
+/// Creates a tenant-scoped, approval-gated Google Sheet edit proposal (`pending`) without mutating
+/// the live Google Sheet until an owner/admin approves it.
+pub fn execute_content_tracker_propose_edit(
+    repos: &Repos,
+    ctx: &ToolContext,
+    args: &Value,
+) -> AppResult<ToolOutput> {
+    let (source, tabs) = resolve_source(repos, &ctx.company_id, args)?;
+    let requested_tab = args
+        .get("tab")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(source.tab.as_str());
+    let tab = tabs
+        .iter()
+        .find(|t| t.name == requested_tab || fold_text(&t.name) == fold_text(requested_tab))
+        .ok_or_else(|| {
+            let tab_names: Vec<&str> = tabs.iter().map(|t| t.name.as_str()).collect();
+            AppError::validation(format!(
+                "Tab '{}' not found in '{}'. Available tabs: {}.",
+                requested_tab,
+                source.website,
+                tab_names.join(", ")
+            ))
+        })?;
+    if tab.headers.is_empty() {
+        return Err(AppError::validation(format!(
+            "Tab '{}' has no header row and cannot be edited safely.",
+            tab.name
+        )));
+    }
+
+    let operation = args
+        .get("operation")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            AppError::validation(
+                "Missing 'operation'. Use 'update_cells' or 'append_row'.",
+            )
+        })?;
+    let summary = args
+        .get("summary")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| AppError::validation("Missing required 'summary' describing this edit."))?;
+    let summary = truncate_str(summary, 240);
+    let reason = args
+        .get("reason")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    let reason = truncate_str(reason, 1_500);
+
+    let (changes_json, preview_lines, change_count) = match operation {
+        "update_cells" => {
+            let updates = args
+                .get("updates")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    AppError::validation(
+                        "Operation 'update_cells' requires a non-empty 'updates' array.",
+                    )
+                })?;
+            if updates.is_empty() {
+                return Err(AppError::validation("'updates' must contain at least 1 cell change."));
+            }
+            if updates.len() > MAX_PROPOSED_CELLS {
+                return Err(AppError::validation(format!(
+                    "At most {MAX_PROPOSED_CELLS} cell updates are allowed per proposal (got {}). Split into smaller proposals.",
+                    updates.len()
+                )));
+            }
+
+            let mut changes: Vec<SheetCellChange> = Vec::with_capacity(updates.len());
+            let mut seen_cells: BTreeSet<String> = BTreeSet::new();
+            let mut lines: Vec<String> = Vec::with_capacity(updates.len());
+            for (idx, item) in updates.iter().enumerate() {
+                let row_number = item
+                    .get("rowNumber")
+                    .and_then(Value::as_u64)
+                    .map(|n| u32::try_from(n).unwrap_or(0));
+                let post_id = item.get("postId").and_then(Value::as_str);
+                let column_raw = item
+                    .get("column")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        AppError::validation(format!("updates[{idx}] is missing 'column'."))
+                    })?;
+                let value_raw = item
+                    .get("value")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| {
+                        AppError::validation(format!(
+                            "updates[{idx}] is missing string 'value'."
+                        ))
+                    })?;
+                if value_raw.chars().count() > MAX_CELL_VALUE_CHARS {
+                    return Err(AppError::validation(format!(
+                        "updates[{idx}] value exceeds {MAX_CELL_VALUE_CHARS} characters."
+                    )));
+                }
+                let (col_index, header_name) = resolve_column_index(&source, tab, column_raw)?;
+                let (resolved_row_num, resolved_post_id, existing_row) =
+                    resolve_target_row(&source, tab, row_number, post_id)?;
+                let a1_cell = format_a1_cell(&tab.name, col_index, resolved_row_num);
+                if !seen_cells.insert(a1_cell.clone()) {
+                    return Err(AppError::validation(format!(
+                        "Duplicate cell target '{a1_cell}' inside the same proposal."
+                    )));
+                }
+                let before_value = existing_row
+                    .and_then(|r| r.cells.get(col_index))
+                    .cloned()
+                    .unwrap_or_default();
+                if before_value == value_raw {
+                    return Err(AppError::validation(format!(
+                        "Cell {a1_cell} ('{header_name}') already equals the proposed value."
+                    )));
+                }
+                lines.push(format!(
+                    "- {a1_cell} ({header_name}): \"{}\" -> \"{}\"",
+                    truncate_str(&before_value, 80),
+                    truncate_str(value_raw, 80),
+                ));
+                changes.push(SheetCellChange {
+                    row_number: resolved_row_num,
+                    post_id: resolved_post_id,
+                    column: header_name,
+                    col_index,
+                    a1_cell,
+                    before_value,
+                    after_value: value_raw.to_string(),
+                });
+            }
+            let json_str = serde_json::to_string(&changes)
+                .map_err(|_| AppError::internal("Failed to serialize cell changes."))?;
+            (json_str, lines, changes.len())
+        }
+        "append_row" => {
+            let rows_raw = args
+                .get("rows")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    AppError::validation(
+                        "Operation 'append_row' requires a non-empty 'rows' array of column->value objects.",
+                    )
+                })?;
+            if rows_raw.is_empty() {
+                return Err(AppError::validation("'rows' must contain at least 1 row."));
+            }
+            if rows_raw.len() > MAX_PROPOSED_APPEND_ROWS {
+                return Err(AppError::validation(format!(
+                    "At most {MAX_PROPOSED_APPEND_ROWS} rows can be appended per proposal (got {}).",
+                    rows_raw.len()
+                )));
+            }
+
+            let mut append_rows: Vec<SheetAppendRow> = Vec::with_capacity(rows_raw.len());
+            let mut lines: Vec<String> = Vec::with_capacity(rows_raw.len());
+            for (idx, row_val) in rows_raw.iter().enumerate() {
+                let obj = row_val.as_object().ok_or_else(|| {
+                    AppError::validation(format!(
+                        "rows[{idx}] must be an object mapping column names to string values."
+                    ))
+                })?;
+                if obj.is_empty() {
+                    return Err(AppError::validation(format!(
+                        "rows[{idx}] must include at least one column value."
+                    )));
+                }
+                let mut ordered = vec![String::new(); tab.headers.len()];
+                let mut by_col: BTreeMap<String, String> = BTreeMap::new();
+                for (k, v) in obj {
+                    let text = match v {
+                        Value::String(s) => s.clone(),
+                        Value::Number(n) => n.to_string(),
+                        Value::Bool(b) => b.to_string(),
+                        Value::Null => String::new(),
+                        _ => {
+                            return Err(AppError::validation(format!(
+                                "rows[{idx}].{k} must be a string, number, or boolean."
+                            )));
+                        }
+                    };
+                    if text.chars().count() > MAX_CELL_VALUE_CHARS {
+                        return Err(AppError::validation(format!(
+                            "rows[{idx}].{k} exceeds {MAX_CELL_VALUE_CHARS} characters."
+                        )));
+                    }
+                    let (col_index, header_name) = resolve_column_index(&source, tab, k)?;
+                    ordered[col_index] = text.clone();
+                    by_col.insert(header_name, text);
+                }
+                let preview = by_col
+                    .iter()
+                    .take(4)
+                    .map(|(k, v)| format!("{k}: {}", truncate_str(v, 50)))
+                    .collect::<Vec<_>>()
+                    .join(" | ");
+                lines.push(format!("- New row #{}: {preview}", idx + 1));
+                append_rows.push(SheetAppendRow {
+                    values_by_column: by_col,
+                    ordered_values: ordered,
+                });
+            }
+            let json_str = serde_json::to_string(&append_rows)
+                .map_err(|_| AppError::internal("Failed to serialize appended rows."))?;
+            (json_str, lines, append_rows.len())
+        }
+        other => {
+            return Err(AppError::validation(format!(
+                "Unsupported operation '{other}'. Use 'update_cells' or 'append_row'."
+            )));
+        }
+    };
+
+    let proposal = repos.create_sheet_proposal(CreateSheetProposalInput {
+        company_id: ctx.company_id.clone(),
+        source_id: source.id.clone(),
+        conversation_id: ctx.conversation_id.clone(),
+        task_id: ctx.task_id.clone(),
+        proposed_by_role: ctx.agent.role.clone(),
+        proposed_by_user_id: ctx.actor_user_id.clone(),
+        operation: operation.to_string(),
+        tab_name: tab.name.clone(),
+        summary: summary.clone(),
+        reason: reason.clone(),
+        changes_json,
+    })?;
+
+    let _ = repos.notifications.observe_sheet_proposal_pending(
+        &ctx.company_id,
+        &proposal.id,
+        &source.website,
+        &tab.name,
+        &summary,
+        &ctx.agent.role,
+    );
+
+    let oauth_connected = repos
+        .accounting
+        .find_integration_by_kind(&ctx.company_id, "google-sheets")
+        .ok()
+        .flatten()
+        .is_some();
+
+    let mut content_lines = vec![
+        format!(
+            "Created pending Google Sheet edit proposal `{}` ({operation}, {change_count} item(s)) on {} -> tab '{}'.",
+            proposal.id, source.website, tab.name
+        ),
+        format!("Summary: {summary}"),
+        String::new(),
+        "Proposed diff (NOT YET written to Google Sheets — awaiting owner/admin approval):".to_string(),
+    ];
+    content_lines.extend(preview_lines);
+    if !oauth_connected {
+        content_lines.push(String::new());
+        content_lines.push(
+            "Note: This company has not connected Google Sheets OAuth yet. The owner/admin must connect Google Sheets in Settings -> Integrations before approving the write.".to_string(),
+        );
+    }
+    content_lines.push(String::new());
+    content_lines.push(
+        "Tell the user they can review the Before -> After diff and click 'Approve & Write to Google Sheet' directly in this Chat or in SEO Content Plan (/noi-dung). Once approved, the snapshot refreshes automatically.".to_string(),
+    );
+
+    Ok(ToolOutput {
+        content: content_lines.join("\n"),
+        is_error: false,
+        data: Some(json!({
+            "proposalId": proposal.id,
+            "sourceId": source.id,
+            "website": source.website,
+            "tabName": tab.name,
+            "operation": operation,
+            "status": proposal.status,
+            "changeCount": change_count,
+            "oauthConnected": oauth_connected,
+        })),
+    })
 }
 
 fn action_list(repos: &Repos, company_id: &str) -> AppResult<ToolOutput> {
@@ -1717,5 +2190,159 @@ mod tests {
             .collect();
         assert!(codes.contains(&"cta_ocpra_mismatch"));
         assert!(codes.contains(&"title_intent_mismatch"));
+    }
+
+    #[test]
+    fn a1_notation_handles_wide_columns_and_quoted_tab_names() {
+        assert_eq!(col_index_to_a1(0), "A");
+        assert_eq!(col_index_to_a1(25), "Z");
+        assert_eq!(col_index_to_a1(26), "AA");
+        assert_eq!(col_index_to_a1(27), "AB");
+        assert_eq!(
+            format_a1_cell("SEO & Keywords '26", 2, 12),
+            "'SEO & Keywords ''26'!C12"
+        );
+    }
+
+    #[test]
+    fn propose_edit_validates_cells_post_id_append_and_blocks_header_overwrite() {
+        let repos = Repos::open(":memory:", "test-secret-0123456789").unwrap();
+        let company = repos.auth.create_company_standalone("Acme").unwrap().id;
+        let other = repos.auth.create_company_standalone("Other").unwrap().id;
+        let snapshot = json!([
+            {
+                "name": "Blog Master",
+                "gid": "0",
+                "headers": ["Post ID", "Tiêu đề", "Từ khóa chính", "Trạng thái"],
+                "rows": [
+                    { "number": 2, "cells": ["P-01", "Bài cũ", "crm spa", "Planned"] }
+                ]
+            }
+        ])
+        .to_string();
+        let src = Source {
+            id: "src-1".into(),
+            website: "acme.vn".into(),
+            sheet_id: "sheet-1".into(),
+            tab: "Blog Master".into(),
+            kind: "post".into(),
+            mapping: [
+                ("id".into(), "Post ID".into()),
+                ("title".into(), "Tiêu đề".into()),
+                ("keyword".into(), "Từ khóa chính".into()),
+                ("status".into(), "Trạng thái".into()),
+            ]
+            .into(),
+            updated: now_iso(),
+            ymyl: false,
+        };
+        repos.add_content_source(&company, &src, &snapshot).unwrap();
+
+        repos
+            .team
+            .upsert_agent_def(ma_db::repos::team::UpsertAgentDefInput {
+                role: "marketing-leader".into(),
+                name: "Leader".into(),
+                description: String::new(),
+                system_prompt: String::new(),
+                default_skills: vec![],
+                default_tools: vec!["content_tracker_propose_edit".into()],
+                is_leader: true,
+            })
+            .unwrap();
+        repos.team.ensure_presets_for_company(&company).unwrap();
+        let agent = repos
+            .team
+            .resolve_agent(&company, "marketing-leader")
+            .unwrap();
+        let ctx = ToolContext {
+            company_id: company.clone(),
+            actor_user_id: None,
+            agent,
+            task_id: None,
+            conversation_id: None,
+        };
+
+        // Row 1 overwrite must be rejected.
+        assert!(execute_content_tracker_propose_edit(
+            &repos,
+            &ctx,
+            &json!({
+                "sourceId": "src-1",
+                "operation": "update_cells",
+                "summary": "Bad header edit",
+                "updates": [{ "rowNumber": 1, "column": "status", "value": "Done" }]
+            }),
+        )
+        .is_err());
+
+        // Cross-tenant sourceId must fail.
+        let other_ctx = ToolContext {
+            company_id: other,
+            ..ctx.clone()
+        };
+        assert!(execute_content_tracker_propose_edit(
+            &repos,
+            &other_ctx,
+            &json!({
+                "sourceId": "src-1",
+                "operation": "update_cells",
+                "summary": "Cross tenant",
+                "updates": [{ "postId": "P-01", "column": "status", "value": "Writing" }]
+            }),
+        )
+        .is_err());
+
+        // Valid update_cells resolved via postId + mapped column name `status`.
+        let out = execute_content_tracker_propose_edit(
+            &repos,
+            &ctx,
+            &json!({
+                "sourceId": "src-1",
+                "operation": "update_cells",
+                "summary": "Move P-01 to Writing",
+                "reason": "Brief approved",
+                "updates": [{ "postId": "P-01", "column": "status", "value": "Writing" }]
+            }),
+        )
+        .unwrap();
+        assert!(!out.is_error);
+        let proposal_id = out.data.unwrap()["proposalId"].as_str().unwrap().to_string();
+        let saved = repos
+            .find_sheet_proposal(&company, &proposal_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.status, "pending");
+        let changes: Vec<SheetCellChange> = serde_json::from_str(&saved.changes_json).unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].a1_cell, "'Blog Master'!D2");
+        assert_eq!(changes[0].before_value, "Planned");
+        assert_eq!(changes[0].after_value, "Writing");
+
+        // Valid append_row aligns values to sheet header order.
+        let append_out = execute_content_tracker_propose_edit(
+            &repos,
+            &ctx,
+            &json!({
+                "sourceId": "src-1",
+                "operation": "append_row",
+                "summary": "Add new pillar article P-02",
+                "rows": [{ "id": "P-02", "title": "Hướng dẫn chọn CRM", "status": "Planned" }]
+            }),
+        )
+        .unwrap();
+        let append_id = append_out.data.unwrap()["proposalId"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let append_saved = repos
+            .find_sheet_proposal(&company, &append_id)
+            .unwrap()
+            .unwrap();
+        let rows: Vec<SheetAppendRow> = serde_json::from_str(&append_saved.changes_json).unwrap();
+        assert_eq!(
+            rows[0].ordered_values,
+            vec!["P-02", "Hướng dẫn chọn CRM", "", "Planned"]
+        );
     }
 }

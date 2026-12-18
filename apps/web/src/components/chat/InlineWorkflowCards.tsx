@@ -302,10 +302,13 @@ export interface InlineDeliverablesCardProps {
   readonly conversationTitle: string
   readonly tasks: readonly TaskView[]
   readonly hasFinalReport: boolean
+  readonly finalReportMarkdown?: string | null
   readonly canManage: boolean
   readonly runningStep: 'plan' | 'run' | 'report' | null
   readonly onInspectTask: (taskId: string) => void
+  readonly onRunPlan?: () => void
   readonly onGenerateReport: () => void
+  readonly onViewFinalReport?: () => void
   readonly onRequestRevision: () => void
   readonly onNavigate?: (route: RouteId) => void
 }
@@ -316,10 +319,13 @@ export function InlineDeliverablesCard({
   conversationTitle,
   tasks,
   hasFinalReport,
+  finalReportMarkdown,
   canManage,
   runningStep,
   onInspectTask,
+  onRunPlan,
   onGenerateReport,
+  onViewFinalReport,
   onRequestRevision,
   onNavigate,
 }: InlineDeliverablesCardProps): ReactNode {
@@ -331,8 +337,14 @@ export function InlineDeliverablesCard({
   if (tasks.length === 0) return null
 
   const doneCount = tasks.filter((task) => task.status === 'done' || task.status === 'review').length
+  const unstartedCount = tasks.filter((task) => task.status === 'assigned' || task.status === 'draft').length
   const blockedCount = tasks.filter((task) => task.status === 'blocked').length
   const failedCount = tasks.filter((task) => task.status === 'failed').length
+  const hasAnyExecutedTask = tasks.some(
+    (task) =>
+      (task.status !== 'assigned' && task.status !== 'draft') ||
+      Boolean(task.resultMd && task.resultMd.trim().length > 0),
+  )
 
   const specs = tasks.map((task) => ({
     task,
@@ -348,7 +360,10 @@ export function InlineDeliverablesCard({
     (entry) => entry.spec.type === 'content_post' && entry.task.resultMd && entry.task.resultMd.trim().length > 0,
   )?.task
 
-  const combinedMarkdown = buildCombinedDeliverablesMarkdown(conversationTitle, tasks)
+  const combinedMarkdown =
+    finalReportMarkdown && finalReportMarkdown.trim().length > 0
+      ? finalReportMarkdown.trim()
+      : buildCombinedDeliverablesMarkdown(conversationTitle, tasks)
 
   async function handleSaveKb(): Promise<void> {
     if (!canManage || busyAction) return
@@ -425,10 +440,44 @@ export function InlineDeliverablesCard({
                   blocked: blockedCount,
                   failed: failedCount,
                 })
-              : t('chat.inlineResult.summary', { done: doneCount, total: tasks.length })}
+              : unstartedCount > 0
+                ? t('chat.inlineResult.summaryWithUnstarted', {
+                    done: doneCount,
+                    total: tasks.length,
+                    unstarted: unstartedCount,
+                  })
+                : t('chat.inlineResult.summary', { done: doneCount, total: tasks.length })}
           </p>
         </div>
+        {hasFinalReport && onViewFinalReport ? (
+          <Button small onClick={onViewFinalReport}>
+            {t('chat.inlineResult.viewFinalReport')}
+          </Button>
+        ) : null}
       </header>
+
+      {unstartedCount > 0 ? (
+        <Alert tone="warning">
+          <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>
+              {t('chat.inlineResult.unstartedWarning', {
+                unstarted: unstartedCount,
+                total: tasks.length,
+              })}
+            </span>
+            {canManage && onRunPlan ? (
+              <Button
+                small
+                loading={runningStep === 'run'}
+                disabled={runningStep !== null}
+                onClick={onRunPlan}
+              >
+                {t('chat.inlineResult.runRemaining')}
+              </Button>
+            ) : null}
+          </div>
+        </Alert>
+      ) : null}
 
       {error ? <Alert tone="error">{error}</Alert> : null}
       {notice ? <Alert tone="success">{notice}</Alert> : null}
@@ -438,8 +487,12 @@ export function InlineDeliverablesCard({
           const snippet = summarizeMarkdownSnippet(task.resultMd)
           const statusKey = STATUS_LABEL_KEY[task.status]
           const isBlocked = task.status === 'blocked'
+          const isUnstarted = (task.status === 'assigned' || task.status === 'draft') && !snippet
           return (
-            <article key={task.id} className={`wf-deliverable-card${isBlocked ? ' wf-deliverable-card--blocked' : ''}`}>
+            <article
+              key={task.id}
+              className={`wf-deliverable-card${isBlocked ? ' wf-deliverable-card--blocked' : ''}${isUnstarted ? ' wf-deliverable-card--pending' : ''}`}
+            >
               <div className="wf-deliverable-card__badges">
                 <Badge tone="primary">
                   {DELIVERABLE_ICON[spec.type]} {t(DELIVERABLE_LABEL_KEY[spec.type])}
@@ -451,7 +504,7 @@ export function InlineDeliverablesCard({
               <h4 className="wf-deliverable-card__title">{task.title}</h4>
               <div className="wf-deliverable-card__owner">👤 {task.assigneeName ?? task.assigneeRole ?? 'Agent'}</div>
               <p className="wf-deliverable-card__snippet">
-                {snippet || t('chat.inlineResult.noResultYet')}
+                {snippet || (isUnstarted ? t('chat.inlineResult.notExecutedYet') : t('chat.inlineResult.noResultYet'))}
               </p>
               <div className="wf-deliverable-card__foot">
                 <Button
@@ -459,7 +512,11 @@ export function InlineDeliverablesCard({
                   variant={isBlocked ? 'primary' : 'secondary'}
                   onClick={() => onInspectTask(task.id)}
                 >
-                  {isBlocked ? t('chat.inlineResult.unblock') : t('chat.inlineResult.viewFull')}
+                  {isBlocked
+                    ? t('chat.inlineResult.unblock')
+                    : isUnstarted
+                      ? t('chat.inlineResult.viewBrief')
+                      : t('chat.inlineResult.viewFull')}
                 </Button>
               </div>
             </article>
@@ -470,11 +527,18 @@ export function InlineDeliverablesCard({
       <footer className="wf-next-hub">
         <div className="wf-next-hub__label">{t('chat.inlineResult.nextActions')}</div>
         <div className="wf-card__actions">
+          {hasFinalReport && onViewFinalReport ? (
+            <Button small onClick={onViewFinalReport}>
+              {t('chat.inlineResult.viewFinalReport')}
+            </Button>
+          ) : null}
+
           {!hasFinalReport && canManage ? (
             <Button
               small
               loading={runningStep === 'report'}
-              disabled={runningStep !== null}
+              disabled={!hasAnyExecutedTask || runningStep !== null}
+              title={hasAnyExecutedTask ? t('chat.reportHint') : t('chat.stepper.cta.reportNeedsRun')}
               onClick={onGenerateReport}
             >
               {t('chat.inlineResult.generateReport')}

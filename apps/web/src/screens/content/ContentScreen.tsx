@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ContentBook, ContentSource, GscPropertyView } from '@marketing-agent/shared'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ContentBook, ContentSource, GscPropertyView, SheetProposalView } from '@marketing-agent/shared'
 import { api, ApiError, request } from '../../lib/api.ts'
 import { useSession } from '../../lib/session.tsx'
 import { useI18n } from '../../lib/i18n.tsx'
-import { handleAppLinkClick } from '../../lib/router.ts'
+import { getRouteSearchParams, handleAppLinkClick } from '../../lib/router.ts'
 import { entries, norm, sheetLink, type Entry } from './model.ts'
 import { auditEntry, auditWorkbook } from './seoSop.ts'
 import { AddSheet, Detail, External, TabBrowser } from './Panels.tsx'
+import { SheetProposalsPanel } from './SheetProposalsPanel.tsx'
 import { SopGuidePanel, WorkbookHealthBar } from './SopPanels.tsx'
 import { ListView, Board, Calendar } from './Views.tsx'
 import './content.css'
@@ -29,6 +30,25 @@ export function ContentScreen({ companyId }: { companyId: string }) {
   const [revision, setRevision] = useState(0)
   const [sheetsOauthConnected, setSheetsOauthConnected] = useState(false)
   const [gscProperties, setGscProperties] = useState<readonly GscPropertyView[]>([])
+  const [proposals, setProposals] = useState<readonly SheetProposalView[]>([])
+  const [proposalsTick, setProposalsTick] = useState(0)
+  const highlightProposalId = getRouteSearchParams().get('proposal')
+  const reloadProposals = useCallback(() => setProposalsTick((n) => n + 1), [])
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .contentProposals(companyId)
+      .then((res) => {
+        if (!cancelled) setProposals(res.items)
+      })
+      .catch(() => {
+        if (!cancelled) setProposals([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [companyId, proposalsTick])
   useEffect(() => {
     let cancelled = false
     api
@@ -187,6 +207,11 @@ export function ContentScreen({ companyId }: { companyId: string }) {
           companyId={companyId}
           sources={current}
           root={root}
+          canManage={manage}
+          oauthConnected={sheetsOauthConnected}
+          proposals={proposals}
+          highlightProposalId={highlightProposalId}
+          onProposalsChanged={reloadProposals}
           remove={manage ? remove : undefined}
           toggleYmyl={manage ? toggleYmyl : undefined}
           picker={
@@ -225,6 +250,11 @@ function Workspace({
   companyId,
   sources,
   root,
+  canManage,
+  oauthConnected,
+  proposals,
+  highlightProposalId,
+  onProposalsChanged,
   picker,
   remove,
   toggleYmyl,
@@ -232,6 +262,11 @@ function Workspace({
   companyId: string
   sources: ContentSource[]
   root: string
+  canManage: boolean
+  oauthConnected: boolean
+  proposals: readonly SheetProposalView[]
+  highlightProposalId: string | null
+  onProposalsChanged: () => void
   picker: React.ReactNode
   remove?: (s: ContentSource) => void
   toggleYmyl?: (s: ContentSource) => void
@@ -419,6 +454,19 @@ function Workspace({
         books={resolvedBooks}
         openTab={(id, name) => setBrowser({ id, name })}
       />
+      {proposals.length > 0 ? (
+        <SheetProposalsPanel
+          companyId={companyId}
+          proposals={proposals}
+          canManage={canManage}
+          oauthConnected={oauthConnected}
+          highlightProposalId={highlightProposalId}
+          onProposalsChanged={onProposalsChanged}
+          onWorkbookUpdated={(workbook) => {
+            setBooks((old) => ({ ...old, [workbook.source.id]: workbook }))
+          }}
+        />
+      ) : null}
       <div className="ct-stats">
         {groups.map((g) => (
           <div key={g} className={`ct-stat-${g}`}>

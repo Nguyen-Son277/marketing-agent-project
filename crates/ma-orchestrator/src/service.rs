@@ -1056,6 +1056,19 @@ impl ConversationOrchestrator {
         } else {
             self.reconstruct_dispatch_summary(company_id, &conv.id)?
         };
+        if owned_summary.outcomes.is_empty() {
+            return Err(AppError::conflict(
+                "No planned tasks found for this conversation. Create and run a plan before generating the final report.",
+            ));
+        }
+        let has_any_executed_output = owned_summary.outcomes.iter().any(|o| {
+            !matches!(o.status.as_str(), "assigned" | "draft") || !o.result_md.trim().is_empty()
+        });
+        if !has_any_executed_output {
+            return Err(AppError::conflict(
+                "No tasks have been executed yet. Click 'Run Plan Now' so the AI team produces results before generating the final report.",
+            ));
+        }
         let owned_review = review.cloned().unwrap_or_else(|| ReviewDecision {
             verdict: if owned_summary.failed > 0 {
                 "revise".to_string()
@@ -1617,7 +1630,7 @@ impl ConversationOrchestrator {
             "IMPORTANT RULES:\n\
              - DO NOT ask the 6-field campaign BriefGate checklist and DO NOT block waiting for missing brief fields.\n\
              - DO NOT output a 4-column task plan table unless the user explicitly asks to convert an idea into a formal campaign plan.\n\
-             - DO NOT claim to create tasks, publish content, send emails, or modify external systems.\n\
+             - DO NOT claim to directly publish content, send emails, or mutate external systems without approval. However, when the user asks to update or add rows to a connected SEO Content Plan Google Sheet, FIRST inspect the exact tab, headers, and rowNumber via `content_tracker_read`, then call `content_tracker_propose_edit` to create a structured approval-gated diff proposal for the owner/admin to approve.\n\
              - Proactively inspect real company data using your read tools (`kb_search`, `kb_read`, `gsc_opportunities`, `gsc_query`, `email_inbox_list`, `email_inbox_read`, `content_tracker_read`, `wordpress_sites`, `wordpress_read`, `wordpress_audit`) before answering. Batch read tool calls in parallel (2-3 steps max) so you always reserve steps to deliver a thorough final answer.\n\
              - Use `agent_ask` to consult specialists (`market-research`, `seo-technical`, `email-crm`, `analytics`, `content-writer`, `social-media`, `paid-media`) whenever deeper market, competitor, SEO, or customer feedback perspective helps.\n\
              - When proposing growth or marketing ideas, organize clearly into 3 groups (Content Ideas, Product/Service/Offer Ideas, and Growth/Channel Ideas), citing real evidence sources, impact (high/medium/low), effort (low/medium/high), target audience, and concrete first step. Never fabricate statistics or claim data from unconfigured integrations.\n\
@@ -1676,10 +1689,11 @@ impl ConversationOrchestrator {
              tools and `agent_ask`, then answer the user's consultation or ideation question directly."
         ));
         leader.skills.retain(|s| s.name != "brief-intake");
-        // Restrict Brainstorm Leader to read-only inspection tools + `agent_ask` so it can
-        // consult specialists and read data without mutating systems or firing blocker reports.
+        // Restrict Brainstorm Leader to read-only inspection tools, `agent_ask`, and approval-gated
+        // `content_tracker_propose_edit` (which only queues a diff for human review, never writes live).
         leader.tool_names.retain(|name| {
             name == "agent_ask"
+                || name == "content_tracker_propose_edit"
                 || self
                     .tools
                     .catalog()
@@ -2176,10 +2190,14 @@ impl ConversationOrchestrator {
                 .map(|a| a.id)
                 .collect();
             let result_md = t.result_md.unwrap_or_default();
-            let reason = if t.status == "done" {
+            let reason = if matches!(t.status.as_str(), "done" | "review") {
                 None
-            } else {
+            } else if !result_md.trim().is_empty() {
                 Some(result_md.clone())
+            } else if matches!(t.status.as_str(), "assigned" | "draft") {
+                Some("Chưa được thực thi".to_string())
+            } else {
+                None
             };
             outcomes.push(crate::dispatcher::TaskOutcome {
                 task_id: t.id,
@@ -2192,7 +2210,10 @@ impl ConversationOrchestrator {
                 reason,
             });
         }
-        let completed = outcomes.iter().filter(|o| o.status == "done").count();
+        let completed = outcomes
+            .iter()
+            .filter(|o| matches!(o.status.as_str(), "done" | "review"))
+            .count();
         let blocked = outcomes.iter().filter(|o| o.status == "blocked").count();
         let failed = outcomes
             .iter()
@@ -2204,5 +2225,100 @@ impl ConversationOrchestrator {
             blocked,
             failed,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ma_db::repos::work::UpdateTaskPatch;
+
+    #[test]
+    fn generate_report_rejects_unexecuted_tasks_and_succeeds_once_executed() {
+        let repos = Repos::open(":memory:", "test-secret-0123456789").unwrap();
+        let company = repos.auth.create_company_standalone("Acme").unwrap();
+        let user = repos
+            .auth
+            .create_user(ma_db::repos::auth::CreateUserInput {
+                email: "owner@acme.test".to_string(),
+                password: "secret123456".to_string(),
+                name: "Owner".to_string(),
+                is_admin: false,
+                approval_status: "approved".to_string(),
+                account_type: "user".to_string(),
+                must_change_password: false,
+            })
+            .unwrap();
+        let conv = repos
+            .work
+            .create_conversation(&company.id, &user.id, "B2B Campaign", "vi")
+            .unwrap();
+        let task = repos
+            .work
+            .create_task(CreateTaskInput {
+                company_id: company.id.clone(),
+                conversation_id: Some(conv.id.clone()),
+                parent_task_id: None,
+                title: "Research ICP".to_string(),
+                brief_md: "Analyze ideal customer profile".to_string(),
+                assignee_agent_def_id: None,
+                status: Some("assigned".to_string()),
+                priority: 2,
+                deadline: None,
+                deliverable_spec: None,
+            })
+            .unwrap();
+
+        let http = reqwest::Client::new();
+        let llm_client =
+            ma_tools::ssrf::build_llm_http_client(std::time::Duration::from_secs(10), &[]).unwrap();
+        let embeddings = ma_kb::EmbeddingProvider::hash(256);
+        let browser = ma_tools::BrowserWorkerClient::new(http.clone(), vec![]);
+        let tools = ToolRegistry::new(
+            repos.clone(),
+            embeddings,
+            http,
+            std::env::temp_dir(),
+            browser,
+        );
+        let orch = ConversationOrchestrator::new(repos.clone(), tools, llm_client, EventBus::new());
+
+        // Must reject when all tasks are still unstarted (`assigned`) with empty output.
+        let err = orch
+            .generate_report(&company.id, &conv.id, None, None, None)
+            .expect_err("report must fail when no tasks have been executed");
+        assert!(err.to_string().contains("No tasks have been executed yet"));
+
+        // Once at least one task finishes (even in `review` status), report succeeds cleanly.
+        repos
+            .work
+            .update_task(
+                &task.id,
+                &company.id,
+                UpdateTaskPatch {
+                    status: Some("review".to_string()),
+                    result_md: Some(Some(
+                        "## Findings\nCompleted ICP research with 3 segments.".to_string(),
+                    )),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        let report = orch
+            .generate_report(&company.id, &conv.id, None, None, None)
+            .expect("report should succeed once a task has output");
+        assert!(report.markdown.contains("Đã hoàn thành **1/1** công việc."));
+        assert!(report
+            .markdown
+            .contains("Completed ICP research with 3 segments."));
+
+        let messages = repos.work.list_messages(&company.id, &conv.id).unwrap();
+        let last = messages.last().expect("final report message persisted");
+        assert!(last
+            .meta_json
+            .as_deref()
+            .unwrap_or("")
+            .contains("\"kind\":\"final-report\""));
     }
 }

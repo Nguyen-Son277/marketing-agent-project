@@ -26,10 +26,17 @@ import type {
   IdeaCategory,
   IdeaLevel,
   MessageView,
+  SheetProposalView,
   TaskView,
 } from '@marketing-agent/shared'
 import { IDEA_CATEGORIES, IDEA_LEVELS, parseDeliverableSpec } from '@marketing-agent/shared'
 import { api, ApiError, openConversationStream, type StreamEvent } from '../lib/api.ts'
+import {
+  copyTextToClipboard,
+  downloadMarkdownFile,
+  printMarkdownReport,
+  slugifyFilename,
+} from '../lib/export-report.ts'
 import { consumeChatPrefill, consumeChatPrefillMode } from '../lib/handoff.ts'
 import { useI18n } from '../lib/i18n.tsx'
 import { useSession } from '../lib/session.tsx'
@@ -42,6 +49,7 @@ import { Markdown } from '../components/Markdown.tsx'
 import { Dialog } from '../components/Dialog.tsx'
 import { ClarificationCard } from '../components/ClarificationCard.tsx'
 import { TaskResultModal, DELIVERABLE_ICON, DELIVERABLE_LABEL_KEY } from '../components/TaskResultModal.tsx'
+import { SheetProposalsPanel } from './content/SheetProposalsPanel.tsx'
 import { WorkflowStepper } from '../components/chat/WorkflowStepper.tsx'
 import {
   InlineDeliverablesCard,
@@ -156,6 +164,14 @@ export function ChatScreen({
   const [liveTaskActivity, setLiveTaskActivity] = useState<Record<string, LiveTaskActivity>>({})
   const [liveRoleActivity, setLiveRoleActivity] = useState<Record<string, LiveTaskActivity>>({})
   const [inspectTaskId, setInspectTaskId] = useState<string | null>(null)
+  const [finalReportModalOpen, setFinalReportModalOpen] = useState(false)
+  const [finalReportDraftMd, setFinalReportDraftMd] = useState<string | null>(null)
+  const [savingReportKb, setSavingReportKb] = useState(false)
+  const [reportModalNotice, setReportModalNotice] = useState<string | null>(null)
+  const [reportModalError, setReportModalError] = useState<string | null>(null)
+  const [sheetProposals, setSheetProposals] = useState<readonly SheetProposalView[]>([])
+  const [sheetProposalsModalOpen, setSheetProposalsModalOpen] = useState(false)
+  const [sheetsOauthConnected, setSheetsOauthConnected] = useState(true)
   const [statusNotice, setStatusNotice] = useState<string | null>(null)
   const [hasNewMessages, setHasNewMessages] = useState(false)
   const [renamingConversation, setRenamingConversation] = useState<ConversationView | null>(null)
@@ -293,6 +309,38 @@ export function ChatScreen({
     }
   }, [companyId])
 
+  const canApproveSheets = company?.role === 'owner' || company?.role === 'admin'
+
+  const loadConversationSheetProposals = useCallback(async (conversationId: string) => {
+    try {
+      const res = await api.contentProposals(companyId, { conversationId })
+      if (chatScope.current.companyId === companyId && chatScope.current.conversationId === conversationId) {
+        setSheetProposals(res.items)
+      }
+    } catch {
+      // Non-blocking: chat remains fully functional even if proposals cannot be fetched.
+    }
+  }, [companyId])
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .integrations(companyId)
+      .then((res) => {
+        if (!cancelled) {
+          setSheetsOauthConnected(
+            res.integrations.some((i) => i.kind === 'google-sheets' && i.configured),
+          )
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSheetsOauthConnected(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [companyId])
+
   /** Reset local card answers and plan modal whenever the company or conversation changes. */
   useEffect(() => {
     setLocalClarificationAnswers(new Map())
@@ -302,6 +350,12 @@ export function ChatScreen({
     setLiveTaskActivity({})
     setLiveRoleActivity({})
     setInspectTaskId(null)
+    setFinalReportModalOpen(false)
+    setFinalReportDraftMd(null)
+    setReportModalNotice(null)
+    setReportModalError(null)
+    setSheetProposals([])
+    setSheetProposalsModalOpen(false)
   }, [companyId, selectedConversationId])
 
   useEffect(() => {
@@ -323,7 +377,8 @@ export function ChatScreen({
       setEvents([])
       eventCounterRef.current = 0
     }
-  }, [])
+    void loadConversationSheetProposals(conversationId)
+  }, [loadConversationSheetProposals])
 
   useEffect(() => {
     if (!selectedConversationId) {
@@ -339,6 +394,7 @@ export function ChatScreen({
           setIsExecutingLocally(Boolean(result.isExecuting))
           setEvents([])
           eventCounterRef.current = 0
+          void loadConversationSheetProposals(selectedConversationId)
         }
       } catch (cause) {
         if (!cancelled) setError(cause instanceof ApiError ? cause.message : t('chat.errorLoadConversation'))
@@ -347,7 +403,7 @@ export function ChatScreen({
     return () => {
       cancelled = true
     }
-  }, [selectedConversationId, t])
+  }, [selectedConversationId, loadConversationSheetProposals, t])
 
   /** Subscribe to the active conversation's SSE stream and clean up on switch/unmount. */
   useEffect(() => {
@@ -446,7 +502,12 @@ export function ChatScreen({
           setIsExecutingLocally(false)
           setLiveTaskActivity({})
           setLiveRoleActivity({})
-          const message = typeof payload['error'] === 'string' ? payload['error'] : t('chat.errorStep')
+          const message =
+            typeof payload['error'] === 'string'
+              ? payload['error']
+              : typeof payload['message'] === 'string'
+                ? payload['message']
+                : t('chat.errorStep')
           setError(t('chat.inlineExec.failed', { error: message }))
         }
 
@@ -465,6 +526,7 @@ export function ChatScreen({
             'artifact.created',
             'execution.completed',
             'execution.failed',
+            'sheet_proposal.updated',
           ].includes(event.type)
         ) {
           const isTerminal = event.type === 'execution.completed' || event.type === 'execution.failed' || event.type === 'report.created'
@@ -693,6 +755,11 @@ export function ChatScreen({
         await loadConversationDetail(selectedConversationId, true)
       } else {
         const result = await api.reportConversation(selectedConversationId)
+        setFinalReportDraftMd(result.markdown)
+        setReportModalNotice(null)
+        setReportModalError(null)
+        setFinalReportModalOpen(true)
+        nearBottomRef.current = true
         setStatusNotice(t('chat.reportCreated', { artifactId: result.artifactId }))
         await loadConversationDetail(selectedConversationId)
       }
@@ -778,6 +845,52 @@ export function ChatScreen({
     return result
   }, [detail, localClarificationAnswers])
 
+  const latestFinalReportMessage = useMemo(() => {
+    const msgs = detail?.messages ?? []
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      if (readMessageMetaKind(msgs[i]?.meta) === 'final-report') {
+        return msgs[i] ?? null
+      }
+    }
+    return null
+  }, [detail?.messages])
+
+  const activeFinalReportMd = finalReportDraftMd ?? latestFinalReportMessage?.contentMd ?? null
+  const hasActiveFinalReport = Boolean(activeFinalReportMd && activeFinalReportMd.trim().length > 0)
+
+  function openFinalReportModal(overrideMd?: string): void {
+    if (overrideMd !== undefined) {
+      setFinalReportDraftMd(overrideMd)
+    } else if (latestFinalReportMessage?.contentMd) {
+      setFinalReportDraftMd(latestFinalReportMessage.contentMd)
+    }
+    setReportModalNotice(null)
+    setReportModalError(null)
+    setFinalReportModalOpen(true)
+  }
+
+  async function saveFinalReportToKb(): Promise<void> {
+    if (!canManage || !activeFinalReportMd || !detail || savingReportKb) return
+    setSavingReportKb(true)
+    setReportModalError(null)
+    setReportModalNotice(null)
+    try {
+      const slug = slugifyFilename(detail.conversation.title)
+      await api.upsertKnowledge(companyId, {
+        path: `90-ket-qua/${slug}-bao-cao.md`,
+        title: `${detail.conversation.title} — ${t('chat.finalReport.modalTitle')}`,
+        category: '90-ket-qua',
+        tags: ['final-report', 'campaign-result'],
+        content: activeFinalReportMd,
+      })
+      setReportModalNotice(t('chat.finalReport.savedKb'))
+    } catch (cause) {
+      setReportModalError(cause instanceof ApiError ? cause.message : t('chat.inlineResult.saveKbError'))
+    } finally {
+      setSavingReportKb(false)
+    }
+  }
+
   if (loading) {
     return (
       <PageContainer>
@@ -795,11 +908,39 @@ export function ChatScreen({
       */}
       <div className="chat__overview" style={{ flex: '0 0 auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
         {error ? <Alert tone="error">{error}</Alert> : null}
+        {(() => {
+          const pendingProposalsCount = sheetProposals.filter(
+            (p) => p.status === 'pending' || p.status === 'failed',
+          ).length
+          if (pendingProposalsCount === 0) return null
+          return (
+            <Alert tone="warning">
+              <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span>{t('content.proposals.chatBanner', { count: pendingProposalsCount })}</span>
+                <div className="hang" style={{ gap: 8 }}>
+                  <Button small onClick={() => setSheetProposalsModalOpen(true)}>
+                    {t('content.proposals.openReview', { count: pendingProposalsCount })}
+                  </Button>
+                  {onNavigate ? (
+                    <Button small variant="secondary" onClick={() => onNavigate('noi-dung')}>
+                      {t('content.proposals.openInContent')}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            </Alert>
+          )
+        })()}
         {statusNotice ? (
           <Alert tone="info">
             <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
               <span>{statusNotice}</span>
               <div className="hang">
+                {hasActiveFinalReport ? (
+                  <Button small onClick={() => openFinalReportModal()}>
+                    {t('chat.stepper.cta.viewReport')}
+                  </Button>
+                ) : null}
                 {statusNotice === t('chat.saveIdeaSaved') && onNavigate ? (
                   <Button small variant="secondary" onClick={() => onNavigate('y-tuong')}>
                     {t('chat.openIdeasHub')}
@@ -883,9 +1024,11 @@ export function ChatScreen({
               isExecuting={isActivelyExecuting}
               runningStep={runningStep}
               canManage={canManage}
+              hasFinalReport={hasActiveFinalReport}
               onPlan={() => void runWorkflowStep('plan')}
               onRun={() => void runWorkflowStep('run')}
               onReport={() => void runWorkflowStep('report')}
+              onViewReport={() => openFinalReportModal()}
               onOpenOffice={onNavigate ? () => onNavigate('van-phong') : undefined}
             />
 
@@ -1293,15 +1436,17 @@ export function ChatScreen({
 
                 {(() => {
                   let latestPlanMsgId: string | null = null
-                  let latestResultMsgId: string | null = null
+                  let latestExecSummaryMsgId: string | null = null
+                  let firstFinalReportMsgId: string | null = null
                   let hasFinalReport = false
                   for (const msg of detail.messages) {
                     const kind = readMessageMetaKind(msg.meta)
                     if (kind === 'plan') latestPlanMsgId = msg.id
-                    if (kind === 'execution-summary' || kind === 'final-report') {
-                      latestResultMsgId = msg.id
+                    if (kind === 'execution-summary') latestExecSummaryMsgId = msg.id
+                    if (kind === 'final-report') {
+                      if (!firstFinalReportMsgId) firstFinalReportMsgId = msg.id
+                      hasFinalReport = true
                     }
-                    if (kind === 'final-report') hasFinalReport = true
                   }
                   const hasCompletedOrIssueTask = detail.tasks.some((task) =>
                     task.status === 'done' ||
@@ -1309,15 +1454,44 @@ export function ChatScreen({
                     task.status === 'blocked' ||
                     task.status === 'failed',
                   )
+                  const deliverablesCard = !isActivelyExecuting && detail.tasks.length > 0 ? (
+                    <InlineDeliverablesCard
+                      companyId={companyId}
+                      conversationTitle={detail.conversation.title}
+                      tasks={detail.tasks}
+                      hasFinalReport={hasFinalReport || hasActiveFinalReport}
+                      finalReportMarkdown={activeFinalReportMd}
+                      canManage={canManage}
+                      runningStep={runningStep}
+                      onInspectTask={(taskId) => setInspectTaskId(taskId)}
+                      onRunPlan={() => void runWorkflowStep('run')}
+                      onGenerateReport={() => void runWorkflowStep('report')}
+                      onViewFinalReport={() => openFinalReportModal()}
+                      onRequestRevision={() => focusComposerWithPrefix(t('chat.inlineResult.revisionPrompt'))}
+                      onNavigate={onNavigate}
+                    />
+                  ) : null
 
                   return (
                     <>
                       {detail.messages.map((message: MessageView) => {
                         const clarify = message.clarify
                         const cardState = clarificationStates.get(message.id)
+                        const showDeliverablesBefore =
+                          !latestExecSummaryMsgId &&
+                          message.id === firstFinalReportMsgId &&
+                          deliverablesCard !== null
+                        const showDeliverablesAfter =
+                          message.id === latestExecSummaryMsgId && deliverablesCard !== null
                         return (
                           <Fragment key={message.id}>
-                            <ChatMessage message={message} onSaveIdea={canManage ? openSaveIdeaDialog : undefined} />
+                            {showDeliverablesBefore ? deliverablesCard : null}
+                            <ChatMessage
+                              message={message}
+                              conversationTitle={detail.conversation.title}
+                              onSaveIdea={canManage ? openSaveIdeaDialog : undefined}
+                              onViewFinalReport={(md) => openFinalReportModal(md)}
+                            />
                             {clarify ? (
                               <ClarificationCard
                                 clarify={clarify}
@@ -1340,20 +1514,7 @@ export function ChatScreen({
                                 onInspectTask={(taskId) => setInspectTaskId(taskId)}
                               />
                             ) : null}
-                            {message.id === latestResultMsgId && !isActivelyExecuting && detail.tasks.length > 0 ? (
-                              <InlineDeliverablesCard
-                                companyId={companyId}
-                                conversationTitle={detail.conversation.title}
-                                tasks={detail.tasks}
-                                hasFinalReport={hasFinalReport}
-                                canManage={canManage}
-                                runningStep={runningStep}
-                                onInspectTask={(taskId) => setInspectTaskId(taskId)}
-                                onGenerateReport={() => void runWorkflowStep('report')}
-                                onRequestRevision={() => focusComposerWithPrefix(t('chat.inlineResult.revisionPrompt'))}
-                                onNavigate={onNavigate}
-                              />
-                            ) : null}
+                            {showDeliverablesAfter ? deliverablesCard : null}
                           </Fragment>
                         )
                       })}
@@ -1383,21 +1544,8 @@ export function ChatScreen({
                         />
                       ) : null}
 
-                      {/* Fallback deliverables hub for legacy completed conversations */}
-                      {!latestResultMsgId && !isActivelyExecuting && detail.tasks.length > 0 && hasCompletedOrIssueTask ? (
-                        <InlineDeliverablesCard
-                          companyId={companyId}
-                          conversationTitle={detail.conversation.title}
-                          tasks={detail.tasks}
-                          hasFinalReport={hasFinalReport}
-                          canManage={canManage}
-                          runningStep={runningStep}
-                          onInspectTask={(taskId) => setInspectTaskId(taskId)}
-                          onGenerateReport={() => void runWorkflowStep('report')}
-                          onRequestRevision={() => focusComposerWithPrefix(t('chat.inlineResult.revisionPrompt'))}
-                          onNavigate={onNavigate}
-                        />
-                      ) : null}
+                      {/* Fallback deliverables hub for legacy completed conversations without execution-summary or final-report */}
+                      {!latestExecSummaryMsgId && !firstFinalReportMsgId && hasCompletedOrIssueTask ? deliverablesCard : null}
                     </>
                   )
                 })()}
@@ -1479,6 +1627,109 @@ export function ChatScreen({
         }}
         onNavigate={onNavigate}
       />
+
+      <Dialog
+        open={finalReportModalOpen && hasActiveFinalReport}
+        title={detail ? `${t('chat.finalReport.modalTitle')} — ${detail.conversation.title}` : t('chat.finalReport.modalTitle')}
+        onClose={() => setFinalReportModalOpen(false)}
+        wide
+        footer={
+          <div className="task-modal__footer">
+            <div className="hang" style={{ flexWrap: 'wrap', gap: 8 }}>
+              {activeFinalReportMd && detail ? (
+                <>
+                  <Button
+                    small
+                    onClick={() => downloadMarkdownFile(`${detail.conversation.title}-bao-cao`, activeFinalReportMd)}
+                  >
+                    {t('chat.finalReport.downloadMd')}
+                  </Button>
+                  <Button
+                    small
+                    variant="secondary"
+                    onClick={() => printMarkdownReport(detail.conversation.title, activeFinalReportMd)}
+                  >
+                    {t('chat.finalReport.printPdf')}
+                  </Button>
+                  <Button
+                    small
+                    variant="secondary"
+                    onClick={() => {
+                      void copyTextToClipboard(activeFinalReportMd).then((ok) => {
+                        if (ok) setReportModalNotice(t('chat.inlineResult.copied'))
+                      })
+                    }}
+                  >
+                    {t('chat.finalReport.copyMd')}
+                  </Button>
+                  {canManage ? (
+                    <Button
+                      small
+                      variant="secondary"
+                      loading={savingReportKb}
+                      onClick={() => void saveFinalReportToKb()}
+                    >
+                      {t('chat.finalReport.saveKb')}
+                    </Button>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+            <Button small variant="secondary" onClick={() => setFinalReportModalOpen(false)}>
+              {t('common.close')}
+            </Button>
+          </div>
+        }
+      >
+        <div className="task-modal">
+          {reportModalError ? <Alert tone="error">{reportModalError}</Alert> : null}
+          {reportModalNotice ? <Alert tone="success">{reportModalNotice}</Alert> : null}
+          {activeFinalReportMd ? (
+            <div className="task-modal__result-body">
+              <Markdown>{activeFinalReportMd}</Markdown>
+            </div>
+          ) : null}
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={sheetProposalsModalOpen}
+        title={t('content.proposals.title')}
+        onClose={() => setSheetProposalsModalOpen(false)}
+        wide
+        footer={
+          <div className="task-modal__footer">
+            {onNavigate ? (
+              <Button
+                small
+                variant="secondary"
+                onClick={() => {
+                  setSheetProposalsModalOpen(false)
+                  onNavigate('noi-dung')
+                }}
+              >
+                {t('content.proposals.openInContent')}
+              </Button>
+            ) : <span />}
+            <Button small variant="secondary" onClick={() => setSheetProposalsModalOpen(false)}>
+              {t('common.close')}
+            </Button>
+          </div>
+        }
+      >
+        <SheetProposalsPanel
+          companyId={companyId}
+          proposals={sheetProposals}
+          canManage={canApproveSheets}
+          oauthConnected={sheetsOauthConnected}
+          compact
+          onProposalsChanged={() => {
+            if (selectedConversationId) {
+              void loadConversationSheetProposals(selectedConversationId)
+            }
+          }}
+        />
+      </Dialog>
     </PageContainer>
   )
 }
@@ -1486,10 +1737,14 @@ export function ChatScreen({
 /** Single rendered chat message bubble distinguishing user, system, and Leader turns. */
 function ChatMessage({
   message,
+  conversationTitle,
   onSaveIdea,
+  onViewFinalReport,
 }: {
   message: MessageView
+  conversationTitle?: string
   onSaveIdea?: (message: MessageView) => void
+  onViewFinalReport?: (markdown: string) => void
 }): ReactNode {
   const { t, formatDateTime, formatCurrencyUsd } = useI18n()
   const isUser = message.authorKind === 'user'
@@ -1503,19 +1758,21 @@ function ChatMessage({
     ? (message.meta as { mode?: unknown; consultedRoles?: unknown; toolCalls?: unknown })
     : null
   const isBrainstorm = metaObj?.mode === 'brainstorm'
+  const isFinalReport = readMessageMetaKind(message.meta) === 'final-report'
   const consultedRoles = Array.isArray(metaObj?.consultedRoles)
     ? metaObj.consultedRoles.filter((r): r is string => typeof r === 'string' && r.length > 0)
     : []
   const toolCallsCount = typeof metaObj?.toolCalls === 'number' && metaObj.toolCalls > 0 ? metaObj.toolCalls : 0
 
   return (
-    <div className={isUser ? 'tin tin--nguoi-dung' : 'tin'}>
+    <div className={isUser ? 'tin tin--nguoi-dung' : isFinalReport ? 'tin tin--final-report' : 'tin'}>
       <div className="tin__avatar" aria-hidden>
         {isUser ? USER_ICON : isSystem ? SYSTEM_ICON : LEADER_ICON}
       </div>
       <div className="tin__than">
         <div className="tin__dau">
           <span style={{ fontWeight: 600 }}>{authorName}</span>
+          {isFinalReport ? <Badge tone="success">{t('chat.finalReport.badge')}</Badge> : null}
           {isBrainstorm ? <Badge tone="primary">{t('chat.brainstormBadge')}</Badge> : null}
           <span>{formatDateTime(message.createdAt)}</span>
           {message.costUsd > 0 ? <span>{formatCurrencyUsd(message.costUsd)}</span> : null}
@@ -1525,6 +1782,29 @@ function ChatMessage({
         ) : (
           <Markdown>{message.contentMd}</Markdown>
         )}
+        {isFinalReport ? (
+          <div className="wf-card__actions" style={{ marginTop: 12 }}>
+            {onViewFinalReport ? (
+              <Button small onClick={() => onViewFinalReport(message.contentMd)}>
+                {t('chat.finalReport.viewFull')}
+              </Button>
+            ) : null}
+            <Button
+              small
+              variant="secondary"
+              onClick={() => downloadMarkdownFile(`${conversationTitle ?? 'bao-cao'}-bao-cao`, message.contentMd)}
+            >
+              {t('chat.finalReport.downloadMd')}
+            </Button>
+            <Button
+              small
+              variant="secondary"
+              onClick={() => printMarkdownReport(conversationTitle ?? t('chat.finalReport.modalTitle'), message.contentMd)}
+            >
+              {t('chat.finalReport.printPdf')}
+            </Button>
+          </div>
+        ) : null}
         {!isUser && !isSystem && isBrainstorm ? (
           <div className="chat__brainstorm-footer">
             <div className="chat__brainstorm-meta">
@@ -1642,7 +1922,7 @@ export function describeStreamEvent(event: StreamEvent, t: Translate): string | 
       return t('chat.inlineExec.completed')
     case 'execution.failed':
       return t('chat.inlineExec.failed', {
-        error: String(data['error'] ?? t('chat.errorStep')),
+        error: String(data['error'] ?? data['message'] ?? t('chat.errorStep')),
       })
     case 'brief.updated':
       return data['complete'] === true ? t('chat.event.briefComplete') : t('chat.event.briefIncomplete')

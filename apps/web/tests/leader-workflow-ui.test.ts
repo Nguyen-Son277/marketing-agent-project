@@ -167,4 +167,30 @@ describe('VI/EN i18n parity and AI Office + Notification UI invariants', () => {
     expect(css).toMatch(/\.notification-tabs\s*\{[^}]*position:\s*sticky/)
     expect(css).toMatch(/\.notification-toolbar\s*\{[^}]*position:\s*sticky/)
   })
+
+  it('keeps Final Report visible above-the-fold via modal + bottom chat placement and guards unstarted tasks', () => {
+    const chat = read('../src/screens/ChatScreen.tsx')
+    const stepper = read('../src/components/chat/WorkflowStepper.tsx')
+    const cards = read('../src/components/chat/InlineWorkflowCards.tsx')
+    const modal = read('../src/components/TaskResultModal.tsx')
+
+    // Final report must NEVER push InlineDeliverablesCard below the final-report message.
+    expect(chat).toContain("if (kind === 'execution-summary') latestExecSummaryMsgId = msg.id")
+    expect(chat).toContain('firstFinalReportMsgId')
+    expect(chat).toContain('setFinalReportModalOpen(true)')
+    expect(chat).toContain('tin--final-report')
+    expect(chat).toContain("payload['message']")
+
+    // Stepper & cards expose View Final Report and warn/disable when no task has executed yet.
+    expect(stepper).toContain('hasAnyExecutedTask')
+    expect(stepper).toContain('onViewReport')
+    expect(cards).toContain('chat.inlineResult.unstartedWarning')
+    expect(cards).toContain('chat.inlineResult.viewBrief')
+    expect(cards).toContain('finalReportMarkdown')
+
+    // TaskResultModal shows brief + direct single-task Run CTA for unstarted assigned tasks.
+    expect(modal).toContain('api.runTask(task.id)')
+    expect(modal).toContain('chat.taskModal.notRunHint')
+    expect(modal).toContain('chat.taskModal.briefHeading')
+  })
 })

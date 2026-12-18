@@ -2,23 +2,26 @@
 use calamine::{Data, Reader, SheetVisible, Xlsx};
 use ma_core::{AppError, AppResult};
 use ma_db::Repos;
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use regex::Regex;
 use reqwest::{redirect::Policy, Client, Url};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::{collections::BTreeMap, io::Cursor, time::Duration};
+
+const DEFAULT_SHEETS_API_BASE: &str = "https://sheets.googleapis.com";
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Row {
-    number: u32,
-    cells: Vec<String>,
+    pub(crate) number: u32,
+    pub(crate) cells: Vec<String>,
 }
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Tab {
     pub name: String,
     gid: Option<String>,
     pub headers: Vec<String>,
-    rows: Vec<Row>,
+    pub(crate) rows: Vec<Row>,
 }
 
 fn invalid() -> AppError {
@@ -257,11 +260,13 @@ pub(crate) fn parse_sheets_api_json(payload: &Value) -> AppResult<Vec<Tab>> {
 
 async fn fetch_sheets_api_with_token(
     client: &Client,
+    api_base: &str,
     sheet_id: &str,
     access_token: &str,
 ) -> Result<Value, u16> {
+    let base = api_base.trim_end_matches('/');
     let url = format!(
-        "https://sheets.googleapis.com/v4/spreadsheets/{sheet_id}?includeGridData=true&fields=sheets(properties(title,sheetId,hidden),data.rowData.values.formattedValue)"
+        "{base}/v4/spreadsheets/{sheet_id}?includeGridData=true&fields=sheets(properties(title,sheetId,hidden),data.rowData.values.formattedValue)"
     );
     let resp = client
         .get(&url)
@@ -275,6 +280,229 @@ async fn fetch_sheets_api_with_token(
         return Err(status);
     }
     resp.json::<Value>().await.map_err(|_| 502u16)
+}
+
+async fn post_sheets_api_with_token(
+    client: &Client,
+    url: &str,
+    access_token: &str,
+    body: &Value,
+) -> Result<Value, (u16, String)> {
+    let resp = client
+        .post(url)
+        .bearer_auth(access_token)
+        .json(body)
+        .timeout(Duration::from_secs(22))
+        .send()
+        .await
+        .map_err(|e| (0u16, e.to_string()))?;
+    let status = resp.status().as_u16();
+    let text = resp.text().await.unwrap_or_default();
+    if !(200..300).contains(&status) {
+        return Err((status, text));
+    }
+    serde_json::from_str::<Value>(&text).map_err(|_| (502u16, "Invalid Google Sheets JSON response.".to_string()))
+}
+
+struct GoogleSheetsOAuth {
+    integration_kind: String,
+    integration_name: String,
+    cfg: Map<String, Value>,
+    access_token: String,
+}
+
+fn load_google_sheets_oauth(repos: &Repos, company_id: &str) -> AppResult<GoogleSheetsOAuth> {
+    let rec = repos
+        .accounting
+        .find_integration_by_kind(company_id, "google-sheets")?
+        .ok_or_else(|| {
+            AppError::conflict(
+                "Writing to Google Sheets requires connecting the Google Sheets OAuth integration in Settings -> Integrations.",
+            )
+            .with_key("content.writeRequiresOauth")
+        })?;
+    let Some(Value::Object(cfg)) = repos.accounting.decrypt_integration_config(&rec)? else {
+        return Err(AppError::conflict(
+            "Google Sheets OAuth integration has no valid credentials. Reconnect in Settings -> Integrations.",
+        )
+        .with_key("content.writeRequiresOauth"));
+    };
+    let access_token = cfg
+        .get("accessToken")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            AppError::conflict(
+                "Google Sheets OAuth token is missing. Reconnect Google Sheets in Settings -> Integrations.",
+            )
+            .with_key("content.writeRequiresOauth")
+        })?;
+    Ok(GoogleSheetsOAuth {
+        integration_kind: rec.kind,
+        integration_name: rec.name,
+        cfg,
+        access_token,
+    })
+}
+
+async fn try_refresh_and_persist_token(
+    client: &Client,
+    repos: &Repos,
+    company_id: &str,
+    oauth: &mut GoogleSheetsOAuth,
+) -> Option<String> {
+    let cid = oauth.cfg.get("clientId").and_then(Value::as_str)?;
+    let csec = oauth.cfg.get("clientSecret").and_then(Value::as_str)?;
+    let rt = oauth.cfg.get("refreshToken").and_then(Value::as_str)?;
+    let new_token = refresh_google_access_token(client, cid, csec, rt).await?;
+    oauth.cfg.insert("accessToken".into(), json!(new_token));
+    oauth.access_token = new_token.clone();
+    let _ = repos.accounting.upsert_integration(
+        company_id,
+        &oauth.integration_kind,
+        &oauth.integration_name,
+        &Value::Object(oauth.cfg.clone()),
+        "connected",
+    );
+    Some(new_token)
+}
+
+fn map_google_write_error(status: u16, detail: &str) -> AppError {
+    let safe_detail = detail.chars().take(240).collect::<String>();
+    match status {
+        401 => AppError::conflict(
+            "Google Sheets OAuth session expired. Reconnect Google Sheets in Settings -> Integrations.",
+        )
+        .with_key("content.writeAuthExpired"),
+        403 => AppError::conflict(
+            "Connected Google account does not have Editor permission on this spreadsheet.",
+        )
+        .with_key("content.writeForbidden"),
+        404 => AppError::not_found("Google Sheet not found or inaccessible.")
+            .with_key("content.writeNotFound"),
+        429 => AppError::tool_error("Google Sheets API rate limit exceeded. Try again shortly."),
+        0 => AppError::tool_error(format!("Could not reach Google Sheets API: {safe_detail}")),
+        _ => AppError::tool_error(format!(
+            "Google Sheets write failed (HTTP {status}): {safe_detail}"
+        )),
+    }
+}
+
+/// Looks up the current formatted cell value at `(tab_name, row_number, col_index)` inside parsed tabs.
+pub(crate) fn cell_at(
+    tabs: &[Tab],
+    tab_name: &str,
+    row_number: u32,
+    col_index: usize,
+) -> Option<String> {
+    let tab = tabs.iter().find(|t| t.name == tab_name)?;
+    let row = tab.rows.iter().find(|r| r.number == row_number)?;
+    row.cells.get(col_index).cloned()
+}
+
+/// Reads the authoritative live Google Sheet using the company's connected `google-sheets` OAuth
+/// integration (never falling back to anonymous public export).
+pub(crate) async fn read_live_for_write(
+    client: &Client,
+    repos: &Repos,
+    company_id: &str,
+    sheet_id: &str,
+    api_base: Option<&str>,
+) -> AppResult<Vec<Tab>> {
+    let base = api_base.unwrap_or(DEFAULT_SHEETS_API_BASE);
+    let mut oauth = load_google_sheets_oauth(repos, company_id)?;
+    let payload = match fetch_sheets_api_with_token(client, base, sheet_id, &oauth.access_token)
+        .await
+    {
+        Ok(v) => v,
+        Err(401) => {
+            let new_token = try_refresh_and_persist_token(client, repos, company_id, &mut oauth)
+                .await
+                .ok_or_else(|| map_google_write_error(401, "token refresh failed"))?;
+            fetch_sheets_api_with_token(client, base, sheet_id, &new_token)
+                .await
+                .map_err(|status| map_google_write_error(status, "after token refresh"))?
+        }
+        Err(status) => return Err(map_google_write_error(status, "live sheet read")),
+    };
+    parse_sheets_api_json(&payload)
+}
+
+/// Writes an atomic batch of A1 cell updates to Google Sheets with `valueInputOption=RAW`
+/// (preventing spreadsheet formula injection).
+pub(crate) async fn write_batch_cells(
+    client: &Client,
+    repos: &Repos,
+    company_id: &str,
+    sheet_id: &str,
+    updates: &[(String, String)],
+    api_base: Option<&str>,
+) -> AppResult<Value> {
+    let base = api_base.unwrap_or(DEFAULT_SHEETS_API_BASE).trim_end_matches('/');
+    let url = format!("{base}/v4/spreadsheets/{sheet_id}/values:batchUpdate");
+    let data: Vec<Value> = updates
+        .iter()
+        .map(|(a1, val)| {
+            json!({
+                "range": a1,
+                "majorDimension": "ROWS",
+                "values": [[val]],
+            })
+        })
+        .collect();
+    let body = json!({
+        "valueInputOption": "RAW",
+        "data": data,
+    });
+    let mut oauth = load_google_sheets_oauth(repos, company_id)?;
+    match post_sheets_api_with_token(client, &url, &oauth.access_token, &body).await {
+        Ok(val) => Ok(val),
+        Err((401, _)) => {
+            let new_token = try_refresh_and_persist_token(client, repos, company_id, &mut oauth)
+                .await
+                .ok_or_else(|| map_google_write_error(401, "token refresh failed"))?;
+            post_sheets_api_with_token(client, &url, &new_token, &body)
+                .await
+                .map_err(|(st, msg)| map_google_write_error(st, &msg))
+        }
+        Err((st, msg)) => Err(map_google_write_error(st, &msg)),
+    }
+}
+
+/// Appends new rows at the end of `tab_name` using `valueInputOption=RAW` and `insertDataOption=INSERT_ROWS`.
+pub(crate) async fn append_tab_rows(
+    client: &Client,
+    repos: &Repos,
+    company_id: &str,
+    sheet_id: &str,
+    tab_name: &str,
+    rows: &[Vec<String>],
+    api_base: Option<&str>,
+) -> AppResult<Value> {
+    let base = api_base.unwrap_or(DEFAULT_SHEETS_API_BASE).trim_end_matches('/');
+    let raw_range = format!("{}!A1", ma_tools::content_tracker::quote_sheet_tab(tab_name));
+    let encoded_range = utf8_percent_encode(&raw_range, NON_ALPHANUMERIC).to_string();
+    let url = format!(
+        "{base}/v4/spreadsheets/{sheet_id}/values/{encoded_range}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS"
+    );
+    let body = json!({
+        "majorDimension": "ROWS",
+        "values": rows,
+    });
+    let mut oauth = load_google_sheets_oauth(repos, company_id)?;
+    match post_sheets_api_with_token(client, &url, &oauth.access_token, &body).await {
+        Ok(val) => Ok(val),
+        Err((401, _)) => {
+            let new_token = try_refresh_and_persist_token(client, repos, company_id, &mut oauth)
+                .await
+                .ok_or_else(|| map_google_write_error(401, "token refresh failed"))?;
+            post_sheets_api_with_token(client, &url, &new_token, &body)
+                .await
+                .map_err(|(st, msg)| map_google_write_error(st, &msg))
+        }
+        Err((st, msg)) => Err(map_google_write_error(st, &msg)),
+    }
 }
 
 async fn refresh_google_access_token(
@@ -313,54 +541,37 @@ pub(crate) async fn read_for_company(
     company_id: &str,
     id: &str,
 ) -> AppResult<Vec<Tab>> {
-    if let Ok(Some(rec)) = repos
-        .accounting
-        .find_integration_by_kind(company_id, "google-sheets")
-    {
-        if let Ok(Some(Value::Object(mut cfg))) = repos.accounting.decrypt_integration_config(&rec)
-        {
-            if let Some(access_token) = cfg
-                .get("accessToken")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .filter(|s| !s.is_empty())
-            {
-                let api_res = fetch_sheets_api_with_token(client, id, &access_token).await;
-                let payload = match api_res {
-                    Ok(v) => Some(v),
-                    Err(401) => {
-                        let cid = cfg.get("clientId").and_then(Value::as_str);
-                        let csec = cfg.get("clientSecret").and_then(Value::as_str);
-                        let rt = cfg.get("refreshToken").and_then(Value::as_str);
-                        if let (Some(cid), Some(csec), Some(rt)) = (cid, csec, rt) {
-                            if let Some(new_token) =
-                                refresh_google_access_token(client, cid, csec, rt).await
-                            {
-                                cfg.insert("accessToken".into(), json!(new_token));
-                                let _ = repos.accounting.upsert_integration(
-                                    company_id,
-                                    &rec.kind,
-                                    &rec.name,
-                                    &Value::Object(cfg),
-                                    "connected",
-                                );
-                                fetch_sheets_api_with_token(client, id, &new_token)
-                                    .await
-                                    .ok()
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        }
-                    }
-                    Err(_) => None,
-                };
-                if let Some(json_val) = payload {
-                    if let Ok(tabs) = parse_sheets_api_json(&json_val) {
-                        return Ok(tabs);
-                    }
+    read_for_company_with_base(client, repos, company_id, id, None).await
+}
+
+pub(crate) async fn read_for_company_with_base(
+    client: &Client,
+    repos: &Repos,
+    company_id: &str,
+    id: &str,
+    api_base: Option<&str>,
+) -> AppResult<Vec<Tab>> {
+    let base = api_base.unwrap_or(DEFAULT_SHEETS_API_BASE);
+    if let Ok(mut oauth) = load_google_sheets_oauth(repos, company_id) {
+        let api_res = fetch_sheets_api_with_token(client, base, id, &oauth.access_token).await;
+        let payload = match api_res {
+            Ok(v) => Some(v),
+            Err(401) => {
+                if let Some(new_token) =
+                    try_refresh_and_persist_token(client, repos, company_id, &mut oauth).await
+                {
+                    fetch_sheets_api_with_token(client, base, id, &new_token)
+                        .await
+                        .ok()
+                } else {
+                    None
                 }
+            }
+            Err(_) => None,
+        };
+        if let Some(json_val) = payload {
+            if let Ok(tabs) = parse_sheets_api_json(&json_val) {
+                return Ok(tabs);
             }
         }
     }

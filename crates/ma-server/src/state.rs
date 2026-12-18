@@ -22,6 +22,8 @@ pub struct AppState {
     pub llm_client: ma_llm::outbound::LlmClient,
     pub(crate) auth_rate_limiter: Arc<AuthRateLimiter>,
     pub client: Client,
+    /// Optional Google Sheets API base URL override used exclusively by offline tests.
+    pub sheets_api_base: Option<String>,
 }
 
 impl AppState {
@@ -92,6 +94,7 @@ impl AppState {
             auth_rate_limiter: Arc::default(),
             llm_client,
             client,
+            sheets_api_base: None,
         })
     }
 }
