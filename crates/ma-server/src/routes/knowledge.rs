@@ -73,6 +73,10 @@ pub fn routes() -> Router<AppState> {
             patch(update_document_content),
         )
         .route(
+            &format!("{base}/{{doc_id}}/supersession"),
+            patch(set_document_supersession),
+        )
+        .route(
             &format!("{base}/{{doc_id}}/original"),
             get(download_original),
         )
@@ -109,6 +113,7 @@ struct KnowledgeQuery {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct UpsertKnowledgeBody {
     path: String,
     title: String,
@@ -116,6 +121,8 @@ struct UpsertKnowledgeBody {
     #[serde(default)]
     tags: Vec<String>,
     content: String,
+    #[serde(default)]
+    supersedes: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -165,6 +172,15 @@ struct UpdateDocContentBody {
     content: String,
     #[serde(default)]
     reclassify: bool,
+    #[serde(default)]
+    supersedes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetSupersessionBody {
+    /// Replacement document ID to mark this document superseded, or `null` to restore it.
+    superseded_by: Option<String>,
 }
 
 fn uploads_storage_path(state: &AppState, company_id: &str, key: &str) -> PathBuf {
@@ -212,7 +228,7 @@ async fn upsert_knowledge(
         ));
     }
     let chunks = chunk_markdown(&body.content, None, Some(&body.category));
-    let (_doc, stored_chunks) = state
+    let (doc, stored_chunks) = state
         .repos
         .knowledge
         .upsert_document_and_chunks(
@@ -239,6 +255,20 @@ async fn upsert_knowledge(
         )
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     let _ = embed_chunks(&state.repos, &state.embeddings, &company_id, &stored_chunks).await;
+    if !body.supersedes.is_empty() {
+        state
+            .repos
+            .knowledge
+            .supersede_documents(&company_id, &doc.id, &body.supersedes)
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
+        let _ = state.repos.accounting.write_audit(
+            Some(&company_id),
+            Some(&user.id),
+            "knowledge.supersede",
+            Some(&doc.id),
+            Some(json!({ "supersededIds": body.supersedes })),
+        );
+    }
     let res = knowledge_list_response(&state.repos, &company_id, None, None)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     Ok((StatusCode::CREATED, Json(res)))
@@ -264,6 +294,7 @@ async fn upload_knowledge(
     let mut brand_opt: Option<String> = None;
     let mut description_opt: Option<String> = None;
     let mut tags: Vec<String> = Vec::new();
+    let mut supersedes: Vec<String> = Vec::new();
 
     while let Some(field) = multipart
         .next_field()
@@ -327,6 +358,13 @@ async fn upload_knowledge(
                 if let Ok(t) = field.text().await {
                     if let Ok(parsed) = serde_json::from_str::<Vec<String>>(&t) {
                         tags = parsed;
+                    }
+                }
+            }
+            "supersedes" => {
+                if let Ok(t) = field.text().await {
+                    if let Ok(parsed) = serde_json::from_str::<Vec<String>>(&t) {
+                        supersedes = parsed;
                     }
                 }
             }
@@ -444,6 +482,48 @@ async fn upload_knowledge(
         None
     };
 
+    if !supersedes.is_empty() {
+        state
+            .repos
+            .knowledge
+            .supersede_documents(&company_id, &doc.id, &supersedes)
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
+        let _ = state.repos.accounting.write_audit(
+            Some(&company_id),
+            Some(&user.id),
+            "knowledge.supersede",
+            Some(&doc.id),
+            Some(json!({ "supersededIds": supersedes })),
+        );
+    }
+
+    let similar_documents: Vec<Value> = if !is_image {
+        state
+            .repos
+            .knowledge
+            .find_similar_active_documents(
+                &company_id,
+                &doc.id,
+                doc.original_name.as_deref(),
+                &doc.title,
+            )
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| {
+                json!({
+                    "id": s.id,
+                    "title": s.title,
+                    "path": s.path,
+                    "originalName": s.original_name,
+                    "category": s.category,
+                    "contentUpdatedAt": s.content_updated_at,
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     let doc_view = knowledge_doc_view(&state.repos, &doc, false)
         .map_err(|e| ApiError::from_headers(e, &headers))?;
     Ok((
@@ -453,6 +533,7 @@ async fn upload_knowledge(
             "job": job,
             "duplicate": false,
             "warning": warning,
+            "similarDocuments": similar_documents,
         })),
     ))
 }
@@ -1259,7 +1340,8 @@ async fn search_knowledge(
                 "vectorRank": h.vector_rank,
                 "source": meta.map(|d| d.source.as_str()).unwrap_or("unknown"),
                 "originalName": meta.and_then(|d| d.original_name.as_deref()),
-                "updatedAt": meta.map(|d| d.updated_at.as_str()).unwrap_or(""),
+                "updatedAt": h.updated_at,
+                "isNewest": h.is_newest,
             })
         })
         .collect();
@@ -1352,6 +1434,21 @@ async fn update_document_content(
             .enqueue_classification_job(&company_id, &updated.id);
     }
 
+    if !body.supersedes.is_empty() {
+        state
+            .repos
+            .knowledge
+            .supersede_documents(&company_id, &updated.id, &body.supersedes)
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
+        let _ = state.repos.accounting.write_audit(
+            Some(&company_id),
+            Some(&user.id),
+            "knowledge.supersede",
+            Some(&updated.id),
+            Some(json!({ "supersededIds": body.supersedes })),
+        );
+    }
+
     let _ = state.repos.accounting.write_audit(
         Some(&company_id),
         Some(&user.id),
@@ -1388,4 +1485,60 @@ async fn update_document_content(
         })
         .collect();
     Ok(Json(json!({ "document": doc_view, "sections": sections })))
+}
+
+async fn set_document_supersession(
+    State(state): State<AppState>,
+    Path((company_id, doc_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+    Json(body): Json<SetSupersessionBody>,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_member(&role, &headers)?;
+
+    let updated = match body
+        .superseded_by
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(replacement_id) => {
+            let mut list = state
+                .repos
+                .knowledge
+                .supersede_documents(&company_id, replacement_id, std::slice::from_ref(&doc_id))
+                .map_err(|e| ApiError::from_headers(e, &headers))?;
+            let _ = state.repos.accounting.write_audit(
+                Some(&company_id),
+                Some(&user.id),
+                "knowledge.supersede",
+                Some(&doc_id),
+                Some(json!({ "supersededBy": replacement_id })),
+            );
+            list.pop().ok_or_else(|| {
+                ApiError::from_headers(AppError::not_found("Document not found."), &headers)
+            })?
+        }
+        None => {
+            let restored = state
+                .repos
+                .knowledge
+                .restore_document(&company_id, &doc_id)
+                .map_err(|e| ApiError::from_headers(e, &headers))?;
+            let _ = state.repos.accounting.write_audit(
+                Some(&company_id),
+                Some(&user.id),
+                "knowledge.restore",
+                Some(&doc_id),
+                None,
+            );
+            restored
+        }
+    };
+
+    let doc_view = knowledge_doc_view(&state.repos, &updated, false)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok(Json(json!({ "document": doc_view })))
 }

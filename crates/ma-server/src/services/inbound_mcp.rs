@@ -973,6 +973,9 @@ async fn execute_inbound_tool(
                         "version": d.version,
                         "source": d.source,
                         "updatedAt": d.updated_at,
+                        "contentUpdatedAt": d.content_updated_at,
+                        "supersededBy": d.superseded_by,
+                        "supersededAt": d.superseded_at,
                     })
                 })
                 .collect();
@@ -1010,6 +1013,11 @@ async fn execute_inbound_tool(
                 state.repos.knowledge.find_document(cid, &path)?
             }
             .ok_or_else(|| AppError::not_found("Knowledge Base document not found."))?;
+            let superseded_by_path = doc
+                .superseded_by
+                .as_deref()
+                .and_then(|id| state.repos.knowledge.find_document_by_id(cid, id).ok().flatten())
+                .map(|rep| rep.path);
             Ok(json!({
                 "id": doc.id,
                 "path": doc.path,
@@ -1018,6 +1026,10 @@ async fn execute_inbound_tool(
                 "version": doc.version,
                 "source": doc.source,
                 "updatedAt": doc.updated_at,
+                "contentUpdatedAt": doc.content_updated_at,
+                "supersededBy": doc.superseded_by,
+                "supersededByPath": superseded_by_path,
+                "supersededAt": doc.superseded_at,
                 "content": doc.content.unwrap_or_default(),
             }))
         }

@@ -296,12 +296,21 @@ impl ToolRegistry {
         }
         let mut lines = Vec::new();
         for (i, h) in hits.iter().enumerate() {
+            let date_label = h.updated_at.get(..10).unwrap_or(h.updated_at.as_str());
+            let freshness = if date_label.is_empty() {
+                String::new()
+            } else if h.is_newest {
+                format!(" · updated {date_label} · NEWEST")
+            } else {
+                format!(" · updated {date_label}")
+            };
             lines.push(format!(
-                "[{}] {} ({}) — {}\n{}",
+                "[{}] {} ({}) — {}{}\n{}",
                 i + 1,
                 h.title,
                 h.heading_url.as_deref().unwrap_or(&h.path),
                 h.category,
+                freshness,
                 truncate_str(&h.text, 600)
             ));
         }
@@ -329,10 +338,42 @@ impl ToolRegistry {
             .with_key("errors.kb.readDenied")
             .with_param("category", doc.category));
         }
+        let body = doc.content.unwrap_or_default();
+        let mut replacement_path: Option<String> = None;
+        let content = if let Some(ref rep_id) = doc.superseded_by {
+            let rep = self
+                .repos
+                .knowledge
+                .find_document_by_id(&ctx.company_id, rep_id)?;
+            let banner = if let Some(rep_doc) = rep {
+                let rep_date = rep_doc
+                    .content_updated_at
+                    .get(..10)
+                    .unwrap_or(rep_doc.content_updated_at.as_str());
+                replacement_path = Some(rep_doc.path.clone());
+                format!(
+                    "> WARNING: This document has been superseded by '{}' ({}, updated {}). Prefer that newer document for current facts.\n\n",
+                    rep_doc.path, rep_doc.title, rep_date
+                )
+            } else {
+                "> WARNING: This document has been marked superseded by a newer document. Prefer newer sources for current facts.\n\n".to_string()
+            };
+            format!("{banner}{body}")
+        } else {
+            body
+        };
         Ok(ToolOutput {
-            content: doc.content.unwrap_or_default(),
+            content,
             is_error: false,
-            data: Some(json!({ "id": doc.id, "path": doc.path, "title": doc.title })),
+            data: Some(json!({
+                "id": doc.id,
+                "path": doc.path,
+                "title": doc.title,
+                "updatedAt": doc.content_updated_at,
+                "supersededBy": doc.superseded_by,
+                "supersededByPath": replacement_path,
+                "supersededAt": doc.superseded_at,
+            })),
         })
     }
 
@@ -1650,7 +1691,7 @@ fn strip_html_tags(html: &str) -> String {
 
 fn build_builtin_catalog() -> Vec<ToolCatalogItem> {
     let items: &[(&str, &str, bool, u64, Value)] = &[
-        ("kb_search", "Search permitted company knowledge base categories using hybrid FTS5 + vector search.", false, 20_000, json!({"type":"object","properties":{"query":{"type":"string"},"topK":{"type":"integer"}},"required":["query"]})),
+        ("kb_search", "Search permitted company knowledge base categories using hybrid FTS5 + vector search with recency boost. Results exclude superseded documents and show the last content update date; prefer the newest source when facts conflict.", false, 20_000, json!({"type":"object","properties":{"query":{"type":"string"},"topK":{"type":"integer"}},"required":["query"]})),
         ("kb_read", "Read the full Markdown content of a permitted knowledge document by path.", false, 15_000, json!({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})),
         ("kb_write", "Create or update a Markdown document in a writable knowledge category.", false, 30_000, json!({"type":"object","properties":{"path":{"type":"string"},"title":{"type":"string"},"category":{"type":"string"},"content":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}},"required":["path","title","category","content"]})),
         ("content_tracker_read", "Inspect connected Google Sheets editorial trackers (list sources, browse tabs, inspect a Post ID across tabs, or run 7-step SEO SOP and backlink triage audits).", false, 15_000, json!({"type":"object","properties":{"action":{"type":"string","enum":["list","tabs","entry","audit"]},"sourceId":{"type":"string"},"website":{"type":"string"},"tab":{"type":"string"},"postId":{"type":"string"},"query":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"}}})),

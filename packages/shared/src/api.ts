@@ -313,6 +313,11 @@ export interface KnowledgeDocumentView {
   readonly version: number
   readonly source: string
   readonly updatedAt: string
+  /** Last time the document's content (not metadata) changed. */
+  readonly contentUpdatedAt?: string
+  /** Replacement document id when superseded by a newer document. */
+  readonly supersededBy?: string | null
+  readonly supersededAt?: string | null
   /** Metadata present only for uploaded documents; internal storage keys are never exposed. */
   readonly originalName?: string | null
   readonly mimeType?: string | null
@@ -368,7 +373,22 @@ export interface ReindexResponse {
 
 export type KnowledgeSourceKind = 'upload' | 'manual' | 'agent' | 'seed'
 
-export type KnowledgeHealthStatus = 'ready' | 'keyword_only' | 'processing' | 'failed' | 'empty'
+export type KnowledgeHealthStatus = 'ready' | 'keyword_only' | 'processing' | 'failed' | 'empty' | 'superseded'
+
+export interface KnowledgeDocRefView {
+  readonly id: string
+  readonly title: string
+  readonly path: string
+}
+
+export interface KnowledgeSimilarDocView {
+  readonly id: string
+  readonly title: string
+  readonly path: string
+  readonly originalName: string | null
+  readonly category: string
+  readonly contentUpdatedAt: string
+}
 
 export type KnowledgeCoverageLevel = 'rich' | 'partial' | 'empty'
 
@@ -403,6 +423,12 @@ export interface KnowledgeProfileItemView {
   readonly sourceAgentRole: string | null
   readonly version: number
   readonly updatedAt: string
+  readonly contentUpdatedAt: string
+  readonly isNewestInCategory: boolean
+  readonly isSuperseded: boolean
+  readonly supersededBy: KnowledgeDocRefView | null
+  readonly supersededAt: string | null
+  readonly supersedes: readonly KnowledgeDocRefView[]
   readonly isStale: boolean
   readonly healthStatus: KnowledgeHealthStatus
   readonly indexed: boolean
@@ -426,6 +452,7 @@ export interface KnowledgeProfileCategoryView {
   readonly description: string
   readonly status: KnowledgeCoverageLevel
   readonly itemCount: number
+  readonly supersededCount: number
   readonly documentCount: number
   readonly sectionCount: number
   readonly chunkCount: number
@@ -519,6 +546,7 @@ export interface KnowledgeProfileOverviewView {
   readonly processingDocuments: number
   readonly failedDocuments: number
   readonly staleDocuments: number
+  readonly supersededDocuments: number
   readonly productImageCount: number
   readonly productImageReadyCount: number
   readonly coveredCategories: number
@@ -565,6 +593,7 @@ export interface KnowledgeSearchHitView {
   readonly source: string
   readonly originalName: string | null
   readonly updatedAt: string
+  readonly isNewest: boolean
 }
 
 export interface KnowledgeSearchResponse {
@@ -1228,6 +1257,8 @@ export const API_ROUTES = {
   knowledgeDoc: (id: string, docId: string) => `/api/companies/${id}/knowledge/${docId}`,
   knowledgeDocContent: (id: string, docId: string) =>
     `/api/companies/${encodeURIComponent(id)}/knowledge/${encodeURIComponent(docId)}/content`,
+  knowledgeDocSupersession: (id: string, docId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/knowledge/${encodeURIComponent(docId)}/supersession`,
   knowledgeProfile: (id: string) => `/api/companies/${encodeURIComponent(id)}/knowledge/profile`,
   knowledgeProfileDigest: (id: string) =>
     `/api/companies/${encodeURIComponent(id)}/knowledge/profile/digest`,

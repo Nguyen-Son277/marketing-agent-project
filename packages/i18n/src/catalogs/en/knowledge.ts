@@ -150,4 +150,11 @@ export const en_knowledge = {
   'knowledge.saveSectionTags': 'Save tags',
   'knowledge.sectionSaved': 'Section saved.',
   'knowledge.classificationFailedBanner': 'Some documents failed classification. Use “Retry all failed” to re-queue them.',
+  'knowledge.supersededBadge': 'Superseded',
+  'knowledge.similarUploadPrompt': 'Looks like a newer version of “{{title}}” (updated {{time}}). Mark the older file superseded so AI uses only the new version?',
+  'knowledge.replaceOldDoc': 'Replace older version',
+  'knowledge.keepBothDocs': 'Keep both',
+  'knowledge.replacedSuccess': 'Marked “{{title}}” as superseded.',
+  'knowledge.restoreDoc': 'Restore as active',
+  'knowledge.restoredSuccess': 'Restored “{{title}}” as active knowledge.',
 } as const

@@ -8,7 +8,8 @@ const QUALITY_BLOCK: &str = "## Quality Rules (Mandatory)\n\
 1. Never fabricate statistics, citations, or URLs. When data is missing, state it explicitly and suggest how to gather it.\n\
 2. Cite the knowledge base document path or tool output for every quantitative claim.\n\
 3. Use only permitted knowledge categories; report a blocker to the Leader if required context lies outside scope.\n\
-4. Respond concisely with structured Markdown and tables when comparing options.";
+4. Respond concisely with structured Markdown and tables when comparing options.\n\
+5. Knowledge freshness: every `kb_search` hit shows its last content update date and highlights the `NEWEST` source. When sources conflict, trust the most recently updated document, cite it, and briefly note the outdated conflicting source. Superseded documents are excluded from search automatically.";
 
 /// Builds the complete runtime system prompt for an agent from its resolved database preset,
 /// knowledge read/write ACLs, granted skills, and granted tools.

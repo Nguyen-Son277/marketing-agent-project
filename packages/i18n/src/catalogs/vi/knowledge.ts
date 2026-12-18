@@ -154,4 +154,11 @@ export const vi_knowledge = {
   'knowledge.saveSectionTags': 'Lưu thẻ',
   'knowledge.sectionSaved': 'Đã lưu phân đoạn.',
   'knowledge.classificationFailedBanner': 'Có tài liệu phân loại thất bại. Bấm “Thử lại tất cả lỗi” để xếp hàng lại.',
+  'knowledge.supersededBadge': 'Đã bị thay thế',
+  'knowledge.similarUploadPrompt': 'Có vẻ đây là bản mới của “{{title}}” (cập nhật {{time}}). Đánh dấu thay thế bản cũ để AI chỉ dùng bản mới?',
+  'knowledge.replaceOldDoc': 'Thay thế bản cũ',
+  'knowledge.keepBothDocs': 'Giữ cả hai',
+  'knowledge.replacedSuccess': 'Đã đánh dấu “{{title}}” là bản cũ bị thay thế.',
+  'knowledge.restoreDoc': 'Khôi phục làm bản hiện hành',
+  'knowledge.restoredSuccess': 'Đã khôi phục “{{title}}” trở lại bản hiện hành.',
 } as const

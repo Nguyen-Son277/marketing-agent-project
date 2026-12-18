@@ -1275,4 +1275,15 @@ CREATE TABLE kb_digests (
 );
 "#,
     },
+    Migration {
+        id: "0041_kb_freshness_supersede",
+        sql: r#"
+ALTER TABLE kb_documents ADD COLUMN content_updated_at TEXT;
+UPDATE kb_documents SET content_updated_at = updated_at WHERE content_updated_at IS NULL;
+ALTER TABLE kb_documents ADD COLUMN superseded_by TEXT REFERENCES kb_documents(id) ON DELETE SET NULL;
+ALTER TABLE kb_documents ADD COLUMN superseded_at TEXT;
+CREATE INDEX idx_kb_docs_active_fresh
+  ON kb_documents(company_id, superseded_by, content_updated_at DESC);
+"#,
+    },
 ];

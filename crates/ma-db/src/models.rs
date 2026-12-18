@@ -295,6 +295,12 @@ pub struct KbDocumentRecord {
     pub created_by: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// Last time the document's content (not metadata) changed; drives "newest knowledge" ranking.
+    pub content_updated_at: String,
+    /// Replacement document id when this document has been superseded by a newer version.
+    pub superseded_by: Option<String>,
+    /// Timestamp when the document was marked superseded.
+    pub superseded_at: Option<String>,
 }
 
 /// Auto-classified section belonging to an uploaded knowledge document.
@@ -378,6 +384,12 @@ pub struct KbHit {
     pub heading_url: Option<String>,
     pub text: String,
     pub score: f64,
+    /// Last content update of the parent document (ISO-8601).
+    #[serde(default)]
+    pub updated_at: String,
+    /// True when the hit belongs to the most recently updated document among the results.
+    #[serde(default)]
+    pub is_newest: bool,
     pub lexical_rank: Option<usize>,
     pub vector_rank: Option<usize>,
 }

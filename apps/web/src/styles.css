@@ -5711,4 +5711,55 @@ a {
   }
 }
 
+.kp__explorer-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--mau-vien);
+}
+
+.kp__item-card--superseded {
+  opacity: 0.72;
+  border-style: dashed;
+  background: var(--mau-nen-phu);
+}
+
+.kp__supersede-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--mau-vien);
+  border-radius: var(--ban-kinh-nho);
+  background: var(--mau-nen);
+}
+
+.kp__supersede-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.knowledge-similar-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--ban-kinh-nho);
+  border: 1px solid var(--mau-vien-canh-bao);
+  background: var(--mau-canh-bao-nen);
+  color: var(--mau-chu-canh-bao);
+  font-size: 13px;
+}
+
 

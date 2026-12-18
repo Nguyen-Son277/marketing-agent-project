@@ -48,6 +48,7 @@ import {
 type ProfileTab = 'explorer' | 'digest' | 'simulator'
 type SourceFilter = 'all' | KnowledgeSourceKind
 type HealthFilter = 'all' | KnowledgeHealthStatus | 'stale'
+type ExplorerSortOrder = 'newest' | 'title'
 
 interface QuickEditState {
   docId: string
@@ -59,6 +60,7 @@ interface QuickEditState {
   tags: string
   content: string
   reclassify: boolean
+  supersedes: string[]
   loading: boolean
 }
 
@@ -69,6 +71,14 @@ interface QuickCreateState {
   category: string
   tags: string
   content: string
+  supersedes: string[]
+}
+
+interface SupersedeModalState {
+  docId: string
+  title: string
+  category: string
+  replacementId: string
 }
 
 interface ImageEditState {
@@ -152,7 +162,7 @@ export function KnowledgeProfileScreen({
   companyId: string
   onNavigate?: (route: RouteId) => void
 }): ReactNode {
-  const { t, formatNumber, formatDateTime } = useI18n()
+  const { t, locale, formatNumber, formatDateTime } = useI18n()
   const session = useOptionalSession()
   const companies = session?.companies ?? []
   const currentCompany = companies.find((c) => c.id === companyId) ?? session?.company
@@ -171,6 +181,8 @@ export function KnowledgeProfileScreen({
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [healthFilter, setHealthFilter] = useState<HealthFilter>('all')
+  const [sortOrder, setSortOrder] = useState<ExplorerSortOrder>('newest')
+  const [showSuperseded, setShowSuperseded] = useState(false)
   const [explorerQuery, setExplorerQuery] = useState('')
   const [expandedItemIds, setExpandedItemIds] = useState<Record<string, boolean>>({})
 
@@ -198,6 +210,8 @@ export function KnowledgeProfileScreen({
   const [savingCreate, setSavingCreate] = useState(false)
   const [imageModal, setImageModal] = useState<ImageEditState | null>(null)
   const [savingImage, setSavingImage] = useState(false)
+  const [supersedeModal, setSupersedeModal] = useState<SupersedeModalState | null>(null)
+  const [savingSupersede, setSavingSupersede] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -236,7 +250,10 @@ export function KnowledgeProfileScreen({
     setEditModal(null)
     setCreateModal(null)
     setImageModal(null)
+    setSupersedeModal(null)
     setDeleteTarget(null)
+    setShowSuperseded(false)
+    setSortOrder('newest')
   }, [companyId])
 
   const reload = useCallback(() => setReloadTick((tick) => tick + 1), [])
@@ -294,6 +311,7 @@ export function KnowledgeProfileScreen({
         tags: '',
         content: '',
         reclassify: false,
+        supersedes: [],
         loading: true,
       })
       try {
@@ -311,6 +329,7 @@ export function KnowledgeProfileScreen({
           tags: doc.tags.join(', '),
           content: doc.content ?? '',
           reclassify: false,
+          supersedes: [],
           loading: false,
         })
       } catch (cause) {
@@ -336,6 +355,7 @@ export function KnowledgeProfileScreen({
         category: cat,
         tags: '',
         content: suggestedBody ?? (title ? `# ${title}\n\n` : t('knowledge.sampleContent')),
+        supersedes: [],
       })
     },
     [t],
@@ -373,6 +393,7 @@ export function KnowledgeProfileScreen({
           .filter(Boolean),
         content: editModal.content,
         reclassify: editModal.isUpload ? editModal.reclassify : false,
+        supersedes: editModal.supersedes.length > 0 ? editModal.supersedes : undefined,
       })
       setEditModal(null)
       setNotice(t('knowledgeProfile.edit.saveSuccess'))
@@ -403,6 +424,7 @@ export function KnowledgeProfileScreen({
           .map((tag) => tag.trim())
           .filter(Boolean),
         content: createModal.content,
+        supersedes: createModal.supersedes.length > 0 ? createModal.supersedes : undefined,
       })
       setCreateModal(null)
       setNotice(t('knowledgeProfile.create.saveSuccess'))
@@ -436,6 +458,35 @@ export function KnowledgeProfileScreen({
       setActionError(cause instanceof ApiError ? cause.message : t('knowledge.saveError'))
     } finally {
       setSavingImage(false)
+    }
+  }
+
+  async function handleConfirmSupersede(): Promise<void> {
+    if (!supersedeModal || !supersedeModal.replacementId) return
+    setSavingSupersede(true)
+    setActionError(null)
+    setNotice(null)
+    try {
+      await api.setKnowledgeSupersession(companyId, supersedeModal.docId, supersedeModal.replacementId)
+      setNotice(t('knowledgeProfile.supersededSuccess', { title: supersedeModal.title }))
+      setSupersedeModal(null)
+      reload()
+    } catch (cause) {
+      setActionError(cause instanceof ApiError ? cause.message : t('knowledge.saveError'))
+    } finally {
+      setSavingSupersede(false)
+    }
+  }
+
+  async function handleRestoreDocument(docId: string, title: string): Promise<void> {
+    setActionError(null)
+    setNotice(null)
+    try {
+      await api.setKnowledgeSupersession(companyId, docId, null)
+      setNotice(t('knowledgeProfile.restoredSuccess', { title }))
+      reload()
+    } catch (cause) {
+      setActionError(cause instanceof ApiError ? cause.message : t('knowledge.saveError'))
     }
   }
 
@@ -527,33 +578,65 @@ export function KnowledgeProfileScreen({
     }
   }
 
+  // Deduplicated list of active text documents used by supersede pickers, newest content first.
+  const activeTextDocuments = useMemo(() => {
+    if (!activeProfile) return []
+    const byId = new Map<
+      string,
+      { id: string; title: string; path: string; category: string; contentUpdatedAt: string }
+    >()
+    for (const cat of activeProfile.categories) {
+      for (const item of cat.items) {
+        if (item.isSuperseded) continue
+        if (!byId.has(item.documentId)) {
+          byId.set(item.documentId, {
+            id: item.documentId,
+            title: item.documentTitle,
+            path: item.path,
+            category: item.category,
+            contentUpdatedAt: item.contentUpdatedAt,
+          })
+        }
+      }
+    }
+    return [...byId.values()].sort((a, b) => b.contentUpdatedAt.localeCompare(a.contentUpdatedAt))
+  }, [activeProfile])
+
   // Filtered categories & items for the Knowledge Explorer.
   const filteredCategories = useMemo<KnowledgeProfileCategoryView[]>(() => {
     if (!activeProfile) return []
     if (selectedCategory === 'images') return []
     const q = explorerQuery.trim().toLowerCase()
+    const includeSuperseded = showSuperseded || healthFilter === 'superseded'
     return activeProfile.categories
       .filter((cat) => selectedCategory === 'all' || cat.code === selectedCategory)
       .map((cat) => {
-        const matchingItems = cat.items.filter((item) => {
-          if (sourceFilter !== 'all' && item.sourceKind !== sourceFilter) return false
-          if (healthFilter === 'stale' && !item.isStale) return false
-          if (healthFilter !== 'all' && healthFilter !== 'stale' && item.healthStatus !== healthFilter) return false
-          if (!q) return true
-          return (
-            item.title.toLowerCase().includes(q) ||
-            item.documentTitle.toLowerCase().includes(q) ||
-            item.path.toLowerCase().includes(q) ||
-            (item.originalName?.toLowerCase().includes(q) ?? false) ||
-            item.tags.some((tag) => tag.toLowerCase().includes(q)) ||
-            item.headings.some((heading) => heading.toLowerCase().includes(q)) ||
-            item.excerpt.toLowerCase().includes(q)
-          )
-        })
+        const matchingItems = cat.items
+          .filter((item) => {
+            if (item.isSuperseded && !includeSuperseded) return false
+            if (sourceFilter !== 'all' && item.sourceKind !== sourceFilter) return false
+            if (healthFilter === 'stale' && !item.isStale) return false
+            if (healthFilter !== 'all' && healthFilter !== 'stale' && item.healthStatus !== healthFilter) return false
+            if (!q) return true
+            return (
+              item.title.toLowerCase().includes(q) ||
+              item.documentTitle.toLowerCase().includes(q) ||
+              item.path.toLowerCase().includes(q) ||
+              (item.originalName?.toLowerCase().includes(q) ?? false) ||
+              item.tags.some((tag) => tag.toLowerCase().includes(q)) ||
+              item.headings.some((heading) => heading.toLowerCase().includes(q)) ||
+              item.excerpt.toLowerCase().includes(q)
+            )
+          })
+          .sort((a, b) => {
+            if (a.isSuperseded !== b.isSuperseded) return a.isSuperseded ? 1 : -1
+            if (sortOrder === 'title') return a.title.localeCompare(b.title, locale)
+            return b.contentUpdatedAt.localeCompare(a.contentUpdatedAt)
+          })
         return { ...cat, items: matchingItems }
       })
       .filter((cat) => selectedCategory !== 'all' || cat.items.length > 0 || (!q && sourceFilter === 'all' && healthFilter === 'all'))
-  }, [activeProfile, selectedCategory, sourceFilter, healthFilter, explorerQuery])
+  }, [activeProfile, selectedCategory, sourceFilter, healthFilter, explorerQuery, showSuperseded, sortOrder, locale])
 
   const filteredProductImages = useMemo(() => {
     if (!activeProfile) return []
@@ -573,7 +656,7 @@ export function KnowledgeProfileScreen({
   }, [activeProfile, selectedCategory, sourceFilter, healthFilter, explorerQuery])
 
   const totalExplorerItems = useMemo(
-    () => (activeProfile ? activeProfile.categories.reduce((sum, cat) => sum + cat.items.length, 0) : 0),
+    () => (activeProfile ? activeProfile.categories.reduce((sum, cat) => sum + cat.itemCount, 0) : 0),
     [activeProfile],
   )
 
@@ -956,6 +1039,7 @@ export function KnowledgeProfileScreen({
                   { value: 'keyword_only', label: t('knowledgeProfile.health.keyword_only') },
                   { value: 'processing', label: t('knowledgeProfile.health.processing') },
                   { value: 'failed', label: t('knowledgeProfile.health.failed') },
+                  { value: 'superseded', label: t('knowledgeProfile.health.superseded') },
                   {
                     value: 'stale',
                     label: t('knowledgeProfile.health.staleOnly', {
@@ -977,6 +1061,33 @@ export function KnowledgeProfileScreen({
                 >
                   {t('knowledgeProfile.explorer.clearFilters')}
                 </Button>
+              ) : null}
+            </div>
+            <div className="kp__explorer-toolbar-row">
+              <div style={{ minWidth: 220 }}>
+                <SelectInput
+                  value={sortOrder}
+                  onChange={(val) => setSortOrder(val as ExplorerSortOrder)}
+                  options={[
+                    { value: 'newest', label: t('knowledgeProfile.sortNewest') },
+                    { value: 'title', label: t('knowledgeProfile.sortTitle') },
+                  ]}
+                />
+              </div>
+              {overview.supersededDocuments > 0 ? (
+                <label className="kp__checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={showSuperseded || healthFilter === 'superseded'}
+                    disabled={healthFilter === 'superseded'}
+                    onChange={(e) => setShowSuperseded(e.currentTarget.checked)}
+                  />
+                  <span>
+                    {t('knowledgeProfile.showSuperseded', {
+                      n: formatNumber(overview.supersededDocuments),
+                    })}
+                  </span>
+                </label>
               ) : null}
             </div>
           </Card>
@@ -1056,7 +1167,10 @@ export function KnowledgeProfileScreen({
                         const displayMarkdown = isExpanded ? item.content : item.excerpt
                         const isSectionEditing = Boolean(item.sectionId && editingSectionId === item.sectionId)
                         return (
-                          <article key={item.id} className="kp__item-card">
+                          <article
+                            key={item.id}
+                            className={`kp__item-card ${item.isSuperseded ? 'kp__item-card--superseded' : ''}`}
+                          >
                             <header className="kp__item-head">
                               <div className="kp__item-title-block">
                                 <h3 className="kp__item-title">{item.title}</h3>
@@ -1080,13 +1194,34 @@ export function KnowledgeProfileScreen({
                                     {' · '}
                                     {t('knowledge.versionLine', {
                                       version: formatNumber(item.version),
-                                      time: formatDateTime(item.updatedAt),
+                                      time: formatDateTime(item.contentUpdatedAt || item.updatedAt),
                                     })}
                                   </span>
                                 </div>
+                                {item.isSuperseded && item.supersededBy ? (
+                                  <div style={{ marginTop: 4 }}>
+                                    <button
+                                      type="button"
+                                      className="kp__source-link"
+                                      onClick={() => void openQuickEdit(item.supersededBy!.id, item.supersededBy!.title)}
+                                    >
+                                      ↳ {t('knowledgeProfile.supersededByBadge', { title: item.supersededBy.title })}
+                                    </button>
+                                  </div>
+                                ) : null}
+                                {!item.isSuperseded && item.supersedes.length > 0 ? (
+                                  <div className="kp__muted-text" style={{ marginTop: 4 }}>
+                                    {t('knowledgeProfile.supersedesNote', {
+                                      titles: item.supersedes.map((s) => s.title).join(', '),
+                                    })}
+                                  </div>
+                                ) : null}
                               </div>
 
                               <div className="kp__item-badges">
+                                {item.isNewestInCategory && !item.isSuperseded ? (
+                                  <Badge tone="success">🆕 {t('knowledgeProfile.newestBadge')}</Badge>
+                                ) : null}
                                 <Badge tone={item.sourceKind === 'agent' ? 'primary' : 'muted'}>
                                   {item.sourceKind === 'agent' && item.sourceAgentRole
                                     ? `🤖 ${t('knowledgeProfile.source.agentBy', { role: item.sourceAgentRole })}`
@@ -1230,6 +1365,34 @@ export function KnowledgeProfileScreen({
                                     onClick={() => void handleRetryClassification(item.documentId)}
                                   >
                                     🔁 {t('knowledgeProfile.explorer.retryClassify')}
+                                  </Button>
+                                ) : null}
+                                {canEdit && !item.isSuperseded ? (
+                                  <Button
+                                    small
+                                    variant="secondary"
+                                    onClick={() => {
+                                      const candidates = activeTextDocuments.filter((d) => d.id !== item.documentId)
+                                      const preferred =
+                                        candidates.find((d) => d.category === item.category) ?? candidates[0]
+                                      setSupersedeModal({
+                                        docId: item.documentId,
+                                        title: item.documentTitle,
+                                        category: item.category,
+                                        replacementId: preferred?.id ?? '',
+                                      })
+                                    }}
+                                  >
+                                    🔄 {t('knowledgeProfile.markSuperseded')}
+                                  </Button>
+                                ) : null}
+                                {canEdit && item.isSuperseded ? (
+                                  <Button
+                                    small
+                                    variant="secondary"
+                                    onClick={() => void handleRestoreDocument(item.documentId, item.documentTitle)}
+                                  >
+                                    ♻️ {t('knowledgeProfile.restoreActive')}
                                   </Button>
                                 ) : null}
                                 {item.originalName ? (
@@ -1609,6 +1772,9 @@ export function KnowledgeProfileScreen({
                       <div>
                         <div className="hang" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                           <Badge tone="primary">#{formatNumber(idx + 1)}</Badge>
+                          {hit.isNewest ? (
+                            <Badge tone="success">🆕 {t('knowledgeProfile.sim.newestBadge')}</Badge>
+                          ) : null}
                           <strong>{hit.title}</strong>
                           <Badge tone="muted">{getCategoryLabel(hit.category, t)}</Badge>
                         </div>
@@ -1640,7 +1806,9 @@ export function KnowledgeProfileScreen({
 
                     <footer className="kp__item-actions">
                       <span className="kp__muted-text">
-                        {hit.updatedAt ? formatDateTime(hit.updatedAt) : ''}
+                        {hit.updatedAt
+                          ? t('knowledgeProfile.sim.updatedAt', { time: formatDateTime(hit.updatedAt) })
+                          : ''}
                       </span>
                       {canEdit ? (
                         <Button
@@ -1729,6 +1897,54 @@ export function KnowledgeProfileScreen({
                 <span>{t('knowledgeProfile.edit.reclassifyLabel')}</span>
               </label>
             ) : null}
+
+            {(() => {
+              const candidates = activeTextDocuments
+                .filter((d) => d.id !== editModal.docId)
+                .sort((a, b) => {
+                  const aSame = a.category === editModal.category ? 0 : 1
+                  const bSame = b.category === editModal.category ? 0 : 1
+                  if (aSame !== bSame) return aSame - bSame
+                  return b.contentUpdatedAt.localeCompare(a.contentUpdatedAt)
+                })
+              if (candidates.length === 0) return null
+              return (
+                <FormField
+                  label={t('knowledgeProfile.supersedesFieldLabel')}
+                  hint={t('knowledgeProfile.supersedesFieldHint')}
+                >
+                  <div className="kp__supersede-picker">
+                    {candidates.map((cand) => {
+                      const checked = editModal.supersedes.includes(cand.id)
+                      return (
+                        <label key={`edit-sup-${cand.id}`} className="kp__supersede-option">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const nextChecked = e.currentTarget.checked
+                              setEditModal((prev) => {
+                                if (!prev) return prev
+                                const nextList = nextChecked
+                                  ? [...prev.supersedes, cand.id]
+                                  : prev.supersedes.filter((id) => id !== cand.id)
+                                return { ...prev, supersedes: nextList }
+                              })
+                            }}
+                          />
+                          <span>
+                            <strong>{cand.title}</strong>{' '}
+                            <span className="kp__muted-text">
+                              ({getCategoryLabel(cand.category, t)} · {formatDateTime(cand.contentUpdatedAt)})
+                            </span>
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </FormField>
+              )
+            })()}
 
             <div className="luoi luoi--2" style={{ alignItems: 'start' }}>
               <FormField label={t('knowledgeProfile.edit.contentLabel')}>
@@ -1823,6 +2039,52 @@ export function KnowledgeProfileScreen({
               </FormField>
             </div>
 
+            {(() => {
+              const candidates = [...activeTextDocuments].sort((a, b) => {
+                const aSame = a.category === createModal.category ? 0 : 1
+                const bSame = b.category === createModal.category ? 0 : 1
+                if (aSame !== bSame) return aSame - bSame
+                return b.contentUpdatedAt.localeCompare(a.contentUpdatedAt)
+              })
+              if (candidates.length === 0) return null
+              return (
+                <FormField
+                  label={t('knowledgeProfile.supersedesFieldLabel')}
+                  hint={t('knowledgeProfile.supersedesFieldHint')}
+                >
+                  <div className="kp__supersede-picker">
+                    {candidates.map((cand) => {
+                      const checked = createModal.supersedes.includes(cand.id)
+                      return (
+                        <label key={`create-sup-${cand.id}`} className="kp__supersede-option">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              const nextChecked = e.currentTarget.checked
+                              setCreateModal((prev) => {
+                                if (!prev) return prev
+                                const nextList = nextChecked
+                                  ? [...prev.supersedes, cand.id]
+                                  : prev.supersedes.filter((id) => id !== cand.id)
+                                return { ...prev, supersedes: nextList }
+                              })
+                            }}
+                          />
+                          <span>
+                            <strong>{cand.title}</strong>{' '}
+                            <span className="kp__muted-text">
+                              ({getCategoryLabel(cand.category, t)} · {formatDateTime(cand.contentUpdatedAt)})
+                            </span>
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </FormField>
+              )
+            })()}
+
             <div className="luoi luoi--2" style={{ alignItems: 'start' }}>
               <FormField label={t('knowledgeProfile.edit.contentLabel')}>
                 <TextAreaInput
@@ -1891,6 +2153,65 @@ export function KnowledgeProfileScreen({
                 rows={5}
               />
             </FormField>
+          </div>
+        ) : null}
+      </Dialog>
+
+      {/* MARK SUPERSEDED DIALOG */}
+      <Dialog
+        open={Boolean(supersedeModal)}
+        title={t('knowledgeProfile.markSupersededTitle')}
+        onClose={() => {
+          if (!savingSupersede) setSupersedeModal(null)
+        }}
+        footer={
+          supersedeModal ? (
+            <>
+              <Button variant="secondary" small onClick={() => setSupersedeModal(null)} disabled={savingSupersede}>
+                {t('common.cancel')}
+              </Button>
+              <Button
+                small
+                onClick={() => void handleConfirmSupersede()}
+                loading={savingSupersede}
+                disabled={!supersedeModal.replacementId}
+              >
+                {t('knowledgeProfile.replacementConfirm')}
+              </Button>
+            </>
+          ) : null
+        }
+      >
+        {supersedeModal ? (
+          <div className="cot" style={{ gap: 12 }}>
+            <p style={{ margin: 0, fontSize: 13 }}>{t('knowledgeProfile.markSupersededHint')}</p>
+            {(() => {
+              const candidates = activeTextDocuments
+                .filter((d) => d.id !== supersedeModal.docId)
+                .sort((a, b) => {
+                  const aSame = a.category === supersedeModal.category ? 0 : 1
+                  const bSame = b.category === supersedeModal.category ? 0 : 1
+                  if (aSame !== bSame) return aSame - bSame
+                  return b.contentUpdatedAt.localeCompare(a.contentUpdatedAt)
+                })
+              if (candidates.length === 0) {
+                return <Alert tone="warning">{t('knowledgeProfile.noReplacementCandidates')}</Alert>
+              }
+              return (
+                <FormField label={t('knowledgeProfile.replacementLabel')}>
+                  <SelectInput
+                    value={supersedeModal.replacementId}
+                    onChange={(value) =>
+                      setSupersedeModal((prev) => (prev ? { ...prev, replacementId: value } : prev))
+                    }
+                    options={candidates.map((cand) => ({
+                      value: cand.id,
+                      label: `${cand.title} (${getCategoryLabel(cand.category, t)} · ${formatDateTime(cand.contentUpdatedAt)})`,
+                    }))}
+                  />
+                </FormField>
+              )
+            })()}
           </div>
         ) : null}
       </Dialog>

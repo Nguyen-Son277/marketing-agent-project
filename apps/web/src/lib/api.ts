@@ -38,6 +38,7 @@ import type {
   KnowledgeDigestResponse,
   KnowledgeProfileResponse,
   KnowledgeSearchResponse,
+  KnowledgeSimilarDocView,
   ModelOptionView,
   ModelRouteView,
   ProviderKeyView,
@@ -587,6 +588,7 @@ export const api = {
       category: string;
       tags: string[];
       content: string;
+      supersedes?: string[];
     },
   ): Promise<KnowledgeResponse> {
     return request(`/api/companies/${companyId}/knowledge`, {
@@ -597,18 +599,28 @@ export const api = {
 
   async uploadKnowledge(
     companyId: string,
-    input: { file: File; category?: string; title?: string; tags?: string[] },
+    input: {
+      file: File;
+      category?: string;
+      title?: string;
+      tags?: string[];
+      supersedes?: string[];
+    },
   ): Promise<{
     document: KnowledgeDocumentView & KnowledgeClassificationFields;
     job?: unknown;
     duplicate?: boolean;
     warning?: string;
+    similarDocuments?: KnowledgeSimilarDocView[];
   }> {
     const form = new FormData();
     form.append("file", input.file);
     if (input.category) form.append("category", input.category);
     if (input.title) form.append("title", input.title);
     if (input.tags) form.append("tags", JSON.stringify(input.tags));
+    if (input.supersedes && input.supersedes.length > 0) {
+      form.append("supersedes", JSON.stringify(input.supersedes));
+    }
     return request(
       `/api/companies/${encodeURIComponent(companyId)}/knowledge/upload`,
       {
@@ -794,11 +806,23 @@ export const api = {
       tags?: string[];
       content: string;
       reclassify?: boolean;
+      supersedes?: string[];
     },
   ): Promise<KnowledgeDocumentDetailResponse> {
     return request(
       `/api/companies/${encodeURIComponent(companyId)}/knowledge/${encodeURIComponent(documentId)}/content`,
       { method: "PATCH", body: input },
+    );
+  },
+
+  async setKnowledgeSupersession(
+    companyId: string,
+    documentId: string,
+    supersededBy: string | null,
+  ): Promise<{ document: KnowledgeDocumentView }> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/knowledge/${encodeURIComponent(documentId)}/supersession`,
+      { method: "PATCH", body: { supersededBy } },
     );
   },
 

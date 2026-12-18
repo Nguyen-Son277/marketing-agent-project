@@ -4,7 +4,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { MessageKey } from '@marketing-agent/i18n'
-import type { KnowledgeDocumentView, KnowledgeResponse, ReindexResponse } from '@marketing-agent/shared'
+import type { KnowledgeDocumentView, KnowledgeResponse, KnowledgeSimilarDocView, ReindexResponse } from '@marketing-agent/shared'
 import type { KnowledgeClassificationFields, KnowledgeSectionView } from '../lib/api.ts'
 import { KB_CATEGORIES } from '@marketing-agent/shared'
 import { api, ApiError } from '../lib/api.ts'
@@ -34,6 +34,8 @@ interface QueuedFile {
   file: File
   status: 'queued' | 'uploading' | 'success' | 'error'
   message?: string
+  uploadedDocId?: string
+  similarDocuments?: KnowledgeSimilarDocView[]
 }
 
 interface QueuedImageFile {
@@ -328,7 +330,19 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
         try {
           const result = await api.uploadKnowledge(batchCompany, { file: item.file })
           if (activeCompany.current !== batchCompany) return
-          setUploadQueue((current) => current.map((entry) => entry.id === item.id ? { ...entry, status: 'success', message: result.warning } : entry))
+          setUploadQueue((current) =>
+            current.map((entry) =>
+              entry.id === item.id
+                ? {
+                    ...entry,
+                    status: 'success',
+                    message: result.warning,
+                    uploadedDocId: result.document?.id,
+                    similarDocuments: result.similarDocuments,
+                  }
+                : entry,
+            ),
+          )
           if (result.warning) setNotice(result.warning)
         } catch (cause) {
           if (activeCompany.current !== batchCompany) return
@@ -343,6 +357,45 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
 
   function retryUpload(itemId: string): void {
     setUploadQueue((current) => current.map((entry) => entry.id === itemId ? { ...entry, status: 'queued', message: undefined } : entry))
+  }
+
+  async function replaceSimilarDocument(queueItemId: string, oldDoc: KnowledgeSimilarDocView, newDocId: string): Promise<void> {
+    setSaveError(null)
+    try {
+      await api.setKnowledgeSupersession(companyId, oldDoc.id, newDocId)
+      setUploadQueue((current) =>
+        current.map((entry) =>
+          entry.id === queueItemId
+            ? { ...entry, similarDocuments: entry.similarDocuments?.filter((d) => d.id !== oldDoc.id) }
+            : entry,
+        ),
+      )
+      setNotice(t('knowledge.replacedSuccess', { title: oldDoc.title }))
+      reload()
+    } catch (cause) {
+      setSaveError(cause instanceof ApiError ? cause.message : t('knowledge.saveError'))
+    }
+  }
+
+  function dismissSimilarDocument(queueItemId: string, oldDocId: string): void {
+    setUploadQueue((current) =>
+      current.map((entry) =>
+        entry.id === queueItemId
+          ? { ...entry, similarDocuments: entry.similarDocuments?.filter((d) => d.id !== oldDocId) }
+          : entry,
+      ),
+    )
+  }
+
+  async function restoreSupersededDocument(doc: KnowledgeDocumentView): Promise<void> {
+    setSaveError(null)
+    try {
+      await api.setKnowledgeSupersession(companyId, doc.id, null)
+      setNotice(t('knowledge.restoredSuccess', { title: doc.title }))
+      reload()
+    } catch (cause) {
+      setSaveError(cause instanceof ApiError ? cause.message : t('knowledge.saveError'))
+    }
   }
 
   const productImages = useMemo(() => {
@@ -1149,19 +1202,50 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                 {t('knowledge.dropFiles')}
               </div>
               {uploadQueue.map((item) => (
-                <div key={item.id} className="hang" style={{ justifyContent: 'space-between' }}>
-                  <span>{item.file.name} · {formatNumber(Math.ceil(item.file.size / 1024))} KB</span>
-                  <span>
-                    {item.status === 'queued'
-                      ? t('knowledge.queued')
-                      : item.status === 'uploading'
-                        ? t('knowledge.uploading')
-                        : item.status === 'success'
-                          ? t('knowledge.uploaded')
-                          : t('knowledge.uploadFailed')}
-                  </span>
-                  {item.message ? <span>{item.message}</span> : null}
-                  {item.status === 'error' ? <Button small variant="secondary" onClick={() => retryUpload(item.id)}>{t('common.retry')}</Button> : null}
+                <div key={item.id} className="cot" style={{ gap: 6 }}>
+                  <div className="hang" style={{ justifyContent: 'space-between' }}>
+                    <span>{item.file.name} · {formatNumber(Math.ceil(item.file.size / 1024))} KB</span>
+                    <span>
+                      {item.status === 'queued'
+                        ? t('knowledge.queued')
+                        : item.status === 'uploading'
+                          ? t('knowledge.uploading')
+                          : item.status === 'success'
+                            ? t('knowledge.uploaded')
+                            : t('knowledge.uploadFailed')}
+                    </span>
+                    {item.message ? <span>{item.message}</span> : null}
+                    {item.status === 'error' ? <Button small variant="secondary" onClick={() => retryUpload(item.id)}>{t('common.retry')}</Button> : null}
+                  </div>
+                  {item.uploadedDocId && item.similarDocuments && item.similarDocuments.length > 0 ? (
+                    <div className="cot" style={{ gap: 6 }}>
+                      {item.similarDocuments.map((oldDoc) => (
+                        <div key={oldDoc.id} className="knowledge-similar-hint">
+                          <span>
+                            {t('knowledge.similarUploadPrompt', {
+                              title: oldDoc.title,
+                              time: formatDateTime(oldDoc.contentUpdatedAt),
+                            })}
+                          </span>
+                          <span className="hang" style={{ gap: 6 }}>
+                            <Button
+                              small
+                              onClick={() => void replaceSimilarDocument(item.id, oldDoc, item.uploadedDocId!)}
+                            >
+                              {t('knowledge.replaceOldDoc')}
+                            </Button>
+                            <Button
+                              small
+                              variant="secondary"
+                              onClick={() => dismissSimilarDocument(item.id, oldDoc.id)}
+                            >
+                              {t('knowledge.keepBothDocs')}
+                            </Button>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               ))}
               {uploadQueue.length ? (
@@ -1249,7 +1333,10 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                                   {classifiedDoc.classificationStatus === 'failed' ? (
                                     <div style={{ fontSize: 12, color: 'var(--mau-loi)' }}>{classErr ?? t('knowledge.classificationError')}</div>
                                   ) : null}
-                                  <div className="hang" style={{ gap: 6, marginTop: 6 }}>
+                                  <div className="hang" style={{ gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+                                    {doc.supersededBy ? (
+                                      <Badge tone="muted">{t('knowledge.supersededBadge')}</Badge>
+                                    ) : null}
                                     <Badge tone={doc.indexed ? 'success' : 'warning'}>
                                       {doc.indexed
                                         ? t('knowledge.embedded')
@@ -1262,7 +1349,7 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                                     <span style={{ fontSize: 12, color: 'var(--mau-chu-mo)' }}>
                                       {t('knowledge.versionLine', {
                                         version: formatNumber(doc.version),
-                                        time: formatDateTime(doc.updatedAt),
+                                        time: formatDateTime(doc.contentUpdatedAt ?? doc.updatedAt),
                                       })}
                                     </span>
                                   </div>
@@ -1313,6 +1400,18 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
                 </div>
               ) : null}
 
+              {activeDocument?.supersededBy ? (
+                <div style={{ marginBottom: 10 }}>
+                  <Alert tone="warning">
+                    <div className="hang" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span>{t('knowledge.supersededBadge')}</span>
+                      <Button small variant="secondary" onClick={() => void restoreSupersededDocument(activeDocument)}>
+                        {t('knowledge.restoreDoc')}
+                      </Button>
+                    </div>
+                  </Alert>
+                </div>
+              ) : null}
               {activeDocument?.classificationStatus === 'pending' || activeDocument?.classificationStatus === 'running' ? (
                 <Alert tone="warning">
                   {t('knowledge.processingNoSearch')}

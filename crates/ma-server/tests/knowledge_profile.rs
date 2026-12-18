@@ -24,6 +24,7 @@ use ma_kb::{chunk_markdown, embed_chunks};
 use ma_llm::{write_company_limits, OrchestratorLimits};
 use ma_server::build_router;
 use ma_server::state::AppState;
+use ma_tools::ToolContext;
 
 async fn send_json(
     app: &axum::Router,
@@ -695,6 +696,307 @@ async fn ai_digest_synthesizes_caches_tracks_staleness_and_enforces_budget() {
     .await;
     assert_eq!(st_budget, StatusCode::TOO_MANY_REQUESTS, "body: {budget_body}");
     assert_eq!(budget_body["error"]["code"], "budget_exceeded");
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+async fn upload_text_file(
+    app: &axum::Router,
+    company_id: &str,
+    cookie: &str,
+    filename: &str,
+    content: &str,
+    supersedes: Option<&[&str]>,
+) -> (StatusCode, Value) {
+    let boundary = "----MaKbTestBoundary7MA4YWxkTrZu0gW";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: text/plain\r\n\r\n{content}\r\n"
+    );
+    if let Some(ids) = supersedes {
+        let json_ids = serde_json::to_string(ids).unwrap();
+        body.push_str(&format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"supersedes\"\r\n\r\n{json_ids}\r\n"
+        ));
+    }
+    body.push_str(&format!("--{boundary}--\r\n"));
+
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("/api/companies/{company_id}/knowledge/upload"))
+        .header(header::COOKIE, cookie)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = to_bytes(resp.into_body(), 4 * 1024 * 1024).await.unwrap();
+    let json = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, json)
+}
+
+#[tokio::test]
+async fn freshness_recency_boost_supersession_similar_upload_and_agent_tools() {
+    let tmp = std::env::temp_dir().join(format!("ma-kp-freshness-test-{}", new_id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let cfg = ServerConfig::load(ConfigOverrides {
+        database_path: Some(tmp.join("test.db").to_string_lossy().into_owned()),
+        app_secret: Some("test-app-secret-0123456789abcdef".to_string()),
+        embedding_provider: Some(EmbeddingProviderKind::Local),
+        ..Default::default()
+    })
+    .unwrap();
+    let state = AppState::build(cfg).unwrap();
+    let app = build_router(state.clone());
+
+    let (co_a, uid_a, cookie_a) = create_authed_company(&state, "fresh-a@kp.vn", "Fresh Co A");
+    let (co_b, _uid_b, cookie_b) = create_authed_company(&state, "fresh-b@kp.vn", "Fresh Co B");
+    let (viewer_id, viewer_cookie) = create_user_and_session(&state, "fresh-v@kp.vn", "Viewer");
+    state
+        .repos
+        .auth
+        .add_membership(&co_a, &viewer_id, "viewer")
+        .unwrap();
+
+    // 1. Upload older pricing file, mark its classification job ready, and backdate content_updated_at.
+    let (st_u1, u1) = upload_text_file(
+        &app,
+        &co_a,
+        &cookie_a,
+        "bang-gia.txt",
+        "Bang gia phan mem POS goi tieu chuan 490.000d moi thang.",
+        None,
+    )
+    .await;
+    assert_eq!(st_u1, StatusCode::CREATED);
+    let old_doc_id = u1["document"]["id"].as_str().unwrap().to_string();
+    let old_doc_path = u1["document"]["path"].as_str().unwrap().to_string();
+    assert_eq!(u1["similarDocuments"].as_array().unwrap().len(), 0);
+    if let Some(job) = state
+        .repos
+        .knowledge
+        .find_classification_job(&co_a, &old_doc_id)
+        .unwrap()
+    {
+        state
+            .repos
+            .knowledge
+            .finish_classification_job(&job.id, "ready", None, None)
+            .unwrap();
+    }
+    state
+        .repos
+        .db
+        .with_conn(|conn| {
+            conn.execute(
+                "UPDATE kb_documents SET content_updated_at = '2025-02-01T00:00:00.000Z', updated_at = '2025-02-01T00:00:00.000Z' WHERE id = ?1",
+                [old_doc_id.as_str()],
+            )
+            .unwrap();
+            Ok(())
+        })
+        .unwrap();
+
+    // 2. Upload newer version with the same filename -> similarDocuments suggests the older file!
+    let (st_u2, u2) = upload_text_file(
+        &app,
+        &co_a,
+        &cookie_a,
+        "bang-gia.txt",
+        "Bang gia phan mem POS goi tieu chuan 590.000d moi thang.",
+        None,
+    )
+    .await;
+    assert_eq!(st_u2, StatusCode::CREATED);
+    let new_doc_id = u2["document"]["id"].as_str().unwrap().to_string();
+    let new_doc_path = u2["document"]["path"].as_str().unwrap().to_string();
+    if let Some(job) = state
+        .repos
+        .knowledge
+        .find_classification_job(&co_a, &new_doc_id)
+        .unwrap()
+    {
+        state
+            .repos
+            .knowledge
+            .finish_classification_job(&job.id, "ready", None, None)
+            .unwrap();
+    }
+    let similar = u2["similarDocuments"].as_array().unwrap();
+    assert_eq!(similar.len(), 1);
+    assert_eq!(similar[0]["id"], old_doc_id);
+
+    // 3. Before superseding, hybrid search returns both active docs, with the NEWER one ranked first!
+    let (st_s1, s1) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{co_a}/knowledge/search"),
+        &cookie_a,
+        Some(json!({ "query": "Bang gia phan mem POS goi tieu chuan", "topK": 5 })),
+    )
+    .await;
+    assert_eq!(st_s1, StatusCode::OK);
+    let hits_before = s1["hits"].as_array().unwrap();
+    assert_eq!(hits_before.len(), 2);
+    assert_eq!(hits_before[0]["documentId"], new_doc_id);
+    assert_eq!(hits_before[0]["isNewest"], true);
+    assert_eq!(hits_before[1]["documentId"], old_doc_id);
+    assert_eq!(hits_before[1]["isNewest"], false);
+
+    // 4. Supersession RBAC + tenant isolation + happy path.
+    let (st_v, _) = send_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/companies/{co_a}/knowledge/{old_doc_id}/supersession"),
+        &viewer_cookie,
+        Some(json!({ "supersededBy": new_doc_id })),
+    )
+    .await;
+    assert_eq!(st_v, StatusCode::FORBIDDEN);
+
+    let (st_cross, _) = send_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/companies/{co_b}/knowledge/{old_doc_id}/supersession"),
+        &cookie_b,
+        Some(json!({ "supersededBy": new_doc_id })),
+    )
+    .await;
+    assert_eq!(st_cross, StatusCode::NOT_FOUND);
+
+    let (st_sup, sup_body) = send_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/companies/{co_a}/knowledge/{old_doc_id}/supersession"),
+        &cookie_a,
+        Some(json!({ "supersededBy": new_doc_id })),
+    )
+    .await;
+    assert_eq!(st_sup, StatusCode::OK);
+    assert_eq!(sup_body["document"]["supersededBy"], new_doc_id);
+
+    // 5. After superseding, search excludes the old doc completely.
+    let (st_s2, s2) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{co_a}/knowledge/search"),
+        &cookie_a,
+        Some(json!({ "query": "Bang gia phan mem POS goi tieu chuan", "topK": 5 })),
+    )
+    .await;
+    assert_eq!(st_s2, StatusCode::OK);
+    let hits_after = s2["hits"].as_array().unwrap();
+    assert_eq!(hits_after.len(), 1);
+    assert_eq!(hits_after[0]["documentId"], new_doc_id);
+    assert_eq!(hits_after[0]["isNewest"], true);
+
+    // 6. Profile view exposes supersededDocuments, isSuperseded, supersededBy, isNewestInCategory, supersedes.
+    let (st_prof, prof) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/companies/{co_a}/knowledge/profile"),
+        &cookie_a,
+        None,
+    )
+    .await;
+    assert_eq!(st_prof, StatusCode::OK);
+    assert_eq!(prof["overview"]["totalDocuments"], 1);
+    assert_eq!(prof["overview"]["supersededDocuments"], 1);
+    let cat0 = &prof["categories"][0];
+    assert_eq!(cat0["itemCount"], 1);
+    assert_eq!(cat0["supersededCount"], 1);
+    let items = cat0["items"].as_array().unwrap();
+    assert_eq!(items[0]["documentId"], new_doc_id);
+    assert_eq!(items[0]["isNewestInCategory"], true);
+    assert_eq!(items[0]["supersedes"][0]["id"], old_doc_id);
+    assert_eq!(items[1]["documentId"], old_doc_id);
+    assert_eq!(items[1]["isSuperseded"], true);
+    assert_eq!(items[1]["supersededBy"]["id"], new_doc_id);
+
+    // 7. Agent tools `kb_search` and `kb_read` surface freshness dates, NEWEST tag, and supersede warning!
+    let leader = state
+        .repos
+        .team
+        .resolve_agent(&co_a, "marketing-leader")
+        .unwrap();
+    let tool_ctx = ToolContext {
+        company_id: co_a.clone(),
+        actor_user_id: Some(uid_a),
+        agent: leader,
+        task_id: None,
+        conversation_id: None,
+    };
+    let search_out = state
+        .tools
+        .execute(
+            "kb_search",
+            &json!({ "query": "Bang gia phan mem POS", "topK": 5 }),
+            &tool_ctx,
+        )
+        .await;
+    assert!(!search_out.is_error, "out: {}", search_out.content);
+    assert!(search_out.content.contains("NEWEST"), "out: {}", search_out.content);
+    assert!(search_out.content.contains("590.000d"));
+    assert!(!search_out.content.contains("490.000d"));
+
+    let read_old_out = state
+        .tools
+        .execute("kb_read", &json!({ "path": old_doc_path }), &tool_ctx)
+        .await;
+    assert!(!read_old_out.is_error, "out: {}", read_old_out.content);
+    assert!(
+        read_old_out
+            .content
+            .contains("WARNING: This document has been superseded by"),
+        "out: {}",
+        read_old_out.content
+    );
+    assert!(read_old_out.content.contains(&new_doc_path));
+
+    // 8. Creating a manual Knowledge Profile document with `supersedes: [new_doc_id]` supersedes new_doc_id cleanly.
+    let (st_manual, _) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{co_a}/knowledge"),
+        &cookie_a,
+        Some(json!({
+            "path": "00-cong-ty/bang-gia-chinh-thuc-2027.md",
+            "title": "Bảng giá chính thức 2027",
+            "category": "00-cong-ty",
+            "tags": ["pricing", "2027"],
+            "content": "# Bảng giá chính thức 2027\n\nGói tiêu chuẩn POS giá 650.000đ/tháng.",
+            "supersedes": [new_doc_id]
+        })),
+    )
+    .await;
+    assert_eq!(st_manual, StatusCode::CREATED);
+
+    let (st_s3, s3) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/companies/{co_a}/knowledge/search"),
+        &cookie_a,
+        Some(json!({ "query": "Gói tiêu chuẩn POS", "topK": 5 })),
+    )
+    .await;
+    assert_eq!(st_s3, StatusCode::OK);
+    let hits_v3 = s3["hits"].as_array().unwrap();
+    assert_eq!(hits_v3.len(), 1);
+    assert_eq!(hits_v3[0]["path"], "00-cong-ty/bang-gia-chinh-thuc-2027.md");
+
+    // 9. Restoring old_doc_id makes it searchable again.
+    let (st_rest, rest_body) = send_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/companies/{co_a}/knowledge/{old_doc_id}/supersession"),
+        &cookie_a,
+        Some(json!({ "supersededBy": null })),
+    )
+    .await;
+    assert_eq!(st_rest, StatusCode::OK);
+    assert!(rest_body["document"].get("supersededBy").is_none());
 
     let _ = std::fs::remove_dir_all(&tmp);
 }

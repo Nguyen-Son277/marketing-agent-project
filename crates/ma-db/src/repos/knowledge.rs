@@ -62,6 +62,8 @@ pub struct SearchCandidate {
     pub heading_path: Option<String>,
     pub text: String,
     pub score: f64,
+    /// Last time the parent document's content changed (ISO-8601), used for recency ranking.
+    pub updated_at: String,
 }
 
 /// Knowledge base aggregate counts for a company.
@@ -119,6 +121,8 @@ impl KnowledgeRepo {
         let now = now_iso();
 
         let doc_id = self.db.transaction(|conn| {
+            // `content_updated_at` only moves when the content checksum actually changes, so
+            // metadata-only edits (title, tags, category) never make a document look newer.
             let existing: Option<(String, i64)> = conn
                 .query_row(
                     "SELECT id, version FROM kb_documents WHERE company_id = ?1 AND path = ?2",
@@ -141,7 +145,11 @@ impl KnowledgeRepo {
                             image_product = COALESCE(?14, image_product),
                             image_brand = COALESCE(?15, image_brand),
                             image_description = COALESCE(?16, image_description),
-                            image_analysis_status = COALESCE(?17, image_analysis_status)
+                            image_analysis_status = COALESCE(?17, image_analysis_status),
+                            content_updated_at = CASE
+                              WHEN checksum <> ?4 OR content_updated_at IS NULL THEN ?8
+                              ELSE content_updated_at
+                            END
                       WHERE id = ?18",
                     params![
                         input.title,
@@ -173,8 +181,8 @@ impl KnowledgeRepo {
                        (id, company_id, path, title, category, tags_json, checksum, content,
                         original_name, mime_type, size_bytes, storage_key, original_checksum,
                         image_product, image_brand, image_description, image_analysis_status,
-                        version, source, created_by, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 1, ?18, ?19, ?20, ?20)",
+                        version, source, created_by, created_at, updated_at, content_updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, 1, ?18, ?19, ?20, ?20, ?20)",
                     params![
                         id,
                         input.company_id,
@@ -327,7 +335,8 @@ impl KnowledgeRepo {
                 "SELECT id, company_id, path, title, category, tags_json, checksum, content,
                         original_name, mime_type, size_bytes, storage_key, original_checksum,
                         image_product, image_brand, image_description, image_analysis_status,
-                        image_analysis_error, mtime, version, source, created_by, created_at, updated_at
+                        image_analysis_error, mtime, version, source, created_by, created_at, updated_at,
+                        content_updated_at, superseded_by, superseded_at
                    FROM kb_documents WHERE company_id = ?1 AND path = ?2",
                 params![company_id, path],
                 row_to_document,
@@ -348,7 +357,8 @@ impl KnowledgeRepo {
                 "SELECT id, company_id, path, title, category, tags_json, checksum, content,
                         original_name, mime_type, size_bytes, storage_key, original_checksum,
                         image_product, image_brand, image_description, image_analysis_status,
-                        image_analysis_error, mtime, version, source, created_by, created_at, updated_at
+                        image_analysis_error, mtime, version, source, created_by, created_at, updated_at,
+                        content_updated_at, superseded_by, superseded_at
                    FROM kb_documents WHERE company_id = ?1 AND id = ?2",
                 params![company_id, doc_id],
                 row_to_document,
@@ -369,7 +379,8 @@ impl KnowledgeRepo {
                 "SELECT id, company_id, path, title, category, tags_json, checksum, content,
                         original_name, mime_type, size_bytes, storage_key, original_checksum,
                         image_product, image_brand, image_description, image_analysis_status,
-                        image_analysis_error, mtime, version, source, created_by, created_at, updated_at
+                        image_analysis_error, mtime, version, source, created_by, created_at, updated_at,
+                        content_updated_at, superseded_by, superseded_at
                    FROM kb_documents WHERE company_id = ?1 AND original_checksum = ?2 LIMIT 1",
                 params![company_id, checksum],
                 row_to_document,
@@ -391,7 +402,8 @@ impl KnowledgeRepo {
                 "SELECT id, company_id, path, title, category, tags_json, checksum, content,
                         original_name, mime_type, size_bytes, storage_key, original_checksum,
                         image_product, image_brand, image_description, image_analysis_status,
-                        image_analysis_error, mtime, version, source, created_by, created_at, updated_at
+                        image_analysis_error, mtime, version, source, created_by, created_at, updated_at,
+                        content_updated_at, superseded_by, superseded_at
                    FROM kb_documents WHERE company_id = ?1",
             );
             let mut vals: Vec<String> = vec![company_id.to_string()];
@@ -433,7 +445,8 @@ impl KnowledgeRepo {
                 "SELECT id, company_id, path, title, category, tags_json, checksum, content,
                         original_name, mime_type, size_bytes, storage_key, original_checksum,
                         image_product, image_brand, image_description, image_analysis_status,
-                        image_analysis_error, mtime, version, source, created_by, created_at, updated_at
+                        image_analysis_error, mtime, version, source, created_by, created_at, updated_at,
+                        content_updated_at, superseded_by, superseded_at
                    FROM kb_documents
                   WHERE company_id = ?1 AND mime_type LIKE 'image/%'",
             );
@@ -524,6 +537,14 @@ impl KnowledgeRepo {
             return Err(AppError::not_found("Knowledge document not found."));
         };
         self.db.transaction(|conn| {
+            // Auto-restore any documents that were superseded by this document before deleting it.
+            conn.execute(
+                "UPDATE kb_documents
+                    SET superseded_by = NULL, superseded_at = NULL
+                  WHERE company_id = ?1 AND superseded_by = ?2",
+                params![company_id, doc_id],
+            )
+            .map_err(map_sqlite_err)?;
             conn.execute(
                 "DELETE FROM kb_chunks_fts WHERE chunk_id IN (SELECT id FROM kb_chunks WHERE document_id = ?1)",
                 [doc_id],
@@ -650,13 +671,15 @@ impl KnowledgeRepo {
                     "SELECT c.id, c.document_id, d.path, d.title,
                             COALESCE(c.category, d.category) AS eff_cat,
                             c.section_id, c.heading_path, c.text,
-                            bm25(kb_chunks_fts) AS rank_score
+                            bm25(kb_chunks_fts) AS rank_score,
+                            COALESCE(d.content_updated_at, d.updated_at) AS fresh_at
                        FROM kb_chunks_fts
                        JOIN kb_chunks c ON c.id = kb_chunks_fts.chunk_id
                        JOIN kb_documents d ON d.id = c.document_id
                        LEFT JOIN kb_classification_jobs j ON j.document_id = d.id
                       WHERE kb_chunks_fts MATCH ?1
                         AND kb_chunks_fts.company_id = ?2
+                        AND d.superseded_by IS NULL
                         AND (j.status IS NULL OR j.status = 'ready')
                       ORDER BY rank_score ASC
                       LIMIT ?3",
@@ -676,6 +699,7 @@ impl KnowledgeRepo {
                         heading_path: r.get(6)?,
                         text: r.get(7)?,
                         score: -r.get::<_, f64>(8)?,
+                        updated_at: r.get(9)?,
                     })
                 })
                 .map_err(map_sqlite_err)?;
@@ -715,13 +739,15 @@ impl KnowledgeRepo {
                     "SELECT c.id, c.document_id, d.path, d.title,
                             COALESCE(c.category, d.category) AS eff_cat,
                             c.section_id, c.heading_path, c.text,
-                            e.dim, e.norm, e.vec
+                            e.dim, e.norm, e.vec,
+                            COALESCE(d.content_updated_at, d.updated_at) AS fresh_at
                        FROM kb_embeddings e
                        JOIN kb_chunks c ON c.id = e.chunk_id
                        JOIN kb_documents d ON d.id = c.document_id
                        LEFT JOIN kb_classification_jobs j ON j.document_id = d.id
                       WHERE e.company_id = ?1
                         AND e.model = ?2
+                        AND d.superseded_by IS NULL
                         AND (j.status IS NULL OR j.status = 'ready')",
                 )
                 .map_err(map_sqlite_err)?;
@@ -740,6 +766,7 @@ impl KnowledgeRepo {
                         r.get::<_, i64>(8)?,
                         r.get::<_, f64>(9)?,
                         r.get::<_, Vec<u8>>(10)?,
+                        r.get::<_, String>(11)?,
                     ))
                 })
                 .map_err(map_sqlite_err)?;
@@ -758,6 +785,7 @@ impl KnowledgeRepo {
                     dim,
                     norm,
                     blob,
+                    fresh_at,
                 ) = row.map_err(map_sqlite_err)?;
                 if !allowed_set.contains(category.as_str()) {
                     continue;
@@ -778,6 +806,7 @@ impl KnowledgeRepo {
                         heading_path,
                         text,
                         score: sim,
+                        updated_at: fresh_at,
                     });
                 }
             }
@@ -1267,13 +1296,18 @@ impl KnowledgeRepo {
         let next_checksum = sha256_hex(&input.content);
         let next_version = existing.version + 1;
         let now = now_iso();
+        let next_content_updated_at = if next_checksum != existing.checksum {
+            now.clone()
+        } else {
+            existing.content_updated_at.clone()
+        };
 
         self.db.transaction(|conn| {
             let changed = conn
                 .execute(
                     "UPDATE kb_documents
                         SET title = ?1, category = ?2, tags_json = ?3, checksum = ?4,
-                            content = ?5, version = ?6, updated_at = ?7
+                            content = ?5, version = ?6, updated_at = ?7, content_updated_at = ?10
                       WHERE company_id = ?8 AND id = ?9",
                     params![
                         next_title,
@@ -1284,7 +1318,8 @@ impl KnowledgeRepo {
                         next_version,
                         now,
                         input.company_id,
-                        input.doc_id
+                        input.doc_id,
+                        next_content_updated_at
                     ],
                 )
                 .map_err(map_sqlite_err)?;
@@ -1419,6 +1454,185 @@ impl KnowledgeRepo {
         self.get_digest(&record.company_id)?
             .ok_or_else(|| AppError::internal("Upserted knowledge digest not found."))
     }
+
+    /* -------------------------------------- freshness & supersession */
+
+    /// Marks `old_ids` as superseded by `new_id` inside one transaction, flattening any
+    /// existing chains so documents previously superseded by an `old_id` point directly at `new_id`.
+    pub fn supersede_documents(
+        &self,
+        company_id: &str,
+        new_id: &str,
+        old_ids: &[String],
+    ) -> AppResult<Vec<KbDocumentRecord>> {
+        let mut unique_old_ids: Vec<String> = Vec::new();
+        let mut seen = HashSet::new();
+        for id in old_ids {
+            let trimmed = id.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if trimmed == new_id {
+                return Err(AppError::validation(
+                    "A document cannot supersede itself.",
+                ));
+            }
+            if seen.insert(trimmed.to_string()) {
+                unique_old_ids.push(trimmed.to_string());
+            }
+        }
+        if unique_old_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let replacement = self
+            .find_document_by_id(company_id, new_id)?
+            .ok_or_else(|| AppError::not_found("Replacement knowledge document not found."))?;
+        if replacement.superseded_by.is_some() {
+            return Err(AppError::validation(
+                "A superseded document cannot supersede other documents. Restore it first.",
+            ));
+        }
+        let replacement_is_image = replacement
+            .mime_type
+            .as_deref()
+            .map(|m| m.starts_with("image/"))
+            .unwrap_or(false);
+
+        for old_id in &unique_old_ids {
+            let old_doc = self
+                .find_document_by_id(company_id, old_id)?
+                .ok_or_else(|| AppError::not_found("Target knowledge document not found."))?;
+            let old_is_image = old_doc
+                .mime_type
+                .as_deref()
+                .map(|m| m.starts_with("image/"))
+                .unwrap_or(false);
+            if old_is_image != replacement_is_image {
+                return Err(AppError::validation(
+                    "Cannot supersede a product image with a text document or vice versa.",
+                ));
+            }
+        }
+
+        let now = now_iso();
+        self.db.transaction(|conn| {
+            for old_id in &unique_old_ids {
+                conn.execute(
+                    "UPDATE kb_documents
+                        SET superseded_by = ?1, superseded_at = ?2
+                      WHERE company_id = ?3 AND id = ?4",
+                    params![new_id, now, company_id, old_id],
+                )
+                .map_err(map_sqlite_err)?;
+                // Flatten chains so previously superseded docs point straight to the active replacement.
+                conn.execute(
+                    "UPDATE kb_documents
+                        SET superseded_by = ?1
+                      WHERE company_id = ?2 AND superseded_by = ?3 AND id <> ?1",
+                    params![new_id, company_id, old_id],
+                )
+                .map_err(map_sqlite_err)?;
+            }
+            Ok(())
+        })?;
+
+        let mut updated = Vec::with_capacity(unique_old_ids.len());
+        for old_id in &unique_old_ids {
+            if let Some(doc) = self.find_document_by_id(company_id, old_id)? {
+                updated.push(doc);
+            }
+        }
+        Ok(updated)
+    }
+
+    /// Restores a superseded document back to active status so AI retrieval includes it again.
+    pub fn restore_document(&self, company_id: &str, doc_id: &str) -> AppResult<KbDocumentRecord> {
+        let changed = self.db.with_conn(|conn| {
+            conn.execute(
+                "UPDATE kb_documents
+                    SET superseded_by = NULL, superseded_at = NULL
+                  WHERE company_id = ?1 AND id = ?2",
+                params![company_id, doc_id],
+            )
+            .map_err(map_sqlite_err)
+        })?;
+        if changed == 0 {
+            return Err(AppError::not_found("Knowledge document not found."));
+        }
+        self.find_document_by_id(company_id, doc_id)?
+            .ok_or_else(|| AppError::not_found("Knowledge document not found."))
+    }
+
+    /// Finds active non-image documents in `company_id` sharing the same original filename,
+    /// file stem, or title (case-insensitive) to suggest superseding an older version on upload.
+    pub fn find_similar_active_documents(
+        &self,
+        company_id: &str,
+        exclude_id: &str,
+        original_name: Option<&str>,
+        title: &str,
+    ) -> AppResult<Vec<KbDocumentRecord>> {
+        let orig_lower = original_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_lowercase);
+        let orig_stem_lower = orig_lower.as_deref().map(|name| {
+            name.rsplit_once('.')
+                .map(|(stem, _)| stem.to_string())
+                .unwrap_or_else(|| name.to_string())
+        });
+        let title_lower = title.trim().to_lowercase();
+        if orig_lower.is_none() && title_lower.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let docs = self.list_documents(company_id, None, None)?;
+        let mut matched: Vec<KbDocumentRecord> = docs
+            .into_iter()
+            .filter(|d| {
+                if d.id == exclude_id || d.superseded_by.is_some() {
+                    return false;
+                }
+                if d.mime_type
+                    .as_deref()
+                    .map(|m| m.starts_with("image/"))
+                    .unwrap_or(false)
+                {
+                    return false;
+                }
+                let d_title = d.title.trim().to_lowercase();
+                let d_orig = d
+                    .original_name
+                    .as_deref()
+                    .map(|s| s.trim().to_lowercase());
+                let d_stem = d_orig.as_deref().map(|name| {
+                    name.rsplit_once('.')
+                        .map(|(stem, _)| stem.to_string())
+                        .unwrap_or_else(|| name.to_string())
+                });
+
+                let same_orig = orig_lower.is_some() && d_orig == orig_lower;
+                let same_stem = orig_stem_lower
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .map(|stem| d_stem.as_deref() == Some(stem) || d_title == stem)
+                    .unwrap_or(false);
+                let same_title = !title_lower.is_empty()
+                    && (d_title == title_lower || d_stem.as_deref() == Some(title_lower.as_str()));
+
+                same_orig || same_stem || same_title
+            })
+            .collect();
+
+        matched.sort_by(|a, b| {
+            b.content_updated_at
+                .cmp(&a.content_updated_at)
+                .then_with(|| b.id.cmp(&a.id))
+        });
+        matched.truncate(5);
+        Ok(matched)
+    }
 }
 
 /// Converts user search text into a safe FTS5 `OR`-joined quoted term query to prevent syntax errors.
@@ -1459,6 +1673,11 @@ fn row_to_document(r: &rusqlite::Row<'_>) -> rusqlite::Result<KbDocumentRecord> 
         created_by: r.get(21)?,
         created_at: r.get(22)?,
         updated_at: r.get(23)?,
+        content_updated_at: r
+            .get::<_, Option<String>>(24)?
+            .unwrap_or_else(|| r.get::<_, String>(23).unwrap_or_default()),
+        superseded_by: r.get(25)?,
+        superseded_at: r.get(26)?,
     })
 }
 
@@ -1676,5 +1895,209 @@ mod tests {
             .expect("upsert digest v2");
         assert_eq!(updated.source_fingerprint, "fp-2");
         assert_eq!(updated.summary_md, "Summary v2");
+    }
+
+    #[test]
+    fn content_updated_at_ignores_metadata_only_edits_and_supersede_lifecycle_works() {
+        let db = test_db();
+        seed_company(&db, "co-a", "co-a");
+        seed_company(&db, "co-b", "co-b");
+        let repo = KnowledgeRepo::new(db.clone());
+
+        let make_doc = |company: &str, path: &str, title: &str, orig: Option<&str>, content: &str| {
+            let chunks = vec![ChunkInput {
+                ordinal: 0,
+                text: content.to_string(),
+                heading_path: None,
+                tokens: 10,
+                section_id: None,
+                category: Some("00-cong-ty".to_string()),
+            }];
+            let (doc, stored) = repo
+                .upsert_document_and_chunks(
+                    UpsertDocumentInput {
+                        company_id: company.to_string(),
+                        path: path.to_string(),
+                        title: title.to_string(),
+                        category: "00-cong-ty".to_string(),
+                        tags: vec!["pricing".to_string()],
+                        content: content.to_string(),
+                        source: if orig.is_some() {
+                            "upload".to_string()
+                        } else {
+                            "manual".to_string()
+                        },
+                        created_by: None,
+                        original_name: orig.map(str::to_string),
+                        mime_type: Some("text/markdown".to_string()),
+                        size_bytes: None,
+                        storage_key: None,
+                        original_checksum: None,
+                        image_product: None,
+                        image_brand: None,
+                        image_description: None,
+                        image_analysis_status: Some("none".to_string()),
+                    },
+                    &chunks,
+                )
+                .expect("upsert doc");
+            repo.upsert_embedding(company, &stored[0].id, "hash", &[1.0, 0.0, 0.0, 0.0])
+                .expect("embed");
+            doc
+        };
+
+        let d1 = make_doc(
+            "co-a",
+            "00-cong-ty/bang-gia-v1.md",
+            "Bang gia",
+            Some("bang-gia.pdf"),
+            "Gia goi tieu chuan 490000 vnd",
+        );
+        // Pin an older timestamp to verify metadata-only edits preserve it.
+        let old_ts = "2025-01-10T00:00:00.000Z";
+        db.with_conn(|conn| {
+            conn.execute(
+                "UPDATE kb_documents SET content_updated_at = ?1, updated_at = ?1 WHERE id = ?2",
+                params![old_ts, d1.id],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(())
+        })
+        .expect("backdate d1");
+
+        // Metadata-only edit (same content checksum) must NOT bump content_updated_at.
+        let (d1_meta, _) = repo
+            .update_document_content(
+                UpdateDocumentContentInput {
+                    company_id: "co-a".to_string(),
+                    doc_id: d1.id.clone(),
+                    title: Some("Bang gia 2025".to_string()),
+                    category: None,
+                    tags: Some(vec!["pricing".to_string(), "legacy".to_string()]),
+                    content: "Gia goi tieu chuan 490000 vnd".to_string(),
+                    clear_sections: false,
+                    mark_classification_ready: false,
+                },
+                &[ChunkInput {
+                    ordinal: 0,
+                    text: "Gia goi tieu chuan 490000 vnd".to_string(),
+                    heading_path: None,
+                    tokens: 10,
+                    section_id: None,
+                    category: Some("00-cong-ty".to_string()),
+                }],
+            )
+            .expect("metadata edit");
+        assert_eq!(d1_meta.content_updated_at, old_ts);
+        assert_ne!(d1_meta.updated_at, old_ts);
+
+        // Actual content change MUST bump content_updated_at.
+        let (d1_edited, d1_chunks) = repo
+            .update_document_content(
+                UpdateDocumentContentInput {
+                    company_id: "co-a".to_string(),
+                    doc_id: d1.id.clone(),
+                    title: None,
+                    category: None,
+                    tags: None,
+                    content: "Gia goi tieu chuan 495000 vnd".to_string(),
+                    clear_sections: false,
+                    mark_classification_ready: false,
+                },
+                &[ChunkInput {
+                    ordinal: 0,
+                    text: "Gia goi tieu chuan 495000 vnd".to_string(),
+                    heading_path: None,
+                    tokens: 10,
+                    section_id: None,
+                    category: Some("00-cong-ty".to_string()),
+                }],
+            )
+            .expect("content edit");
+        repo.upsert_embedding("co-a", &d1_chunks[0].id, "hash", &[1.0, 0.0, 0.0, 0.0])
+            .expect("re-embed d1");
+        assert_ne!(d1_edited.content_updated_at, old_ts);
+
+        let d2 = make_doc(
+            "co-a",
+            "00-cong-ty/bang-gia-v2.md",
+            "Bang gia",
+            Some("bang-gia.pdf"),
+            "Gia goi tieu chuan 590000 vnd",
+        );
+        let d3 = make_doc(
+            "co-a",
+            "00-cong-ty/bang-gia-v3.md",
+            "Bang gia 2027",
+            Some("bang-gia.pdf"),
+            "Gia goi tieu chuan 690000 vnd",
+        );
+        let d_other = make_doc(
+            "co-b",
+            "00-cong-ty/bang-gia.md",
+            "Bang gia",
+            Some("bang-gia.pdf"),
+            "Other company pricing",
+        );
+
+        // Similar active docs should find d1 and d2 when uploading d3, never d3 or co-b docs.
+        let similar = repo
+            .find_similar_active_documents("co-a", &d3.id, Some("bang-gia.pdf"), "Bang gia 2027")
+            .expect("similar");
+        let sim_ids: HashSet<&str> = similar.iter().map(|d| d.id.as_str()).collect();
+        assert!(sim_ids.contains(d1.id.as_str()));
+        assert!(sim_ids.contains(d2.id.as_str()));
+        assert!(!sim_ids.contains(d3.id.as_str()));
+        assert!(!sim_ids.contains(d_other.id.as_str()));
+
+        // Self-supersede rejected with 400; cross-tenant rejected with 404.
+        let self_err = repo
+            .supersede_documents("co-a", &d2.id, std::slice::from_ref(&d2.id))
+            .expect_err("self supersede must fail");
+        assert_eq!(self_err.code.http_status(), 400);
+        let cross_err = repo
+            .supersede_documents("co-a", &d2.id, std::slice::from_ref(&d_other.id))
+            .expect_err("cross tenant supersede must fail");
+        assert_eq!(cross_err.code.http_status(), 404);
+
+        // Supersede d1 -> d2, then d2 -> d3: chain flattens so both d1 and d2 point to d3!
+        repo.supersede_documents("co-a", &d2.id, std::slice::from_ref(&d1.id))
+            .expect("d2 supersedes d1");
+        repo.supersede_documents("co-a", &d3.id, std::slice::from_ref(&d2.id))
+            .expect("d3 supersedes d2");
+
+        let d1_after = repo.find_document_by_id("co-a", &d1.id).unwrap().unwrap();
+        let d2_after = repo.find_document_by_id("co-a", &d2.id).unwrap().unwrap();
+        assert_eq!(d1_after.superseded_by.as_deref(), Some(d3.id.as_str()));
+        assert_eq!(d2_after.superseded_by.as_deref(), Some(d3.id.as_str()));
+
+        // Both lexical_search and vector_search must exclude superseded d1 and d2!
+        let cats = vec!["00-cong-ty".to_string()];
+        let lex = repo
+            .lexical_search("co-a", &cats, "tieu chuan", 10)
+            .expect("lexical");
+        assert_eq!(lex.len(), 1);
+        assert_eq!(lex[0].document_id, d3.id);
+
+        let vec_hits = repo
+            .vector_search("co-a", &cats, "hash", &[1.0, 0.0, 0.0, 0.0], 10)
+            .expect("vector");
+        assert_eq!(vec_hits.len(), 1);
+        assert_eq!(vec_hits[0].document_id, d3.id);
+
+        // Deleting d3 automatically restores d1 and d2 back to active status.
+        repo.delete_document("co-a", &d3.id).expect("delete d3");
+        let d1_restored = repo.find_document_by_id("co-a", &d1.id).unwrap().unwrap();
+        let d2_restored = repo.find_document_by_id("co-a", &d2.id).unwrap().unwrap();
+        assert!(d1_restored.superseded_by.is_none());
+        assert!(d1_restored.superseded_at.is_none());
+        assert!(d2_restored.superseded_by.is_none());
+        assert!(d2_restored.superseded_at.is_none());
+
+        // Explicit restore also works after re-superseding.
+        repo.supersede_documents("co-a", &d2.id, std::slice::from_ref(&d1.id))
+            .expect("re-supersede");
+        let restored = repo.restore_document("co-a", &d1.id).expect("restore");
+        assert!(restored.superseded_by.is_none());
     }
 }

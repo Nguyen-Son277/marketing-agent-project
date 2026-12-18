@@ -38,6 +38,7 @@ describe('Knowledge Profile screen and API contracts', () => {
     expect(API_ROUTES.knowledgeProfileDigest('c1')).toBe('/api/companies/c1/knowledge/profile/digest')
     expect(API_ROUTES.knowledgeSearch('c1')).toBe('/api/companies/c1/knowledge/search')
     expect(API_ROUTES.knowledgeDocContent('c1', 'doc/1')).toBe('/api/companies/c1/knowledge/doc%2F1/content')
+    expect(API_ROUTES.knowledgeDocSupersession('c1', 'doc/1')).toBe('/api/companies/c1/knowledge/doc%2F1/supersession')
   })
 
   it('renders loading state safely during SSR and across company switches without invoking network calls', () => {
@@ -72,7 +73,20 @@ describe('Knowledge Profile screen and API contracts', () => {
     // Dedicated responsive theme-safe styles exist.
     expect(css).toContain('.kp__pillars-grid')
     expect(css).toContain('.kp__item-card')
+    expect(css).toContain('.kp__item-card--superseded')
+    expect(css).toContain('.kp__supersede-picker')
+    expect(css).toContain('.knowledge-similar-hint')
     expect(css).toContain('.kp__sim-form')
+    // Freshness & supersession controls on both KnowledgeProfileScreen and KnowledgeBaseScreen.
+    expect(screen).toContain('knowledgeProfile.newestBadge')
+    expect(screen).toContain('knowledgeProfile.markSuperseded')
+    expect(screen).toContain('knowledgeProfile.restoreActive')
+    expect(screen).toContain('knowledgeProfile.supersedesFieldLabel')
+    expect(screen).toContain('knowledgeProfile.sim.newestBadge')
+    expect(screen).toMatch(/api\s*\.\s*setKnowledgeSupersession/)
+    expect(kbScreen).toContain('knowledge.similarUploadPrompt')
+    expect(kbScreen).toContain('knowledge.supersededBadge')
+    expect(kbScreen).toMatch(/api\s*\.\s*setKnowledgeSupersession/)
   })
 
   it('provides matching Vietnamese and English i18n keys for nav and knowledgeProfile namespace', () => {
@@ -95,6 +109,12 @@ describe('Knowledge Profile screen and API contracts', () => {
       'edit.reclassifyLabel',
       'create.title',
       'delete.title',
+      'newestBadge',
+      'supersededByBadge',
+      'markSuperseded',
+      'restoreActive',
+      'supersedesFieldLabel',
+      'sim.newestBadge',
     ]
     for (const locale of ['vi', 'en']) {
       const rootCatalog = read(`../../../packages/i18n/src/catalogs/${locale}.ts`)
@@ -102,6 +122,10 @@ describe('Knowledge Profile screen and API contracts', () => {
       const catalog = read(`../../../packages/i18n/src/catalogs/${locale}/knowledge-profile.ts`)
       for (const key of requiredKeys) {
         expect(catalog, `${locale} missing knowledgeProfile.${key}`).toContain(`'knowledgeProfile.${key}'`)
+      }
+      const kbCatalog = read(`../../../packages/i18n/src/catalogs/${locale}/knowledge.ts`)
+      for (const key of ['supersededBadge', 'similarUploadPrompt', 'replaceOldDoc', 'keepBothDocs', 'restoreDoc']) {
+        expect(kbCatalog, `${locale} missing knowledge.${key}`).toContain(`'knowledge.${key}'`)
       }
     }
   })

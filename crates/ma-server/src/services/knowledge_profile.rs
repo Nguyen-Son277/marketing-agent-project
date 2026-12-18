@@ -211,7 +211,7 @@ pub fn compute_knowledge_fingerprint(
         .iter()
         .map(|d| {
             format!(
-                "D|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                "D|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
                 d.id,
                 d.version,
                 d.checksum,
@@ -221,7 +221,9 @@ pub fn compute_knowledge_fingerprint(
                 d.image_brand.as_deref().unwrap_or(""),
                 d.image_description.as_deref().unwrap_or(""),
                 d.image_analysis_status,
-                d.updated_at
+                d.updated_at,
+                d.content_updated_at,
+                d.superseded_by.as_deref().unwrap_or("")
             )
         })
         .collect();
@@ -335,12 +337,25 @@ pub fn build_knowledge_profile(repos: &Repos, company_id: &str) -> AppResult<Val
         .collect();
 
     let mut path_to_doc_id: HashMap<String, String> = HashMap::new();
+    let docs_by_id: HashMap<&str, &KbDocumentRecord> =
+        docs.iter().map(|d| (d.id.as_str(), d)).collect();
+    let mut supersedes_by_doc: HashMap<&str, Vec<Value>> = HashMap::new();
     for d in &docs {
         path_to_doc_id.insert(d.path.clone(), d.id.clone());
         if let Some(ref orig) = d.original_name {
             path_to_doc_id
                 .entry(orig.clone())
                 .or_insert_with(|| d.id.clone());
+        }
+        if let Some(ref rep_id) = d.superseded_by {
+            supersedes_by_doc
+                .entry(rep_id.as_str())
+                .or_default()
+                .push(json!({
+                    "id": d.id,
+                    "title": d.title,
+                    "path": d.path,
+                }));
         }
     }
 
@@ -426,6 +441,7 @@ pub fn build_knowledge_profile(repos: &Repos, company_id: &str) -> AppResult<Val
     let mut processing_docs = 0usize;
     let mut failed_docs = 0usize;
     let mut stale_docs = 0usize;
+    let mut superseded_docs = 0usize;
 
     let mut source_upload = 0usize;
     let mut source_manual = 0usize;
@@ -466,62 +482,87 @@ pub fn build_knowledge_profile(repos: &Repos, company_id: &str) -> AppResult<Val
             continue;
         }
 
-        total_text_docs += 1;
-        let (source_kind, source_agent_role) = classify_source(&doc.source);
-        match source_kind {
-            SourceKind::Upload => source_upload += 1,
-            SourceKind::Manual => source_manual += 1,
-            SourceKind::Agent => source_agent += 1,
-            SourceKind::Seed => source_seed += 1,
-        }
+        let is_superseded = doc.superseded_by.is_some();
+        let superseded_by_ref = doc.superseded_by.as_deref().map(|rep_id| {
+            if let Some(rep) = docs_by_id.get(rep_id) {
+                json!({
+                    "id": rep.id,
+                    "title": rep.title,
+                    "path": rep.path,
+                })
+            } else {
+                json!({
+                    "id": rep_id,
+                    "title": rep_id,
+                    "path": "",
+                })
+            }
+        });
+        let supersedes_list = supersedes_by_doc
+            .get(doc.id.as_str())
+            .cloned()
+            .unwrap_or_default();
 
+        let (source_kind, source_agent_role) = classify_source(&doc.source);
         let stats = chunk_stats_map
             .get(&doc.id)
             .cloned()
             .unwrap_or_else(DocumentChunkStats::default);
-        total_chunks += stats.chunk_count;
-        total_tokens += stats.total_tokens;
-
         let indexed = stats.chunk_count > 0 && stats.chunk_count == stats.embedded_count;
-        if indexed {
-            embedded_docs += 1;
-        }
 
         let cls_job = jobs_by_doc.get(&doc.id).copied();
         let cls_status = cls_job.map(|j| j.status.as_str());
         let cls_error = cls_job.and_then(|j| j.error.as_deref());
         let raw_content = doc.content.as_deref().unwrap_or("");
 
-        let health_status = if cls_status == Some("failed") {
-            failed_docs += 1;
-            failed_doc_ids.push(doc.id.clone());
-            "failed"
-        } else if cls_status == Some("pending") || cls_status == Some("running") {
-            processing_docs += 1;
-            "processing"
-        } else if raw_content.trim().is_empty() || stats.chunk_count == 0 {
-            empty_doc_ids.push(doc.id.clone());
-            "empty"
-        } else if !indexed {
-            keyword_only_docs += 1;
-            unembedded_doc_ids.push(doc.id.clone());
-            "keyword_only"
+        let (health_status, is_stale) = if is_superseded {
+            superseded_docs += 1;
+            ("superseded", false)
         } else {
-            ready_docs += 1;
-            "ready"
-        };
+            total_text_docs += 1;
+            match source_kind {
+                SourceKind::Upload => source_upload += 1,
+                SourceKind::Manual => source_manual += 1,
+                SourceKind::Agent => source_agent += 1,
+                SourceKind::Seed => source_seed += 1,
+            }
+            total_chunks += stats.chunk_count;
+            total_tokens += stats.total_tokens;
+            if indexed {
+                embedded_docs += 1;
+            }
 
-        let is_stale = is_timestamp_stale(&doc.updated_at, now);
-        if is_stale {
-            stale_docs += 1;
-            stale_doc_ids.push(doc.id.clone());
-        }
+            let h = if cls_status == Some("failed") {
+                failed_docs += 1;
+                failed_doc_ids.push(doc.id.clone());
+                "failed"
+            } else if cls_status == Some("pending") || cls_status == Some("running") {
+                processing_docs += 1;
+                "processing"
+            } else if raw_content.trim().is_empty() || stats.chunk_count == 0 {
+                empty_doc_ids.push(doc.id.clone());
+                "empty"
+            } else if !indexed {
+                keyword_only_docs += 1;
+                unembedded_doc_ids.push(doc.id.clone());
+                "keyword_only"
+            } else {
+                ready_docs += 1;
+                "ready"
+            };
+
+            let stale = is_timestamp_stale(&doc.content_updated_at, now);
+            if stale {
+                stale_docs += 1;
+                stale_doc_ids.push(doc.id.clone());
+            }
+            (h, stale)
+        };
 
         let doc_sections = sections_by_doc.get(&doc.id);
         if let Some(secs) = doc_sections.filter(|list| !list.is_empty()) {
             let sec_len = secs.len() as i64;
             for sec in secs {
-                total_sections += 1;
                 let target_cat = if is_kb_category(&sec.category) {
                     sec.category.as_str()
                 } else {
@@ -536,27 +577,30 @@ pub fn build_knowledge_profile(repos: &Repos, company_id: &str) -> AppResult<Val
                 let headings = extract_markdown_headings(&sec_text);
                 let excerpt = build_excerpt(&sec_text, MAX_EXCERPT_CHARS);
 
-                doc_ids_by_cat
-                    .entry(target_cat.to_string())
-                    .or_default()
-                    .insert(doc.id.clone());
-                *section_count_by_cat
-                    .entry(target_cat.to_string())
-                    .or_insert(0) += 1;
-                *chunk_count_by_cat
-                    .entry(target_cat.to_string())
-                    .or_insert(0) += approx_chunks;
-                *token_count_by_cat
-                    .entry(target_cat.to_string())
-                    .or_insert(0) += sec_tokens;
-                latest_by_cat
-                    .entry(target_cat.to_string())
-                    .and_modify(|prev| {
-                        if doc.updated_at > *prev {
-                            *prev = doc.updated_at.clone();
-                        }
-                    })
-                    .or_insert_with(|| doc.updated_at.clone());
+                if !is_superseded {
+                    total_sections += 1;
+                    doc_ids_by_cat
+                        .entry(target_cat.to_string())
+                        .or_default()
+                        .insert(doc.id.clone());
+                    *section_count_by_cat
+                        .entry(target_cat.to_string())
+                        .or_insert(0) += 1;
+                    *chunk_count_by_cat
+                        .entry(target_cat.to_string())
+                        .or_insert(0) += approx_chunks;
+                    *token_count_by_cat
+                        .entry(target_cat.to_string())
+                        .or_insert(0) += sec_tokens;
+                    latest_by_cat
+                        .entry(target_cat.to_string())
+                        .and_modify(|prev| {
+                            if doc.content_updated_at > *prev {
+                                *prev = doc.content_updated_at.clone();
+                            }
+                        })
+                        .or_insert_with(|| doc.content_updated_at.clone());
+                }
 
                 items_by_cat
                     .entry(target_cat.to_string())
@@ -579,6 +623,12 @@ pub fn build_knowledge_profile(repos: &Repos, company_id: &str) -> AppResult<Val
                         "sourceAgentRole": source_agent_role,
                         "version": doc.version,
                         "updatedAt": doc.updated_at,
+                        "contentUpdatedAt": doc.content_updated_at,
+                        "isNewestInCategory": false,
+                        "isSuperseded": is_superseded,
+                        "supersededBy": superseded_by_ref,
+                        "supersededAt": doc.superseded_at,
+                        "supersedes": supersedes_list,
                         "isStale": is_stale,
                         "healthStatus": health_status,
                         "indexed": indexed,
@@ -606,24 +656,26 @@ pub fn build_knowledge_profile(repos: &Repos, company_id: &str) -> AppResult<Val
             let headings = extract_markdown_headings(raw_content);
             let excerpt = build_excerpt(raw_content, MAX_EXCERPT_CHARS);
 
-            doc_ids_by_cat
-                .entry(target_cat.to_string())
-                .or_default()
-                .insert(doc.id.clone());
-            *chunk_count_by_cat
-                .entry(target_cat.to_string())
-                .or_insert(0) += stats.chunk_count;
-            *token_count_by_cat
-                .entry(target_cat.to_string())
-                .or_insert(0) += stats.total_tokens;
-            latest_by_cat
-                .entry(target_cat.to_string())
-                .and_modify(|prev| {
-                    if doc.updated_at > *prev {
-                        *prev = doc.updated_at.clone();
-                    }
-                })
-                .or_insert_with(|| doc.updated_at.clone());
+            if !is_superseded {
+                doc_ids_by_cat
+                    .entry(target_cat.to_string())
+                    .or_default()
+                    .insert(doc.id.clone());
+                *chunk_count_by_cat
+                    .entry(target_cat.to_string())
+                    .or_insert(0) += stats.chunk_count;
+                *token_count_by_cat
+                    .entry(target_cat.to_string())
+                    .or_insert(0) += stats.total_tokens;
+                latest_by_cat
+                    .entry(target_cat.to_string())
+                    .and_modify(|prev| {
+                        if doc.content_updated_at > *prev {
+                            *prev = doc.content_updated_at.clone();
+                        }
+                    })
+                    .or_insert_with(|| doc.content_updated_at.clone());
+            }
 
             items_by_cat
                 .entry(target_cat.to_string())
@@ -646,6 +698,12 @@ pub fn build_knowledge_profile(repos: &Repos, company_id: &str) -> AppResult<Val
                     "sourceAgentRole": source_agent_role,
                     "version": doc.version,
                     "updatedAt": doc.updated_at,
+                    "contentUpdatedAt": doc.content_updated_at,
+                    "isNewestInCategory": false,
+                    "isSuperseded": is_superseded,
+                    "supersededBy": superseded_by_ref,
+                    "supersededAt": doc.superseded_at,
+                    "supersedes": supersedes_list,
                     "isStale": is_stale,
                     "healthStatus": health_status,
                     "indexed": indexed,
@@ -670,14 +728,52 @@ pub fn build_knowledge_profile(repos: &Repos, company_id: &str) -> AppResult<Val
     let mut categories_view: Vec<Value> = Vec::with_capacity(KB_CATEGORIES.len());
 
     for cat in KB_CATEGORIES {
-        let items = items_by_cat.remove(cat.code).unwrap_or_default();
+        let mut items = items_by_cat.remove(cat.code).unwrap_or_default();
+        let newest_ts = latest_by_cat.get(cat.code).cloned();
+
+        // Mark active items belonging to the freshest document in this category, and sort
+        // active items newest-content-first followed by superseded items.
+        for item in &mut items {
+            let is_sup = item
+                .get("isSuperseded")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let ts = item
+                .get("contentUpdatedAt")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !is_sup
+                && newest_ts
+                    .as_deref()
+                    .map(|n| !n.is_empty() && n == ts)
+                    .unwrap_or(false)
+            {
+                if let Some(obj) = item.as_object_mut() {
+                    obj.insert("isNewestInCategory".into(), json!(true));
+                }
+            }
+        }
+        items.sort_by(|a, b| {
+            let a_sup = a.get("isSuperseded").and_then(Value::as_bool).unwrap_or(false);
+            let b_sup = b.get("isSuperseded").and_then(Value::as_bool).unwrap_or(false);
+            let a_ts = a.get("contentUpdatedAt").and_then(Value::as_str).unwrap_or("");
+            let b_ts = b.get("contentUpdatedAt").and_then(Value::as_str).unwrap_or("");
+            a_sup.cmp(&b_sup).then_with(|| b_ts.cmp(a_ts))
+        });
+
+        let active_item_count = items
+            .iter()
+            .filter(|it| !it.get("isSuperseded").and_then(Value::as_bool).unwrap_or(false))
+            .count();
+        let superseded_item_count = items.len().saturating_sub(active_item_count);
         let searchable_items = items
             .iter()
             .filter(|it| {
-                matches!(
-                    it.get("healthStatus").and_then(Value::as_str),
-                    Some("ready" | "keyword_only")
-                )
+                !it.get("isSuperseded").and_then(Value::as_bool).unwrap_or(false)
+                    && matches!(
+                        it.get("healthStatus").and_then(Value::as_str),
+                        Some("ready" | "keyword_only")
+                    )
             })
             .count();
         let tokens = token_count_by_cat.get(cat.code).copied().unwrap_or(0);
@@ -704,7 +800,8 @@ pub fn build_knowledge_profile(repos: &Repos, company_id: &str) -> AppResult<Val
             "label": cat.label,
             "description": cat.description,
             "status": status,
-            "itemCount": items.len(),
+            "itemCount": active_item_count,
+            "supersededCount": superseded_item_count,
             "documentCount": doc_ids_by_cat.get(cat.code).map(HashSet::len).unwrap_or(0),
             "sectionCount": section_count_by_cat.get(cat.code).copied().unwrap_or(0),
             "chunkCount": chunk_count_by_cat.get(cat.code).copied().unwrap_or(0),
@@ -780,6 +877,7 @@ pub fn build_knowledge_profile(repos: &Repos, company_id: &str) -> AppResult<Val
             "processingDocuments": processing_docs,
             "failedDocuments": failed_docs,
             "staleDocuments": stale_docs,
+            "supersededDocuments": superseded_docs,
             "productImageCount": product_images.len(),
             "productImageReadyCount": product_image_ready_count,
             "coveredCategories": covered_categories,
@@ -817,9 +915,13 @@ pub async fn generate_knowledge_digest(
         .knowledge
         .list_all_sections_for_company(company_id)?;
 
-    let readable_docs: Vec<&KbDocumentRecord> = docs
+    let mut readable_docs: Vec<&KbDocumentRecord> = docs
         .iter()
         .filter(|d| {
+            // Exclude superseded documents so the AI digest reflects only active current knowledge.
+            if d.superseded_by.is_some() {
+                return false;
+            }
             let is_image = d
                 .mime_type
                 .as_deref()
@@ -842,6 +944,7 @@ pub async fn generate_knowledge_digest(
             }
         })
         .collect();
+    readable_docs.sort_by(|a, b| b.content_updated_at.cmp(&a.content_updated_at));
 
     if readable_docs.is_empty() {
         return Err(AppError::validation(
@@ -902,7 +1005,7 @@ pub async fn generate_knowledge_digest(
             - `status`: \"rich\" | \"partial\" | \"empty\"\n\
             - `headline`: 1 clear sentence summarizing what is currently known in this category (or stating it is empty).\n\
             - `keyFacts`: Up to 6 concrete, verified facts currently stored in this category, each with `fact` and exact `sourcePath` copied verbatim from the input.\n\
-         3. `conflicts`: Up to 6 genuine contradictions or outdated-vs-newer mismatches between documents (e.g., conflicting pricing, KPI targets, product specs, positioning). Return an empty array `[]` if no real conflict exists.\n\
+         3. `conflicts`: Up to 6 genuine contradictions or outdated-vs-newer mismatches between active documents (e.g., conflicting pricing, KPI targets, product specs, positioning). When two documents conflict, treat the one with the more recent `updated` timestamp as the current truth for `keyFacts` and flag the older conflicting document in `conflicts`. Return an empty array `[]` if no real conflict exists.\n\
          4. `gaps`: Up to 6 highest-priority missing knowledge items managers should add so AI marketing agents work accurately.\n\n\
          Return ONLY a single JSON object (no prose before or after) matching:\n\
          {{\n\
@@ -1012,13 +1115,18 @@ pub async fn generate_knowledge_digest(
     );
 
     let mut path_to_doc_id: HashMap<String, String> = HashMap::new();
-    for d in &docs {
+    for d in &readable_docs {
         path_to_doc_id.insert(d.path.clone(), d.id.clone());
         if let Some(ref orig) = d.original_name {
             path_to_doc_id
                 .entry(orig.clone())
                 .or_insert_with(|| d.id.clone());
         }
+    }
+    for d in &docs {
+        path_to_doc_id
+            .entry(d.path.clone())
+            .or_insert_with(|| d.id.clone());
     }
 
     let parsed = parse_digest_response(&resp.text, &path_to_doc_id)?;
@@ -1195,7 +1303,7 @@ fn build_digest_context_payload(
                 }
                 per_category.entry(cat).or_default().push(format!(
                     "### [path: {}] {} — Section: {} (updated: {}, source: {})\n{}\n",
-                    doc.path, doc.title, sec.title, doc.updated_at, doc.source, snippet
+                    doc.path, doc.title, sec.title, doc.content_updated_at, doc.source, snippet
                 ));
             }
         } else {
@@ -1207,7 +1315,7 @@ fn build_digest_context_payload(
             let snippet = truncate_str(content, 2_800);
             per_category.entry(cat).or_default().push(format!(
                 "### [path: {}] {} (updated: {}, source: {})\n{}\n",
-                doc.path, doc.title, doc.updated_at, doc.source, snippet
+                doc.path, doc.title, doc.content_updated_at, doc.source, snippet
             ));
         }
     }

@@ -370,6 +370,13 @@ pub fn knowledge_doc_view(
     obj.insert("version".into(), json!(doc.version));
     obj.insert("source".into(), json!(doc.source));
     obj.insert("updatedAt".into(), json!(doc.updated_at));
+    obj.insert("contentUpdatedAt".into(), json!(doc.content_updated_at));
+    if doc.superseded_by.is_some() {
+        obj.insert("supersededBy".into(), json!(doc.superseded_by));
+    }
+    if doc.superseded_at.is_some() {
+        obj.insert("supersededAt".into(), json!(doc.superseded_at));
+    }
     obj.insert("indexed".into(), json!(indexed));
     obj.insert("content".into(), json!(content));
     obj.insert("categories".into(), json!(categories));
