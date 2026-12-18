@@ -20,6 +20,7 @@ export function Dialog({
   children,
   footer,
   wide = false,
+  dialogClassName,
 }: {
   open: boolean
   title: string
@@ -30,6 +31,8 @@ export function Dialog({
   footer?: ReactNode
   /** Expands dialog width for wider tables or long lists. */
   wide?: boolean
+  /** Optional modifier class appended to the `<dialog>` element (e.g. drawer layout). */
+  dialogClassName?: string
 }): ReactNode {
   const { t } = useI18n()
   const ref = useRef<HTMLDialogElement>(null)
@@ -58,10 +61,12 @@ export function Dialog({
     }
   }, [open])
 
+  const classes = [wide ? 'ht ht--rong' : 'ht', dialogClassName].filter(Boolean).join(' ')
+
   return (
     <dialog
       ref={ref}
-      className={wide ? 'ht ht--rong' : 'ht'}
+      className={classes}
       aria-labelledby={titleId}
       // Native `close` fires for `Esc`, close button, and backdrop clicks alike.
       onClose={onClose}
@@ -82,7 +87,9 @@ export function Dialog({
             aria-label={t('common.close')}
             title={t('common.close')}
           >
-            ×
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
           </button>
         </header>
 

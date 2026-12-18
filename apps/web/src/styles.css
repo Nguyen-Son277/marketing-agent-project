@@ -12,22 +12,6 @@
  * `[data-theme='dark']` bên dưới; màu viết thẳng trong quy tắc sẽ không đổi theo theme và
  * trở thành mảng trắng chói hoặc chữ tối trên nền tối.
  */
-.notification-toast { margin: 0 0 0 auto; top: auto; left: auto; position: fixed; z-index: 100; bottom: 24px; right: 24px; max-width: min(420px, calc(100vw - 48px)); padding: 16px; border: 1px solid var(--mau-vien); border-radius: 8px; background: var(--mau-be-mat); color: var(--mau-chu); box-shadow: 0 4px 20px var(--mau-lop-phu); display: flex; align-items: center; gap: 16px; overflow-wrap: anywhere; }
-.notification-bell { position: relative; display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border: 1px solid var(--mau-vien); border-radius: 8px; background: var(--mau-be-mat); color: var(--mau-chu); cursor: pointer; }
-.notification-badge { position: absolute; top: -4px; right: -5px; min-width: 20px; padding: 1px 4px; border-radius: 12px; font-size: 11px; background: var(--mau-nut-nguy-hiem-nen); color: var(--mau-chu-tren-nguy-hiem); }
-.notification-toolbar, .notification-actions, .notification-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.notification-toolbar { justify-content: space-between; margin-bottom: 16px; }
-.notification-list { list-style: none; padding: 0; margin: 16px 0; }
-.notification-item { padding: 16px; margin-bottom: 8px; border: 1px solid var(--mau-vien); border-radius: 8px; overflow-wrap: anywhere; }
-.notification-item--unread { border-inline-start: 4px solid var(--mau-chinh); background: var(--mau-chinh-nhat); }
-.notification-meta { color: var(--mau-chu-mo); font-size: 12px; }
-.notification-item h3 { font-size: 16px; margin: 8px 0; }
-.notification-item p { margin: 8px 0 12px; white-space: pre-wrap; }
-.notification-preferences { margin: 24px 0 16px; padding: 16px; border: 1px solid var(--mau-vien); border-radius: 8px; }
-.notification-preferences label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
-.notification-preferences input { width: 18px; height: 18px; }
-.notification-browser p { color: var(--mau-chu-mo); }
-.notification-bell:focus-visible, .notification-item a:focus-visible { outline: 3px solid var(--mau-chinh); outline-offset: 3px; }
 
 :root {
   --mau-chinh: #1b5e4a;
@@ -85,6 +69,15 @@
   --ban-kinh-nho: 6px;
   --bong: 0 1px 2px rgb(16 24 40 / 6%), 0 1px 3px rgb(16 24 40 / 8%);
   --bong-lon: 0 8px 24px rgb(16 24 40 / 10%);
+  --bong-hop-thoai: 0 24px 60px -12px rgb(15 23 20 / 26%), 0 8px 20px -6px rgb(15 23 20 / 12%);
+  --bong-toast: 0 18px 42px -12px rgb(15 23 20 / 26%), 0 6px 16px -4px rgb(15 23 20 / 12%);
+  --bong-toast-hover: 0 22px 48px -10px rgb(15 23 20 / 32%), 0 8px 20px -4px rgb(15 23 20 / 16%);
+  --bong-toast-xep: 0 18px 42px -12px rgb(15 23 20 / 26%), 0 6px 16px -4px rgb(15 23 20 / 12%), 0 8px 0 -4px var(--mau-be-mat), 0 8px 0 -3px var(--mau-vien);
+  --bong-badge: 0 2px 6px rgb(192 57 43 / 38%);
+  --bong-notif-hover: 0 8px 20px -10px rgb(15 23 20 / 16%);
+  --bong-thumb: 0 1px 3px rgb(0 0 0 / 28%);
+  --mau-dem-chip: rgb(0 0 0 / 10%);
+  --mau-dem-chip-active: rgb(255 255 255 / 22%);
   --khoang: 16px;
   --khoang-lon: 24px;
   --font: 'Be Vietnam Pro', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -141,6 +134,15 @@
   /* Bóng phải đậm hơn ở nền tối, nếu không thẻ trông như dán phẳng lên trang. */
   --bong: 0 1px 2px rgb(0 0 0 / 45%), 0 1px 3px rgb(0 0 0 / 35%);
   --bong-lon: 0 8px 24px rgb(0 0 0 / 50%);
+  --bong-hop-thoai: 0 28px 68px -12px rgb(0 0 0 / 68%), 0 8px 24px -6px rgb(0 0 0 / 48%);
+  --bong-toast: 0 22px 48px -10px rgb(0 0 0 / 68%), 0 6px 18px -4px rgb(0 0 0 / 45%);
+  --bong-toast-hover: 0 26px 56px -10px rgb(0 0 0 / 78%), 0 8px 22px -4px rgb(0 0 0 / 55%);
+  --bong-toast-xep: 0 22px 48px -10px rgb(0 0 0 / 68%), 0 6px 18px -4px rgb(0 0 0 / 45%), 0 8px 0 -4px var(--mau-be-mat), 0 8px 0 -3px var(--mau-vien);
+  --bong-badge: 0 2px 8px rgb(0 0 0 / 55%);
+  --bong-notif-hover: 0 10px 24px -8px rgb(0 0 0 / 50%);
+  --bong-thumb: 0 1px 3px rgb(0 0 0 / 48%);
+  --mau-dem-chip: rgb(255 255 255 / 12%);
+  --mau-dem-chip-active: rgb(6 32 24 / 22%);
 }
 
 /* `color-scheme` cho trình duyệt vẽ đúng ô ngày/giờ, select và thanh cuộn. */
@@ -774,10 +776,12 @@ a {
 }
 
 .thong-bao {
-  padding: 10px 14px;
-  border-radius: var(--ban-kinh-nho);
+  padding: 11px 14px;
+  border-radius: 8px;
   border: 1px solid transparent;
   font-size: 14px;
+  line-height: 1.5;
+  animation: notif-fade-in 180ms ease-out both;
 }
 
 .thong-bao--loi {
@@ -1655,10 +1659,17 @@ a {
   max-width: none;
   max-height: none;
   color: var(--mau-chu);
+  overflow: visible;
 }
 
 .ht::backdrop {
   background: var(--mau-lop-phu);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.ht[open]::backdrop {
+  animation: ht-backdrop-in 220ms ease-out both;
 }
 
 .ht__hop {
@@ -1671,9 +1682,13 @@ a {
   width: min(92vw, 34rem);
   background: var(--mau-be-mat);
   border: 1px solid var(--mau-vien);
-  border-radius: var(--ban-kinh);
-  box-shadow: var(--bong-lon);
+  border-radius: 14px;
+  box-shadow: var(--bong-hop-thoai);
   overflow: hidden;
+}
+
+.ht[open] .ht__hop {
+  animation: ht-dialog-in 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .ht--rong .ht__hop {
@@ -1698,30 +1713,63 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 15px 18px;
   border-bottom: 1px solid var(--mau-vien);
+  background: var(--mau-be-mat);
 }
 
 .ht__tieu-de {
   margin: 0;
   font-size: 16px;
   font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .ht__dong {
-  border: 0;
-  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  background: transparent;
   cursor: pointer;
-  font-size: 22px;
   line-height: 1;
-  padding: 2px 8px;
-  border-radius: var(--ban-kinh-nho);
+  padding: 0;
+  border-radius: 8px;
   color: var(--mau-chu-mo);
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 150ms ease;
 }
 
 .ht__dong:hover {
-  background: var(--mau-phu);
-  color: var(--mau-chu-tren-phu);
+  background: var(--mau-nen-phu);
+  border-color: var(--mau-vien);
+  color: var(--mau-chu);
+}
+
+.ht__dong:active {
+  transform: scale(0.94);
+}
+
+.ht__dong:focus-visible {
+  outline: 2px solid var(--mau-chinh);
+  outline-offset: 2px;
+}
+
+@keyframes ht-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ht-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
 }
 
 /* Thân hộp thoại là vùng cuộn: với danh sách dài (hàng trăm model) thì cuộn ở đây chứ
@@ -3421,6 +3469,1175 @@ a {
   .ideas__filters,
   .ideas__meta-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ============================================================================
+   Notification System: Bell, Floating Toast & Notification Center Drawer
+   ============================================================================ */
+
+/* --- Bell button in header -------------------------------------------------- */
+
+.notification-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--mau-vien);
+  border-radius: 10px;
+  background: var(--mau-be-mat);
+  color: var(--mau-chu);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 180ms ease,
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.notification-bell:hover {
+  background: var(--mau-chinh-nhat);
+  border-color: var(--mau-vien-thong-tin);
+  color: var(--mau-chinh);
+  box-shadow: var(--bong);
+  transform: translateY(-1px);
+}
+
+.notification-bell:active {
+  transform: translateY(0) scale(0.95);
+}
+
+.notification-bell--open {
+  background: var(--mau-chinh-nhat);
+  border-color: var(--mau-chinh);
+  color: var(--mau-chinh);
+}
+
+.notification-bell__icon {
+  display: block;
+  transform-origin: 50% 4px;
+  transition: transform 180ms ease;
+}
+
+.notification-bell:hover .notification-bell__icon {
+  transform: rotate(-8deg);
+}
+
+.notification-bell--ringing .notification-bell__icon {
+  animation: notif-bell-ring 720ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.notification-badge {
+  position: absolute;
+  top: -5px;
+  right: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 2px solid var(--mau-be-mat);
+  background: var(--mau-nut-nguy-hiem-nen);
+  color: var(--mau-chu-tren-nguy-hiem);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--bong-badge);
+  animation: notif-badge-pop 280ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  pointer-events: none;
+}
+
+.notification-bell--has-unread .notification-badge::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  border: 2px solid var(--mau-nut-nguy-hiem-nen);
+  opacity: 0;
+  animation: notif-badge-pulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.notification-bell:focus-visible,
+.notification-item a:focus-visible,
+.notification-tab:focus-visible,
+.notification-filter:focus-visible,
+.notification-toast__action:focus-visible,
+.notification-toast__close:focus-visible {
+  outline: 2px solid var(--mau-chinh);
+  outline-offset: 2px;
+}
+
+/* --- Floating Toast (top-layer manual popover) ------------------------------ */
+
+.notification-toast {
+  --toast-accent: var(--mau-chinh);
+  --toast-soft: var(--mau-chinh-nhat);
+  --toast-border: var(--mau-vien-thong-tin);
+  --toast-fg: var(--mau-chinh-dam);
+
+  position: fixed;
+  inset: auto 24px 24px auto;
+  margin: 0;
+  z-index: 120;
+  width: min(410px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  padding: 14px 14px 16px 16px;
+  border: 1px solid var(--toast-border);
+  border-radius: 14px;
+  background: var(--mau-be-mat);
+  background: color-mix(in srgb, var(--mau-be-mat) 94%, transparent);
+  backdrop-filter: blur(16px) saturate(1.25);
+  -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  color: var(--mau-chu);
+  box-shadow: var(--bong-toast);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  animation: notif-toast-in 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.notification-toast:hover {
+  box-shadow: var(--bong-toast-hover);
+}
+
+.notification-toast--stacked {
+  box-shadow: var(--bong-toast-xep);
+}
+
+.notification-toast--exiting {
+  animation: notif-toast-out 210ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+.notification-toast--success {
+  --toast-accent: var(--mau-thanh-cong);
+  --toast-soft: var(--mau-thanh-cong-nen);
+  --toast-border: var(--mau-vien-thanh-cong);
+  --toast-fg: var(--mau-chu-thanh-cong);
+}
+
+.notification-toast--warning {
+  --toast-accent: var(--mau-canh-bao);
+  --toast-soft: var(--mau-canh-bao-nen);
+  --toast-border: var(--mau-vien-canh-bao);
+  --toast-fg: var(--mau-chu-canh-bao);
+}
+
+.notification-toast--error {
+  --toast-accent: var(--mau-loi);
+  --toast-soft: var(--mau-loi-nen);
+  --toast-border: var(--mau-vien-loi);
+  --toast-fg: var(--mau-chu-loi);
+}
+
+.notification-toast__accent {
+  position: absolute;
+  top: 10px;
+  bottom: 12px;
+  left: 0;
+  width: 3.5px;
+  border-radius: 0 4px 4px 0;
+  background: var(--toast-accent);
+}
+
+.notification-toast__icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--toast-soft);
+  border: 1px solid var(--toast-border);
+  color: var(--toast-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.notification-toast__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.notification-toast__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.notification-toast__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--toast-soft);
+  color: var(--toast-fg);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+.notification-toast__queue {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mau-chu-mo);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--mau-nen-phu);
+  font-variant-numeric: tabular-nums;
+}
+
+.notification-toast__title {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.38;
+  color: var(--mau-chu);
+  letter-spacing: -0.01em;
+}
+
+.notification-toast__text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--mau-chu-mo);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.notification-toast__actions {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.notification-toast__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--toast-border);
+  background: var(--toast-soft);
+  color: var(--toast-fg);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 150ms ease, transform 150ms ease, background-color 150ms ease;
+}
+
+.notification-toast__action:hover {
+  filter: brightness(0.96);
+}
+
+:root[data-theme='dark'] .notification-toast__action:hover {
+  filter: brightness(1.12);
+}
+
+.notification-toast__action svg {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.notification-toast__action:hover svg {
+  transform: translateX(3px);
+}
+
+.notification-toast__close {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mau-chu-mo);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.notification-toast__close:hover {
+  background: var(--mau-nen-phu);
+  border-color: var(--mau-vien);
+  color: var(--mau-chu);
+}
+
+.notification-toast__close:active {
+  transform: scale(0.92);
+}
+
+.notification-toast__progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: color-mix(in srgb, var(--toast-accent) 16%, transparent);
+  overflow: hidden;
+}
+
+.notification-toast__progress-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--toast-accent);
+  transform-origin: left center;
+  animation: notif-toast-progress var(--toast-duration, 8000ms) linear forwards;
+}
+
+.notification-toast:hover .notification-toast__progress-fill,
+.notification-toast:focus-within .notification-toast__progress-fill,
+.notification-toast--paused .notification-toast__progress-fill {
+  animation-play-state: paused;
+}
+
+/* --- Notification Center Right-Side Drawer ---------------------------------- */
+
+.ht--notifications {
+  inset: 0;
+  margin: 12px 12px 12px auto;
+  height: calc(100vh - 24px);
+  height: calc(100dvh - 24px);
+  width: min(468px, calc(100vw - 24px));
+}
+
+.ht--notifications .ht__hop {
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  border-radius: 16px;
+}
+
+.ht--notifications[open] .ht__hop {
+  animation: notif-drawer-in 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ht--notifications .ht__dau {
+  padding: 16px 18px;
+  background: var(--mau-be-mat);
+}
+
+.ht--notifications .ht__than {
+  padding: 14px 16px 20px;
+  background: var(--mau-nen);
+}
+
+.notification-center {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* --- Segmented Tabs (Inbox / Settings) -------------------------------------- */
+
+.notification-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 11px;
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-nen-phu);
+}
+
+.notification-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--mau-chu-mo);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.notification-tab:hover:not(.notification-tab--active) {
+  color: var(--mau-chu);
+}
+
+.notification-tab--active {
+  background: var(--mau-be-mat);
+  border-color: var(--mau-vien);
+  color: var(--mau-chu);
+  box-shadow: var(--bong);
+}
+
+.notification-tab__pill {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--mau-chinh);
+  color: var(--mau-chu-tren-chinh);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.notification-panel {
+  animation: notif-panel-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* --- Toolbar & Filters ------------------------------------------------------ */
+
+.notification-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.notification-toolbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.notification-unread-status {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mau-chu-mo);
+  font-variant-numeric: tabular-nums;
+}
+
+.notification-filters {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-be-mat);
+}
+
+.notification-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mau-chu-mo);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.notification-filter:hover:not(.notification-filter--active) {
+  color: var(--mau-chu);
+}
+
+.notification-filter--active {
+  background: var(--mau-chinh);
+  color: var(--mau-chu-tren-chinh);
+}
+
+.notification-filter__count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--mau-dem-chip);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.notification-filter--active .notification-filter__count {
+  background: var(--mau-dem-chip-active);
+}
+
+.notification-readall {
+  font-size: 12px;
+  padding: 5px 10px;
+}
+
+.notification-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.notification-error__text {
+  margin: 0;
+  flex: 1;
+  min-width: 180px;
+}
+
+/* --- Skeleton Loader & Empty State ------------------------------------------ */
+
+.notification-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.notification-skeletons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notification-skeleton {
+  display: flex;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-be-mat);
+}
+
+.notification-skeleton__avatar,
+.notification-skeleton__line {
+  background: linear-gradient(
+    90deg,
+    var(--mau-nen-phu) 0%,
+    var(--mau-vien) 50%,
+    var(--mau-nen-phu) 100%
+  );
+  background-size: 200% 100%;
+  animation: notif-shimmer 1.3s ease-in-out infinite;
+}
+
+.notification-skeleton__avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.notification-skeleton__lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notification-skeleton__line {
+  height: 11px;
+  border-radius: 6px;
+  width: 100%;
+}
+
+.notification-skeleton__line--short {
+  width: 36%;
+  height: 10px;
+}
+
+.notification-skeleton__line--title {
+  width: 72%;
+  height: 13px;
+}
+
+.notification-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 40px 20px;
+  border-radius: 14px;
+  border: 1px dashed var(--mau-vien);
+  background: var(--mau-be-mat);
+}
+
+.notification-empty__halo {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--mau-chinh-nhat);
+  border: 1px solid var(--mau-vien-thong-tin);
+  color: var(--mau-chinh);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.notification-empty__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--mau-chu);
+}
+
+.notification-empty__hint {
+  margin: 0;
+  max-width: 310px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--mau-chu-mo);
+}
+
+/* --- Notification Cards ----------------------------------------------------- */
+
+.notification-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notification-item {
+  --item-accent: var(--mau-chinh);
+  --item-soft: var(--mau-chinh-nhat);
+  --item-border: var(--mau-vien-thong-tin);
+  --item-fg: var(--mau-chinh-dam);
+
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--mau-vien);
+  background: var(--mau-be-mat);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  box-shadow: var(--bong);
+  animation: notif-item-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--item-index, 0) * 28ms);
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms ease,
+    box-shadow 180ms ease,
+    background-color 180ms ease;
+}
+
+.notification-item:hover {
+  transform: translateY(-1px);
+  border-color: var(--item-border);
+  box-shadow: var(--bong-notif-hover);
+}
+
+.notification-item--warning {
+  --item-accent: var(--mau-canh-bao);
+  --item-soft: var(--mau-canh-bao-nen);
+  --item-border: var(--mau-vien-canh-bao);
+  --item-fg: var(--mau-chu-canh-bao);
+}
+
+.notification-item--error {
+  --item-accent: var(--mau-loi);
+  --item-soft: var(--mau-loi-nen);
+  --item-border: var(--mau-vien-loi);
+  --item-fg: var(--mau-chu-loi);
+}
+
+.notification-item--unread {
+  border-color: var(--item-border);
+  background: color-mix(in srgb, var(--item-soft) 36%, var(--mau-be-mat));
+}
+
+.notification-item--unread::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--item-accent);
+}
+
+.notification-item--read {
+  opacity: 0.9;
+}
+
+.notification-item--read:hover {
+  opacity: 1;
+}
+
+.notification-item__icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--item-soft);
+  border: 1px solid var(--item-border);
+  color: var(--item-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.notification-item__content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.notification-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--mau-chu-mo);
+}
+
+.notification-severity {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--item-soft);
+  color: var(--item-fg);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.notification-state {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mau-chu-mo);
+}
+
+.notification-state--unread {
+  color: var(--item-accent);
+}
+
+.notification-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--item-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--item-accent) 22%, transparent);
+}
+
+.notification-item__title {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.38;
+  color: var(--mau-chu);
+  letter-spacing: -0.01em;
+}
+
+.notification-item__body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.52;
+  color: var(--mau-chu-mo);
+  white-space: pre-wrap;
+}
+
+.notification-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.notification-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--item-border);
+  background: var(--item-soft);
+  color: var(--item-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: filter 150ms ease, transform 150ms ease;
+}
+
+.notification-link:hover {
+  text-decoration: none;
+  filter: brightness(0.96);
+}
+
+:root[data-theme='dark'] .notification-link:hover {
+  filter: brightness(1.12);
+}
+
+.notification-link svg {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.notification-link:hover svg {
+  transform: translateX(3px);
+}
+
+.notification-mark-read {
+  font-size: 12.5px;
+}
+
+.notification-load-more {
+  margin-top: 12px;
+}
+
+/* --- Settings Tab: Toggle Switches & Browser Push Card ---------------------- */
+
+.notification-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.notification-preferences,
+.notification-browser {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--mau-vien);
+  border-radius: 14px;
+  background: var(--mau-be-mat);
+  box-shadow: var(--bong);
+}
+
+.notification-section-title {
+  margin: 0 0 6px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--mau-chu);
+  letter-spacing: -0.01em;
+}
+
+.notification-preferences > legend.notification-section-title {
+  float: left;
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.notification-switch-list {
+  clear: both;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.notification-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 10px;
+  margin: 0 -10px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 150ms ease;
+}
+
+.notification-switch:hover {
+  background: var(--mau-hover);
+}
+
+.notification-switch__label {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--mau-chu);
+}
+
+.notification-switch__control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.notification-switch__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.notification-switch__track {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--mau-vien);
+  transition: background-color 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 160ms ease;
+}
+
+.notification-switch__thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--mau-be-mat);
+  box-shadow: var(--bong-thumb);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease;
+}
+
+:root[data-theme='dark'] .notification-switch__thumb {
+  background: var(--mau-chu);
+}
+
+.notification-switch__input:checked + .notification-switch__track {
+  background: var(--mau-chinh);
+}
+
+.notification-switch__input:checked + .notification-switch__track .notification-switch__thumb {
+  transform: translateX(18px);
+  background: var(--mau-chu-tren-chinh);
+}
+
+.notification-switch__input:focus-visible + .notification-switch__track {
+  outline: 2px solid var(--mau-chinh);
+  outline-offset: 2px;
+}
+
+.notification-switch__input:disabled + .notification-switch__track {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.notification-browser__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.notification-browser__icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--mau-chinh-nhat);
+  border: 1px solid var(--mau-vien-thong-tin);
+  color: var(--mau-chinh);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.notification-browser__help {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--mau-chu-mo);
+}
+
+.notification-browser__footer {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.notification-browser__note {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--mau-nen-phu);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--mau-chu-mo);
+}
+
+.notification-browser__note--warn {
+  background: var(--mau-canh-bao-nen);
+  color: var(--mau-chu-canh-bao);
+  border: 1px solid var(--mau-vien-canh-bao);
+}
+
+/* --- Keyframes & Reduced Motion --------------------------------------------- */
+
+@keyframes notif-fade-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes notif-bell-ring {
+  0%, 100% { transform: rotate(0deg); }
+  14% { transform: rotate(15deg); }
+  28% { transform: rotate(-13deg); }
+  42% { transform: rotate(10deg); }
+  56% { transform: rotate(-7deg); }
+  72% { transform: rotate(4deg); }
+  86% { transform: rotate(-2deg); }
+}
+
+@keyframes notif-badge-pop {
+  from { opacity: 0; transform: scale(0.5); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes notif-badge-pulse {
+  0% { opacity: 0.65; transform: scale(1); }
+  75%, 100% { opacity: 0; transform: scale(1.75); }
+}
+
+@keyframes notif-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(20px, 12px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes notif-toast-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(28px, 4px, 0) scale(0.96);
+  }
+}
+
+@keyframes notif-toast-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@keyframes notif-drawer-in {
+  from {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes notif-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes notif-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes notif-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@media (max-width: 600px) {
+  .notification-toast {
+    inset: auto 12px 12px 12px;
+    width: auto;
+    max-width: none;
+  }
+
+  .ht--notifications {
+    margin: 8px;
+    width: calc(100vw - 16px);
+    height: calc(100vh - 16px);
+    height: calc(100dvh - 16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ht[open]::backdrop,
+  .ht[open] .ht__hop,
+  .ht--notifications[open] .ht__hop,
+  .thong-bao,
+  .notification-toast,
+  .notification-toast--exiting,
+  .notification-toast__progress-fill,
+  .notification-bell--ringing .notification-bell__icon,
+  .notification-badge,
+  .notification-bell--has-unread .notification-badge::after,
+  .notification-panel,
+  .notification-item,
+  .notification-skeleton__avatar,
+  .notification-skeleton__line {
+    animation: none !important;
+  }
+
+  .notification-bell,
+  .notification-bell__icon,
+  .notification-toast,
+  .notification-toast__action,
+  .notification-toast__action svg,
+  .notification-toast__close,
+  .notification-item,
+  .notification-link,
+  .notification-link svg,
+  .notification-tab,
+  .notification-filter,
+  .notification-switch,
+  .notification-switch__track,
+  .notification-switch__thumb,
+  .ht__dong {
+    transition: none !important;
   }
 }
 
