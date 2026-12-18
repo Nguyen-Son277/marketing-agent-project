@@ -24,6 +24,7 @@ import { en_chat } from './en/chat.ts'
 import { en_tasks } from './en/tasks.ts'
 import { en_team } from './en/team.ts'
 import { en_knowledge } from './en/knowledge.ts'
+import { en_knowledgeProfile } from './en/knowledge-profile.ts'
 import { en_settings } from './en/settings.ts'
 import { en_costs } from './en/costs.ts'
 import { en_diagram } from './en/diagram.ts'
@@ -44,6 +45,7 @@ export const en = {
   ...en_gsc,
   ...en_emailInbox,
   ...en_ideas,
+  ...en_knowledgeProfile,
   'nav.wordpress': 'WordPress',
 
   ...en_socialBrowser,
@@ -107,6 +109,7 @@ export const en = {
   'nav.expand': 'Expand navigation bar',
   'nav.team': 'Agent team',
   'nav.skills': 'Skill manager',
+  'nav.knowledgeProfile': 'Knowledge profile',
   'nav.knowledge': 'Knowledge base',
   'nav.settings': 'Settings',
   'nav.costs': 'Costs',

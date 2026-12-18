@@ -7,6 +7,7 @@ import { vi_chat } from './vi/chat.ts'
 import { vi_tasks } from './vi/tasks.ts'
 import { vi_team } from './vi/team.ts'
 import { vi_knowledge } from './vi/knowledge.ts'
+import { vi_knowledgeProfile } from './vi/knowledge-profile.ts'
 import { vi_settings } from './vi/settings.ts'
 import { vi_costs } from './vi/costs.ts'
 import { vi_diagram } from './vi/diagram.ts'
@@ -45,6 +46,7 @@ export const vi = {
   ...vi_gsc,
   ...vi_emailInbox,
   ...vi_ideas,
+  ...vi_knowledgeProfile,
   'nav.wordpress': 'WordPress',
 
   ...vi_socialBrowser,
@@ -108,6 +110,7 @@ export const vi = {
   'nav.expand': 'Mở rộng thanh điều hướng',
   'nav.team': 'Đội agent',
   'nav.skills': 'Quản lý kỹ năng',
+  'nav.knowledgeProfile': 'Hồ sơ kiến thức',
   'nav.knowledge': 'Kho kiến thức',
   'nav.settings': 'Cài đặt',
   'nav.costs': 'Chi phí',

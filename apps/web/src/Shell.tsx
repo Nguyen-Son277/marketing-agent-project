@@ -21,6 +21,7 @@ import { TasksScreen } from './screens/TasksScreen.tsx'
 import { AgentTeamScreen } from './screens/AgentTeamScreen.tsx'
 import { Skills } from './screens/Skills.tsx'
 import { KnowledgeBaseScreen } from './screens/KnowledgeBaseScreen.tsx'
+import { KnowledgeProfileScreen } from './screens/KnowledgeProfileScreen.tsx'
 import { SettingsScreen } from './screens/SettingsScreen.tsx'
 import { MyCompaniesScreen } from './screens/MyCompaniesScreen.tsx'
 import { CostsScreen } from './screens/CostsScreen.tsx'
@@ -52,6 +53,7 @@ export const ROUTES = [
   { id: 'campaign-loop', label: 'campaign.nav', group: 'nav.group.channels', icon: '🚀' },
   { id: 'hop-thu-email', label: 'nav.emailInbox', group: 'nav.group.channels', icon: '📥' },
   { id: 'trinh-duyet-xa-hoi', label: 'nav.socialBrowser', group: 'nav.group.channels', icon: '🌐' },
+  { id: 'ho-so-kien-thuc', label: 'nav.knowledgeProfile', group: 'nav.group.brain', icon: '🧠' },
   { id: 'kho-kien-thuc', label: 'nav.knowledge', group: 'nav.group.brain', icon: '📚' },
   { id: 'doi-agent', label: 'nav.team', group: 'nav.group.brain', icon: '🎯' },
   { id: 'ky-nang', label: 'nav.skills', group: 'nav.group.brain', icon: '🧩' },
@@ -213,6 +215,8 @@ export function Shell(): ReactNode {
         return <Skills key={companyId} companyId={companyId} />
       case 'doi-agent':
         return <AgentTeamScreen companyId={companyId} onNavigate={navigate} />
+      case 'ho-so-kien-thuc':
+        return <KnowledgeProfileScreen key={companyId} companyId={companyId} onNavigate={navigate} />
       case 'kho-kien-thuc':
         return <KnowledgeBaseScreen companyId={companyId} />
       case 'cong-ty':

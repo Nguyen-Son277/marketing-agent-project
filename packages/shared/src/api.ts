@@ -366,6 +366,215 @@ export interface ReindexResponse {
   readonly errors: readonly string[]
 }
 
+export type KnowledgeSourceKind = 'upload' | 'manual' | 'agent' | 'seed'
+
+export type KnowledgeHealthStatus = 'ready' | 'keyword_only' | 'processing' | 'failed' | 'empty'
+
+export type KnowledgeCoverageLevel = 'rich' | 'partial' | 'empty'
+
+export interface KnowledgeAgentRefView {
+  readonly role: string
+  readonly displayName: string
+}
+
+export interface KnowledgeProfileAgentView {
+  readonly role: string
+  readonly displayName: string
+  readonly enabled: boolean
+  readonly knowledgeRead: readonly string[]
+  readonly knowledgeWrite: readonly string[]
+}
+
+export interface KnowledgeProfileItemView {
+  readonly id: string
+  readonly kind: 'document' | 'section'
+  readonly documentId: string
+  readonly sectionId: string | null
+  readonly title: string
+  readonly documentTitle: string
+  readonly path: string
+  readonly originalName: string | null
+  readonly mimeType: string | null
+  readonly sizeBytes: number | null
+  readonly category: string
+  readonly tags: readonly string[]
+  readonly source: string
+  readonly sourceKind: KnowledgeSourceKind
+  readonly sourceAgentRole: string | null
+  readonly version: number
+  readonly updatedAt: string
+  readonly isStale: boolean
+  readonly healthStatus: KnowledgeHealthStatus
+  readonly indexed: boolean
+  readonly classificationStatus: 'pending' | 'running' | 'ready' | 'failed' | null
+  readonly classificationError: string | null
+  readonly confidence: number | null
+  readonly assignmentSource: 'ai' | 'manual' | null
+  readonly chunkCount: number
+  readonly embeddedCount: number
+  readonly tokenCount: number
+  readonly headings: readonly string[]
+  readonly excerpt: string
+  readonly content: string
+  readonly contentTruncated: boolean
+  readonly totalChars: number
+}
+
+export interface KnowledgeProfileCategoryView {
+  readonly code: string
+  readonly label: string
+  readonly description: string
+  readonly status: KnowledgeCoverageLevel
+  readonly itemCount: number
+  readonly documentCount: number
+  readonly sectionCount: number
+  readonly chunkCount: number
+  readonly tokenCount: number
+  readonly lastUpdatedAt: string | null
+  readonly readers: readonly KnowledgeAgentRefView[]
+  readonly writers: readonly KnowledgeAgentRefView[]
+  readonly items: readonly KnowledgeProfileItemView[]
+}
+
+export interface KnowledgeProductImageSummaryView {
+  readonly id: string
+  readonly title: string
+  readonly path: string
+  readonly originalName: string | null
+  readonly sizeBytes: number | null
+  readonly product: string | null
+  readonly brand: string | null
+  readonly description: string | null
+  readonly tags: readonly string[]
+  readonly analysisStatus: 'none' | 'pending' | 'running' | 'ready' | 'failed'
+  readonly analysisError: string | null
+  readonly updatedAt: string
+}
+
+export interface KnowledgeHealthAlertView {
+  readonly kind: 'empty_category' | 'failed_classification' | 'unembedded' | 'stale_documents' | 'empty_content'
+  readonly severity: 'error' | 'warning' | 'info'
+  readonly category: string | null
+  readonly count: number
+  readonly documentIds: readonly string[]
+}
+
+export interface KnowledgeDigestFactView {
+  readonly fact: string
+  readonly sourcePath: string
+  readonly documentId: string | null
+}
+
+export interface KnowledgeDigestCategoryView {
+  readonly code: string
+  readonly status: KnowledgeCoverageLevel
+  readonly headline: string
+  readonly keyFacts: readonly KnowledgeDigestFactView[]
+}
+
+export interface KnowledgeDigestConflictSourceView {
+  readonly path: string
+  readonly documentId: string | null
+  readonly excerpt: string
+}
+
+export interface KnowledgeDigestConflictView {
+  readonly topic: string
+  readonly description: string
+  readonly severity: 'high' | 'medium' | 'low'
+  readonly sources: readonly KnowledgeDigestConflictSourceView[]
+}
+
+export interface KnowledgeDigestGapView {
+  readonly category: string
+  readonly title: string
+  readonly reason: string
+  readonly priority: 'high' | 'medium' | 'low'
+}
+
+export interface KnowledgeDigestView {
+  readonly locale: string
+  readonly sourceFingerprint: string
+  readonly isStale: boolean
+  readonly documentCount: number
+  readonly summaryMd: string
+  readonly categories: readonly KnowledgeDigestCategoryView[]
+  readonly conflicts: readonly KnowledgeDigestConflictView[]
+  readonly gaps: readonly KnowledgeDigestGapView[]
+  readonly modelId: string | null
+  readonly tokensIn: number
+  readonly tokensOut: number
+  readonly costUsd: number
+  readonly generatedAt: string
+}
+
+export interface KnowledgeProfileOverviewView {
+  readonly totalDocuments: number
+  readonly totalSections: number
+  readonly totalChunks: number
+  readonly totalTokens: number
+  readonly embeddedDocuments: number
+  readonly readyDocuments: number
+  readonly keywordOnlyDocuments: number
+  readonly processingDocuments: number
+  readonly failedDocuments: number
+  readonly staleDocuments: number
+  readonly productImageCount: number
+  readonly productImageReadyCount: number
+  readonly coveredCategories: number
+  readonly totalCategories: number
+  readonly coveragePercent: number
+  readonly bySource: {
+    readonly upload: number
+    readonly manual: number
+    readonly agent: number
+    readonly seed: number
+  }
+}
+
+export interface KnowledgeProfileResponse {
+  readonly companyId: string
+  readonly generatedAt: string
+  readonly currentFingerprint: string
+  readonly staleThresholdDays: number
+  readonly overview: KnowledgeProfileOverviewView
+  readonly categories: readonly KnowledgeProfileCategoryView[]
+  readonly productImages: readonly KnowledgeProductImageSummaryView[]
+  readonly alerts: readonly KnowledgeHealthAlertView[]
+  readonly digest: KnowledgeDigestView | null
+  readonly agents: readonly KnowledgeProfileAgentView[]
+}
+
+export interface KnowledgeDigestResponse {
+  readonly digest: KnowledgeDigestView
+}
+
+export interface KnowledgeSearchHitView {
+  readonly chunkId: string
+  readonly documentId: string
+  readonly path: string
+  readonly title: string
+  readonly category: string
+  readonly sectionId: string | null
+  readonly headingPath: string | null
+  readonly headingUrl: string | null
+  readonly text: string
+  readonly score: number
+  readonly lexicalRank: number | null
+  readonly vectorRank: number | null
+  readonly source: string
+  readonly originalName: string | null
+  readonly updatedAt: string
+}
+
+export interface KnowledgeSearchResponse {
+  readonly query: string
+  readonly agentRole: string | null
+  readonly allowedCategories: readonly string[]
+  readonly embeddingModel: string
+  readonly hits: readonly KnowledgeSearchHitView[]
+}
+
 /* ------------------------------------------------------------------- chat */
 
 export interface ConversationView {
@@ -1017,6 +1226,12 @@ export const API_ROUTES = {
   teamMember: (id: string, role: string) => `/api/companies/${id}/team/${role}`,
   knowledge: (id: string) => `/api/companies/${id}/knowledge`,
   knowledgeDoc: (id: string, docId: string) => `/api/companies/${id}/knowledge/${docId}`,
+  knowledgeDocContent: (id: string, docId: string) =>
+    `/api/companies/${encodeURIComponent(id)}/knowledge/${encodeURIComponent(docId)}/content`,
+  knowledgeProfile: (id: string) => `/api/companies/${encodeURIComponent(id)}/knowledge/profile`,
+  knowledgeProfileDigest: (id: string) =>
+    `/api/companies/${encodeURIComponent(id)}/knowledge/profile/digest`,
+  knowledgeSearch: (id: string) => `/api/companies/${encodeURIComponent(id)}/knowledge/search`,
   knowledgeReindex: (id: string) => `/api/companies/${id}/knowledge/reindex`,
   knowledgeJobs: (id: string) => `/api/companies/${id}/knowledge/jobs`,
   knowledgeStats: (id: string) => `/api/companies/${id}/knowledge/stats`,

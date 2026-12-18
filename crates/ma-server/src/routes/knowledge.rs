@@ -1,6 +1,7 @@
 //! Knowledge base CRUD, multipart document/image upload, binary download, vision analysis,
 //! classification model settings & retry, section category edits, and reindex routes.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
@@ -12,10 +13,12 @@ use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use ma_core::{is_kb_category, new_id, sha256_hex, slugify, AppError};
-use ma_db::repos::knowledge::UpsertDocumentInput;
+use ma_core::{
+    is_kb_category, new_id, resolve_locale, sha256_hex, slugify, AppError, KB_CATEGORY_CODES,
+};
+use ma_db::repos::knowledge::{UpdateDocumentContentInput, UpsertDocumentInput};
 use ma_kb::{
-    chunk_markdown, embed_chunks, extract_uploaded_file, index_company_directory,
+    chunk_markdown, embed_chunks, extract_uploaded_file, hybrid_retrieve, index_company_directory,
     KnowledgeClassifierSettings,
 };
 use ma_llm::{complete_chat, LlmChatRequest, LlmImage, LlmMessage};
@@ -23,6 +26,7 @@ use ma_llm::{complete_chat, LlmChatRequest, LlmImage, LlmMessage};
 use crate::http::{
     require_auth_user, require_manage, require_member, require_membership, ApiError, ApiResult,
 };
+use crate::services::knowledge_profile::{build_knowledge_profile, generate_knowledge_digest};
 use crate::services::view_mappers::{knowledge_doc_view, knowledge_list_response};
 use crate::state::AppState;
 
@@ -40,6 +44,12 @@ pub fn routes() -> Router<AppState> {
         .route(&format!("{base}/reindex"), post(reindex_knowledge))
         .route(&format!("{base}/jobs"), get(list_index_jobs))
         .route(&format!("{base}/stats"), get(knowledge_stats))
+        .route(&format!("{base}/profile"), get(get_knowledge_profile))
+        .route(
+            &format!("{base}/profile/digest"),
+            post(generate_profile_digest),
+        )
+        .route(&format!("{base}/search"), post(search_knowledge))
         .route(
             &format!("{base}/classification/settings"),
             get(get_classification_settings).put(put_classification_settings),
@@ -57,6 +67,10 @@ pub fn routes() -> Router<AppState> {
             get(get_document)
                 .patch(update_document_metadata)
                 .delete(delete_document),
+        )
+        .route(
+            &format!("{base}/{{doc_id}}/content"),
+            patch(update_document_content),
         )
         .route(
             &format!("{base}/{{doc_id}}/original"),
@@ -131,6 +145,26 @@ struct UpdateSectionBody {
 struct ReindexBody {
     #[serde(default)]
     force: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchKnowledgeBody {
+    query: String,
+    agent_role: Option<String>,
+    categories: Option<Vec<String>>,
+    top_k: Option<usize>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateDocContentBody {
+    title: Option<String>,
+    category: Option<String>,
+    tags: Option<Vec<String>>,
+    content: String,
+    #[serde(default)]
+    reclassify: bool,
 }
 
 fn uploads_storage_path(state: &AppState, company_id: &str, key: &str) -> PathBuf {
@@ -1072,6 +1106,271 @@ async fn update_section_category(
         .repos
         .knowledge
         .list_sections(&company_id, &doc.id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .into_iter()
+        .map(|s| {
+            let tags: Vec<String> = serde_json::from_str(&s.tags_json).unwrap_or_default();
+            json!({
+                "id": s.id,
+                "title": s.title,
+                "category": s.category,
+                "tags": tags,
+                "confidence": s.confidence,
+                "startOffset": s.start_offset,
+                "endOffset": s.end_offset,
+                "assignmentSource": s.assignment_source,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "document": doc_view, "sections": sections })))
+}
+
+async fn get_knowledge_profile(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    let profile = build_knowledge_profile(&state.repos, &company_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok(Json(profile))
+}
+
+async fn generate_profile_digest(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    ext: Extensions,
+    headers: HeaderMap,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_member(&role, &headers)?;
+
+    let locale = resolve_locale(
+        headers
+            .get(header::ACCEPT_LANGUAGE)
+            .and_then(|v| v.to_str().ok()),
+    );
+    let digest = generate_knowledge_digest(&state, &company_id, &user.id, locale)
+        .await
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    Ok(Json(json!({ "digest": digest })))
+}
+
+async fn search_knowledge(
+    State(state): State<AppState>,
+    Path(company_id): Path<String>,
+    ext: Extensions,
+    headers: HeaderMap,
+    Json(body): Json<SearchKnowledgeBody>,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let _role = require_membership(&state.repos, &company_id, &user, &headers)?;
+
+    let query = body.query.trim();
+    if query.is_empty() {
+        return Err(ApiError::from_headers(
+            AppError::validation("Search query must not be empty."),
+            &headers,
+        ));
+    }
+
+    let requested_cats: Option<Vec<String>> = match body.categories {
+        Some(list) if !list.is_empty() => {
+            for c in &list {
+                if !is_kb_category(c) {
+                    return Err(ApiError::from_headers(
+                        AppError::validation(format!("Invalid knowledge category '{c}'.")),
+                        &headers,
+                    ));
+                }
+            }
+            Some(list)
+        }
+        _ => None,
+    };
+
+    let requested_role = body
+        .agent_role
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty() && *r != "all");
+
+    let allowed_categories: Vec<String> = if let Some(role_name) = requested_role {
+        let resolved = state
+            .repos
+            .team
+            .resolve_agent(&company_id, role_name)
+            .map_err(|e| ApiError::from_headers(e, &headers))?;
+        match requested_cats {
+            Some(filter) => resolved
+                .knowledge_read
+                .into_iter()
+                .filter(|c| filter.contains(c))
+                .collect(),
+            None => resolved.knowledge_read,
+        }
+    } else {
+        requested_cats.unwrap_or_else(|| {
+            KB_CATEGORY_CODES
+                .iter()
+                .map(|c| (*c).to_string())
+                .collect()
+        })
+    };
+
+    let top_k = body.top_k.unwrap_or(8).clamp(1, 20);
+    let hits = hybrid_retrieve(
+        &state.repos,
+        &state.embeddings,
+        &company_id,
+        &allowed_categories,
+        query,
+        top_k,
+    )
+    .await
+    .map_err(|e| ApiError::from_headers(e, &headers))?;
+
+    let docs = state
+        .repos
+        .knowledge
+        .list_documents(&company_id, None, None)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let docs_by_id: HashMap<String, _> = docs.into_iter().map(|d| (d.id.clone(), d)).collect();
+
+    let hit_views: Vec<Value> = hits
+        .into_iter()
+        .map(|h| {
+            let meta = docs_by_id.get(&h.document_id);
+            json!({
+                "chunkId": h.chunk_id,
+                "documentId": h.document_id,
+                "path": h.path,
+                "title": h.title,
+                "category": h.category,
+                "sectionId": h.section_id,
+                "headingPath": h.heading_path,
+                "headingUrl": h.heading_url,
+                "text": h.text,
+                "score": h.score,
+                "lexicalRank": h.lexical_rank,
+                "vectorRank": h.vector_rank,
+                "source": meta.map(|d| d.source.as_str()).unwrap_or("unknown"),
+                "originalName": meta.and_then(|d| d.original_name.as_deref()),
+                "updatedAt": meta.map(|d| d.updated_at.as_str()).unwrap_or(""),
+            })
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "query": query,
+        "agentRole": requested_role,
+        "allowedCategories": allowed_categories,
+        "embeddingModel": state.embeddings.model_name(),
+        "hits": hit_views,
+    })))
+}
+
+async fn update_document_content(
+    State(state): State<AppState>,
+    Path((company_id, doc_id)): Path<(String, String)>,
+    ext: Extensions,
+    headers: HeaderMap,
+    Json(body): Json<UpdateDocContentBody>,
+) -> ApiResult<impl IntoResponse> {
+    let user = require_auth_user(&ext, &headers)?;
+    let role = require_membership(&state.repos, &company_id, &user, &headers)?;
+    require_member(&role, &headers)?;
+
+    let existing = state
+        .repos
+        .knowledge
+        .find_document_by_id(&company_id, &doc_id)
+        .map_err(|e| ApiError::from_headers(e, &headers))?
+        .ok_or_else(|| {
+            ApiError::from_headers(AppError::not_found("Document not found."), &headers)
+        })?;
+
+    if existing
+        .mime_type
+        .as_deref()
+        .map(|m| m.starts_with("image/"))
+        .unwrap_or(false)
+    {
+        return Err(ApiError::from_headers(
+            AppError::validation(
+                "Product image metadata should be updated via the image-metadata endpoint.",
+            ),
+            &headers,
+        ));
+    }
+
+    let next_cat = match body.category {
+        Some(ref cat) => {
+            if !is_kb_category(cat) {
+                return Err(ApiError::from_headers(
+                    AppError::validation(format!("Invalid knowledge category '{cat}'.")),
+                    &headers,
+                ));
+            }
+            cat.clone()
+        }
+        None => existing.category.clone(),
+    };
+
+    let is_upload = existing.original_name.is_some()
+        || existing.source == "upload"
+        || existing.source == "upload-auto";
+    let chunks = chunk_markdown(&body.content, None, Some(&next_cat));
+
+    let (updated, stored_chunks) = state
+        .repos
+        .knowledge
+        .update_document_content(
+            UpdateDocumentContentInput {
+                company_id: company_id.clone(),
+                doc_id: doc_id.clone(),
+                title: body.title,
+                category: Some(next_cat),
+                tags: body.tags,
+                content: body.content,
+                clear_sections: is_upload,
+                mark_classification_ready: is_upload && !body.reclassify,
+            },
+            &chunks,
+        )
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+
+    let _ = embed_chunks(&state.repos, &state.embeddings, &company_id, &stored_chunks).await;
+
+    if is_upload && body.reclassify && !updated.content.as_deref().unwrap_or("").trim().is_empty() {
+        let _ = state
+            .repos
+            .knowledge
+            .enqueue_classification_job(&company_id, &updated.id);
+    }
+
+    let _ = state.repos.accounting.write_audit(
+        Some(&company_id),
+        Some(&user.id),
+        "knowledge.content.update",
+        Some(&updated.id),
+        Some(json!({
+            "path": updated.path,
+            "source": updated.source,
+            "version": updated.version,
+            "reclassify": body.reclassify,
+        })),
+    );
+
+    let doc_view = knowledge_doc_view(&state.repos, &updated, true)
+        .map_err(|e| ApiError::from_headers(e, &headers))?;
+    let sections: Vec<Value> = state
+        .repos
+        .knowledge
+        .list_sections(&company_id, &updated.id)
         .map_err(|e| ApiError::from_headers(e, &headers))?
         .into_iter()
         .map(|s| {

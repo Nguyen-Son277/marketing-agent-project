@@ -1254,4 +1254,25 @@ UPDATE notifications
    AND link = '/chi-phi';
 "#,
     },
+    Migration {
+        id: "0040_kb_digests",
+        sql: r#"
+CREATE TABLE kb_digests (
+  company_id         TEXT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+  locale             TEXT NOT NULL DEFAULT 'vi',
+  source_fingerprint TEXT NOT NULL,
+  document_count     INTEGER NOT NULL DEFAULT 0,
+  summary_md         TEXT NOT NULL DEFAULT '',
+  categories_json    TEXT NOT NULL DEFAULT '[]',
+  conflicts_json     TEXT NOT NULL DEFAULT '[]',
+  gaps_json          TEXT NOT NULL DEFAULT '[]',
+  model_id           TEXT,
+  tokens_in          INTEGER NOT NULL DEFAULT 0,
+  tokens_out         INTEGER NOT NULL DEFAULT 0,
+  cost_usd           REAL NOT NULL DEFAULT 0,
+  generated_by       TEXT REFERENCES users(id) ON DELETE SET NULL,
+  generated_at       TEXT NOT NULL
+);
+"#,
+    },
 ];

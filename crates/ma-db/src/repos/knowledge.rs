@@ -4,7 +4,7 @@
 //! All searches enforce `company_id` isolation and pre-filter by allowed `kb_acl`
 //! categories BEFORE scoring so unauthorized chunks can never enter top-k results.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, OptionalExtension};
 
@@ -12,7 +12,8 @@ use ma_core::{new_id, now_iso, sha256_hex, AppError, AppResult};
 
 use crate::database::{map_sqlite_err, Database};
 use crate::models::{
-    ClassificationJobRecord, KbChunkRecord, KbDocumentRecord, KbIndexJobRecord, KbSectionRecord,
+    ClassificationJobRecord, KbChunkRecord, KbDigestRecord, KbDocumentRecord, KbIndexJobRecord,
+    KbSectionRecord,
 };
 use crate::vector::{cosine_similarity, decode_vector, encode_vector};
 
@@ -69,6 +70,29 @@ pub struct KbStats {
     pub documents: i64,
     pub chunks: i64,
     pub embedded: i64,
+}
+
+/// Per-document chunk, embedding, and token aggregates used by the Knowledge Profile view.
+#[derive(Debug, Clone, Default)]
+pub struct DocumentChunkStats {
+    pub chunk_count: i64,
+    pub embedded_count: i64,
+    pub total_tokens: i64,
+}
+
+/// Input for inline content and metadata remediation on an existing knowledge document.
+#[derive(Debug, Clone)]
+pub struct UpdateDocumentContentInput {
+    pub company_id: String,
+    pub doc_id: String,
+    pub title: Option<String>,
+    pub category: Option<String>,
+    pub tags: Option<Vec<String>>,
+    pub content: String,
+    /// When true, removes offset-based `kb_sections` that no longer align with edited text.
+    pub clear_sections: bool,
+    /// When true, marks any existing classification job `'ready'` so edited text is searchable immediately.
+    pub mark_classification_ready: bool,
 }
 
 /// Repository managing `kb_documents`, `kb_sections`, `kb_chunks`, `kb_chunks_fts`,
@@ -1113,6 +1137,288 @@ impl KnowledgeRepo {
             Ok(out)
         })
     }
+
+    /* -------------------------------------- knowledge profile & digests */
+
+    /// Lists all classified sections across every document of `company_id` in one query.
+    pub fn list_all_sections_for_company(
+        &self,
+        company_id: &str,
+    ) -> AppResult<Vec<KbSectionRecord>> {
+        self.db.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, company_id, document_id, ordinal, start_offset, end_offset,
+                            title, category, tags_json, confidence, assignment_source
+                       FROM kb_sections
+                      WHERE company_id = ?1
+                      ORDER BY document_id ASC, ordinal ASC",
+                )
+                .map_err(map_sqlite_err)?;
+            let rows = stmt
+                .query_map([company_id], |r| {
+                    Ok(KbSectionRecord {
+                        id: r.get(0)?,
+                        company_id: r.get(1)?,
+                        document_id: r.get(2)?,
+                        ordinal: r.get(3)?,
+                        start_offset: r.get(4)?,
+                        end_offset: r.get(5)?,
+                        title: r.get(6)?,
+                        category: r.get(7)?,
+                        tags_json: r.get(8)?,
+                        confidence: r.get(9)?,
+                        assignment_source: r.get(10)?,
+                    })
+                })
+                .map_err(map_sqlite_err)?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r.map_err(map_sqlite_err)?);
+            }
+            Ok(out)
+        })
+    }
+
+    /// Lists all classification jobs for `company_id` in one query.
+    pub fn list_classification_jobs_for_company(
+        &self,
+        company_id: &str,
+    ) -> AppResult<Vec<ClassificationJobRecord>> {
+        self.db.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, company_id, document_id, status, error, attempts, next_attempt_at, created_at, updated_at
+                       FROM kb_classification_jobs
+                      WHERE company_id = ?1",
+                )
+                .map_err(map_sqlite_err)?;
+            let rows = stmt
+                .query_map([company_id], row_to_classification_job)
+                .map_err(map_sqlite_err)?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r.map_err(map_sqlite_err)?);
+            }
+            Ok(out)
+        })
+    }
+
+    /// Aggregates chunk count, embedded chunk count, and total token count per document for `company_id`.
+    pub fn list_chunk_stats_by_document(
+        &self,
+        company_id: &str,
+    ) -> AppResult<HashMap<String, DocumentChunkStats>> {
+        self.db.with_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT c.document_id,
+                            COUNT(c.id) AS chunk_count,
+                            COUNT(e.chunk_id) AS embedded_count,
+                            COALESCE(SUM(c.tokens), 0) AS total_tokens
+                       FROM kb_chunks c
+                       LEFT JOIN kb_embeddings e ON e.chunk_id = c.id
+                      WHERE c.company_id = ?1
+                      GROUP BY c.document_id",
+                )
+                .map_err(map_sqlite_err)?;
+            let rows = stmt
+                .query_map([company_id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        DocumentChunkStats {
+                            chunk_count: r.get(1)?,
+                            embedded_count: r.get(2)?,
+                            total_tokens: r.get(3)?,
+                        },
+                    ))
+                })
+                .map_err(map_sqlite_err)?;
+            let mut out = HashMap::new();
+            for r in rows {
+                let (doc_id, stats) = r.map_err(map_sqlite_err)?;
+                out.insert(doc_id, stats);
+            }
+            Ok(out)
+        })
+    }
+
+    /// Updates an existing document's text content and optional metadata in place while preserving
+    /// uploaded binary storage metadata, atomically replacing chunks and FTS5 rows.
+    pub fn update_document_content(
+        &self,
+        input: UpdateDocumentContentInput,
+        chunks: &[ChunkInput],
+    ) -> AppResult<(KbDocumentRecord, Vec<KbChunkRecord>)> {
+        let existing = self
+            .find_document_by_id(&input.company_id, &input.doc_id)?
+            .ok_or_else(|| AppError::not_found("Knowledge document not found."))?;
+
+        let next_title = input
+            .title
+            .map(|t| t.trim().to_string())
+            .filter(|t| !t.is_empty())
+            .unwrap_or(existing.title);
+        let next_category = input.category.unwrap_or(existing.category);
+        let next_tags_json = match input.tags {
+            Some(tags) => serde_json::to_string(&tags).unwrap_or_else(|_| "[]".to_string()),
+            None => existing.tags_json,
+        };
+        let next_checksum = sha256_hex(&input.content);
+        let next_version = existing.version + 1;
+        let now = now_iso();
+
+        self.db.transaction(|conn| {
+            let changed = conn
+                .execute(
+                    "UPDATE kb_documents
+                        SET title = ?1, category = ?2, tags_json = ?3, checksum = ?4,
+                            content = ?5, version = ?6, updated_at = ?7
+                      WHERE company_id = ?8 AND id = ?9",
+                    params![
+                        next_title,
+                        next_category,
+                        next_tags_json,
+                        next_checksum,
+                        input.content,
+                        next_version,
+                        now,
+                        input.company_id,
+                        input.doc_id
+                    ],
+                )
+                .map_err(map_sqlite_err)?;
+            if changed == 0 {
+                return Err(AppError::not_found("Knowledge document not found."));
+            }
+
+            if input.clear_sections {
+                conn.execute(
+                    "DELETE FROM kb_sections WHERE company_id = ?1 AND document_id = ?2",
+                    params![input.company_id, input.doc_id],
+                )
+                .map_err(map_sqlite_err)?;
+            }
+
+            if input.mark_classification_ready {
+                conn.execute(
+                    "UPDATE kb_classification_jobs
+                        SET status = 'ready', error = NULL, next_attempt_at = NULL, updated_at = ?1
+                      WHERE company_id = ?2 AND document_id = ?3",
+                    params![now, input.company_id, input.doc_id],
+                )
+                .map_err(map_sqlite_err)?;
+            }
+
+            // Delete FTS5 virtual table entries BEFORE deleting kb_chunks to avoid orphan rows.
+            conn.execute(
+                "DELETE FROM kb_chunks_fts WHERE chunk_id IN (SELECT id FROM kb_chunks WHERE document_id = ?1)",
+                [input.doc_id.as_str()],
+            )
+            .map_err(map_sqlite_err)?;
+            conn.execute(
+                "DELETE FROM kb_chunks WHERE document_id = ?1",
+                [input.doc_id.as_str()],
+            )
+            .map_err(map_sqlite_err)?;
+
+            for chunk in chunks {
+                let chunk_id = new_id();
+                conn.execute(
+                    "INSERT INTO kb_chunks (id, document_id, company_id, ordinal, text, heading_path, tokens, section_id, category)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    params![
+                        chunk_id,
+                        input.doc_id,
+                        input.company_id,
+                        chunk.ordinal,
+                        chunk.text,
+                        chunk.heading_path,
+                        chunk.tokens,
+                        chunk.section_id,
+                        chunk.category
+                    ],
+                )
+                .map_err(map_sqlite_err)?;
+                conn.execute(
+                    "INSERT INTO kb_chunks_fts (text, chunk_id, company_id) VALUES (?1, ?2, ?3)",
+                    params![chunk.text, chunk_id, input.company_id],
+                )
+                .map_err(map_sqlite_err)?;
+            }
+            Ok(())
+        })?;
+
+        let updated = self
+            .find_document_by_id(&input.company_id, &input.doc_id)?
+            .ok_or_else(|| AppError::not_found("Knowledge document not found."))?;
+        let stored_chunks = self.list_chunks_for_document(&input.doc_id)?;
+        Ok((updated, stored_chunks))
+    }
+
+    /// Fetches the cached AI-synthesized project knowledge digest for `company_id`, if present.
+    pub fn get_digest(&self, company_id: &str) -> AppResult<Option<KbDigestRecord>> {
+        self.db.with_conn(|conn| {
+            conn.query_row(
+                "SELECT company_id, locale, source_fingerprint, document_count, summary_md,
+                        categories_json, conflicts_json, gaps_json, model_id,
+                        tokens_in, tokens_out, cost_usd, generated_by, generated_at
+                   FROM kb_digests
+                  WHERE company_id = ?1",
+                [company_id],
+                row_to_digest,
+            )
+            .optional()
+            .map_err(map_sqlite_err)
+        })
+    }
+
+    /// Inserts or replaces the cached AI-synthesized project knowledge digest for `company_id`.
+    pub fn upsert_digest(&self, record: &KbDigestRecord) -> AppResult<KbDigestRecord> {
+        self.db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO kb_digests
+                   (company_id, locale, source_fingerprint, document_count, summary_md,
+                    categories_json, conflicts_json, gaps_json, model_id,
+                    tokens_in, tokens_out, cost_usd, generated_by, generated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 ON CONFLICT (company_id) DO UPDATE SET
+                   locale = excluded.locale,
+                   source_fingerprint = excluded.source_fingerprint,
+                   document_count = excluded.document_count,
+                   summary_md = excluded.summary_md,
+                   categories_json = excluded.categories_json,
+                   conflicts_json = excluded.conflicts_json,
+                   gaps_json = excluded.gaps_json,
+                   model_id = excluded.model_id,
+                   tokens_in = excluded.tokens_in,
+                   tokens_out = excluded.tokens_out,
+                   cost_usd = excluded.cost_usd,
+                   generated_by = excluded.generated_by,
+                   generated_at = excluded.generated_at",
+                params![
+                    record.company_id,
+                    record.locale,
+                    record.source_fingerprint,
+                    record.document_count,
+                    record.summary_md,
+                    record.categories_json,
+                    record.conflicts_json,
+                    record.gaps_json,
+                    record.model_id,
+                    record.tokens_in,
+                    record.tokens_out,
+                    record.cost_usd,
+                    record.generated_by,
+                    record.generated_at
+                ],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(())
+        })?;
+        self.get_digest(&record.company_id)?
+            .ok_or_else(|| AppError::internal("Upserted knowledge digest not found."))
+    }
 }
 
 /// Converts user search text into a safe FTS5 `OR`-joined quoted term query to prevent syntax errors.
@@ -1168,4 +1474,207 @@ fn row_to_classification_job(r: &rusqlite::Row<'_>) -> rusqlite::Result<Classifi
         created_at: r.get(7)?,
         updated_at: r.get(8)?,
     })
+}
+
+fn row_to_digest(r: &rusqlite::Row<'_>) -> rusqlite::Result<KbDigestRecord> {
+    Ok(KbDigestRecord {
+        company_id: r.get(0)?,
+        locale: r.get(1)?,
+        source_fingerprint: r.get(2)?,
+        document_count: r.get(3)?,
+        summary_md: r.get(4)?,
+        categories_json: r.get(5)?,
+        conflicts_json: r.get(6)?,
+        gaps_json: r.get(7)?,
+        model_id: r.get(8)?,
+        tokens_in: r.get(9)?,
+        tokens_out: r.get(10)?,
+        cost_usd: r.get(11)?,
+        generated_by: r.get(12)?,
+        generated_at: r.get(13)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_db() -> Database {
+        Database::open(":memory:").expect("open in-memory db")
+    }
+
+    fn seed_company(db: &Database, id: &str, slug: &str) {
+        let now = now_iso();
+        db.with_conn(|conn| {
+            conn.execute(
+                "INSERT INTO companies (id, name, slug, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![id, format!("Company {slug}"), slug, now],
+            )
+            .map_err(map_sqlite_err)?;
+            Ok(())
+        })
+        .expect("seed company");
+    }
+
+    #[test]
+    fn update_document_content_preserves_upload_metadata_and_refreshes_fts() {
+        let db = test_db();
+        seed_company(&db, "co-a", "co-a");
+        seed_company(&db, "co-b", "co-b");
+        let repo = KnowledgeRepo::new(db);
+
+        let initial_chunks = vec![ChunkInput {
+            ordinal: 0,
+            text: "Old pricing is 500k VND".to_string(),
+            heading_path: Some("Pricing".to_string()),
+            tokens: 6,
+            section_id: None,
+            category: Some("00-cong-ty".to_string()),
+        }];
+        let (doc, _) = repo
+            .upsert_document_and_chunks(
+                UpsertDocumentInput {
+                    company_id: "co-a".to_string(),
+                    path: "00-cong-ty/uploads/deck.md".to_string(),
+                    title: "Sales Deck".to_string(),
+                    category: "00-cong-ty".to_string(),
+                    tags: vec!["pricing".to_string()],
+                    content: "Old pricing is 500k VND".to_string(),
+                    source: "upload".to_string(),
+                    created_by: None,
+                    original_name: Some("sales-deck.pdf".to_string()),
+                    mime_type: Some("application/pdf".to_string()),
+                    size_bytes: Some(12_345),
+                    storage_key: Some("abc_sales-deck-pdf".to_string()),
+                    original_checksum: Some("deadbeef".to_string()),
+                    image_product: None,
+                    image_brand: None,
+                    image_description: None,
+                    image_analysis_status: Some("none".to_string()),
+                },
+                &initial_chunks,
+            )
+            .expect("insert upload doc");
+
+        let job = repo
+            .enqueue_classification_job("co-a", &doc.id)
+            .expect("enqueue job");
+        repo.finish_classification_job(&job.id, "failed", Some("timeout"), None)
+            .expect("mark failed");
+
+        // Cross-company update must return NotFound (anti-enumeration).
+        let cross_err = repo
+            .update_document_content(
+                UpdateDocumentContentInput {
+                    company_id: "co-b".to_string(),
+                    doc_id: doc.id.clone(),
+                    title: None,
+                    category: None,
+                    tags: None,
+                    content: "Hijacked".to_string(),
+                    clear_sections: true,
+                    mark_classification_ready: true,
+                },
+                &[],
+            )
+            .expect_err("cross-tenant update must fail");
+        assert_eq!(cross_err.code.http_status(), 404);
+
+        let updated_chunks = vec![ChunkInput {
+            ordinal: 0,
+            text: "Updated enterprise pricing is 990k VND".to_string(),
+            heading_path: Some("Pricing".to_string()),
+            tokens: 8,
+            section_id: None,
+            category: Some("10-brand".to_string()),
+        }];
+        let (updated, stored_chunks) = repo
+            .update_document_content(
+                UpdateDocumentContentInput {
+                    company_id: "co-a".to_string(),
+                    doc_id: doc.id.clone(),
+                    title: Some("Sales Deck Revised".to_string()),
+                    category: Some("10-brand".to_string()),
+                    tags: Some(vec!["pricing".to_string(), "verified".to_string()]),
+                    content: "Updated enterprise pricing is 990k VND".to_string(),
+                    clear_sections: true,
+                    mark_classification_ready: true,
+                },
+                &updated_chunks,
+            )
+            .expect("update upload doc content");
+
+        assert_eq!(updated.version, 2);
+        assert_eq!(updated.title, "Sales Deck Revised");
+        assert_eq!(updated.category, "10-brand");
+        assert_eq!(updated.original_name.as_deref(), Some("sales-deck.pdf"));
+        assert_eq!(updated.storage_key.as_deref(), Some("abc_sales-deck-pdf"));
+        assert_eq!(updated.source, "upload");
+        assert_eq!(stored_chunks.len(), 1);
+
+        // Classification job should now be ready so lexical search sees the updated text immediately.
+        let job_after = repo
+            .find_classification_job("co-a", &doc.id)
+            .expect("find job")
+            .expect("job exists");
+        assert_eq!(job_after.status, "ready");
+        assert!(job_after.error.is_none());
+
+        let hits = repo
+            .lexical_search("co-a", &["10-brand".to_string()], "990k", 5)
+            .expect("lexical search");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].document_id, doc.id);
+
+        let old_hits = repo
+            .lexical_search(
+                "co-a",
+                &["00-cong-ty".to_string(), "10-brand".to_string()],
+                "500k",
+                5,
+            )
+            .expect("lexical search old");
+        assert!(old_hits.is_empty());
+    }
+
+    #[test]
+    fn digest_upsert_and_tenant_isolation() {
+        let db = test_db();
+        seed_company(&db, "co-a", "co-a");
+        seed_company(&db, "co-b", "co-b");
+        let repo = KnowledgeRepo::new(db);
+
+        assert!(repo.get_digest("co-a").expect("get none").is_none());
+
+        let saved = repo
+            .upsert_digest(&KbDigestRecord {
+                company_id: "co-a".to_string(),
+                locale: "vi".to_string(),
+                source_fingerprint: "fp-1".to_string(),
+                document_count: 3,
+                summary_md: "Summary v1".to_string(),
+                categories_json: "[]".to_string(),
+                conflicts_json: "[]".to_string(),
+                gaps_json: "[]".to_string(),
+                model_id: Some("gpt-4o-mini".to_string()),
+                tokens_in: 1200,
+                tokens_out: 400,
+                cost_usd: 0.002,
+                generated_by: None,
+                generated_at: now_iso(),
+            })
+            .expect("upsert digest v1");
+        assert_eq!(saved.source_fingerprint, "fp-1");
+        assert!(repo.get_digest("co-b").expect("tenant b isolated").is_none());
+
+        let updated = repo
+            .upsert_digest(&KbDigestRecord {
+                source_fingerprint: "fp-2".to_string(),
+                summary_md: "Summary v2".to_string(),
+                ..saved
+            })
+            .expect("upsert digest v2");
+        assert_eq!(updated.source_fingerprint, "fp-2");
+        assert_eq!(updated.summary_md, "Summary v2");
+    }
 }

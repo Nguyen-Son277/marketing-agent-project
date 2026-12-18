@@ -35,6 +35,9 @@ import type {
   IntegrationsResponse,
   KnowledgeResponse,
   KnowledgeDocumentView,
+  KnowledgeDigestResponse,
+  KnowledgeProfileResponse,
+  KnowledgeSearchResponse,
   ModelOptionView,
   ModelRouteView,
   ProviderKeyView,
@@ -750,6 +753,53 @@ export const api = {
       method: "POST",
       body: input,
     });
+  },
+
+  async knowledgeProfile(companyId: string): Promise<KnowledgeProfileResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/knowledge/profile`,
+    );
+  },
+
+  async generateKnowledgeDigest(
+    companyId: string,
+  ): Promise<KnowledgeDigestResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/knowledge/profile/digest`,
+      { method: "POST", body: {} },
+    );
+  },
+
+  async searchKnowledge(
+    companyId: string,
+    input: {
+      query: string;
+      agentRole?: string | null;
+      categories?: string[];
+      topK?: number;
+    },
+  ): Promise<KnowledgeSearchResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/knowledge/search`,
+      { method: "POST", body: input },
+    );
+  },
+
+  async updateKnowledgeContent(
+    companyId: string,
+    documentId: string,
+    input: {
+      title?: string;
+      category?: string;
+      tags?: string[];
+      content: string;
+      reclassify?: boolean;
+    },
+  ): Promise<KnowledgeDocumentDetailResponse> {
+    return request(
+      `/api/companies/${encodeURIComponent(companyId)}/knowledge/${encodeURIComponent(documentId)}/content`,
+      { method: "PATCH", body: input },
+    );
   },
 
   /* ------------------------------------------------------- conversations */

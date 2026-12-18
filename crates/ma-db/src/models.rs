@@ -329,6 +329,26 @@ pub struct ClassificationJobRecord {
     pub updated_at: String,
 }
 
+/// Cached AI-synthesized project knowledge digest for a company.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KbDigestRecord {
+    pub company_id: String,
+    pub locale: String,
+    pub source_fingerprint: String,
+    pub document_count: i64,
+    pub summary_md: String,
+    pub categories_json: String,
+    pub conflicts_json: String,
+    pub gaps_json: String,
+    pub model_id: Option<String>,
+    pub tokens_in: i64,
+    pub tokens_out: i64,
+    pub cost_usd: f64,
+    pub generated_by: Option<String>,
+    pub generated_at: String,
+}
+
 /// Chunked text segment indexed in FTS5 and optionally embedded in `kb_embeddings`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

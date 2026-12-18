@@ -9,6 +9,7 @@ import type { KnowledgeClassificationFields, KnowledgeSectionView } from '../lib
 import { KB_CATEGORIES } from '@marketing-agent/shared'
 import { api, ApiError } from '../lib/api.ts'
 import { useI18n } from '../lib/i18n.tsx'
+import { navigateTo } from '../lib/router.ts'
 import { useOptionalSession } from '../lib/session.tsx'
 import { KnowledgeModelStatus } from '../components/KnowledgeModelStatus.tsx'
 import { Markdown } from '../components/Markdown.tsx'
@@ -724,6 +725,9 @@ export function KnowledgeBaseScreen({ companyId }: { companyId: string }): React
         <div className="hang" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ fontWeight: 600 }}>{t('knowledge.activeCompany')}</span>
           <Badge tone="primary">{currentCompany?.name ?? companyId}</Badge>
+          <Button small variant="secondary" onClick={() => navigateTo('/ho-so-kien-thuc')}>
+            🧠 {t('knowledgeProfile.linkFromKnowledge')}
+          </Button>
         </div>
 
         <div className="knowledge-tabs" style={{ margin: 0, padding: 0, borderBottom: 'none' }}>
